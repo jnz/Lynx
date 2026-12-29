@@ -1,0 +1,11 @@
+build*/
+game/settings.cfg
+.vs/
+.vscode/
+.cache/
+compile_commands.json
+game/baselynx/sound/private/
+*.pk3
+*.pk3.tmp
+release/
+__pycache__/

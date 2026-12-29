@@ -1,0 +1,17 @@
+#version 330 core
+
+// Shadow map, for all models.
+
+layout(location=0) in vec3 position;
+layout(location=5) in vec3 lerpdir; // only used by MD2 models, otherwise zero
+
+#include "skin.txt"
+
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform float interp;
+
+void main()
+{
+    gl_Position = projection * modelview * vec4(vec4(position + lerpdir*interp, 1.0) * GetSkinMatrix(), 1.0);
+}

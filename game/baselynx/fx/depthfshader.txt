@@ -1,0 +1,7 @@
+#version 330 core
+
+// Shadow map: we only need the depth value
+
+void main()
+{
+}

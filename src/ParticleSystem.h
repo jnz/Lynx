@@ -6,6 +6,7 @@
 #include <map>
 #include <vector>
 #include "ResourceManager.h"
+#include "Shader.h"
 
 /*
  * The basic principle is, that the server creates a particlesystem
@@ -20,29 +21,82 @@
  * the client.
  */
 
+// A particle_layer_t is the look that many particles have in common.
+struct particle_layer_t
+{
+    int  texture;
+    bool additive; // fire and light: added to the background. Otherwise e.g. smoke
+    float softdistance; // in [m], fade out close to walls. Small for small particles
+    // Relative to the distance: small particles don't disappear, and close ones
+    // don't cover the screen. 0 = no limit
+    float minsize, maxsize;
+};
+
+// A stain on the wall, see Decals.h
+struct decal_t
+{
+    enum { BULLETHOLE, SCORCH, BLOOD } type;
+    vec3_t pos;
+    vec3_t normal; // of the wall. BLOOD: direction in which it is flying
+    float  size;   // in [m]
+};
+
+// Burning fuel on the floor, see Puddles.h
+struct fuel_t
+{
+    int    objid;
+    vec3_t pos;
+    float  amount; // 0..1, grows at first and is burnt at the end
+};
+
+// Pieces of a body, see Gibs.h
+struct gibs_t
+{
+    vec3_t dir;
+    int    count;
+    float  speed = 0.0f; // of the whole body
+};
+
+// Bullets have hit a body, see CModelMD5::AddWound
+struct wounds_t
+{
+    int    objid;
+    vec3_t dir;
+    int    count;
+    bool   headless; // they have taken the head
+};
+
+// Everything between start and end is interpolated during the lifetime.
 struct particle_t
 {
     particle_t()
     {
-        size = 1.0f;
-        startsize = 1.0f;
+        layer = 0;
+        startsize = endsize = 1.0f;
+        startcolor = endcolor = vec3_t(1.0f, 1.0f, 1.0f);
         alpha = 1.0f;
-        startalpha = 1.0f;
-        lifetime = 1.0f;
-        totallifetime = 2.0f;
-        respawn = false;
+        fadein = 0.1f;
+        lifetime = totallifetime = 1.0f;
+        gravity = 0.0f;
+        drag = 0.0f;
+        rotation = rotationspeed = 0.0f;
+        streak = 0.0f;
     }
 
+    int     layer;          // index of particle_layer_t
     vec3_t  origin;
     vec3_t  vel;
-    float   size;
-    float   startsize;
-    vec3_t  color;
-    float   alpha;
-    float   startalpha;
-    float   lifetime;
+    float   startsize, endsize;
+    vec3_t  startcolor, endcolor; // can be brighter than 1.0
+    float   alpha;          // max. alpha value
+    float   fadein;         // part of the lifetime (0..1) until alpha is reached
+    float   lifetime;       // time left in [s]
     float   totallifetime;
-    bool    respawn;
+    float   gravity;        // negative: moving up (hot smoke)
+    float   drag;           // how fast it is slowed down by the air
+    float   rotation;       // in [rad]
+    float   rotationspeed;
+    float   streak;         // > 0: stretched along the velocity (sparks), in [s]
 };
 
 typedef std::map<std::string, float> PROPERTYMAP;
@@ -52,8 +106,30 @@ class CParticleSystem
 public:
     virtual ~CParticleSystem(void);
 
-    void Render(const vec3_t& side, const vec3_t& up, const vec3_t& dir);
-    virtual void Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos);
+    // Particles are drawn in the order of the layers
+    virtual void Render(const vec3_t& side, const vec3_t& up, const vec3_t& campos);
+    // emit: is the system allowed to create new particles?
+    virtual void Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos, const bool emit);
+
+    // Muzzle flash: the id of the shooter, or 0. Only the client knows where the
+    // weapon really is, so it can move the flash to the end of the barrel.
+    virtual int  GetShooter() const { return 0; }
+    virtual void MoveTo(const vec3_t& pos) {}
+    virtual bool IsHiddenForShooter() const { return true; } // the shooter has got an own flash
+
+    // Does this particle system emit light? Returns false if not.
+    virtual bool GetLight(const vec3_t& ownerpos, dynlight_t* light) const { return false; }
+
+    // Is there a puddle of fuel on the floor? Without objid
+    virtual bool GetFuel(const vec3_t& ownerpos, fuel_t* fuel) const { return false; }
+
+    // Does this particle system leave a mark on the wall? This is only true for
+    // the first call, so there is only one mark.
+    bool TakeDecal(const vec3_t& ownerpos, decal_t* decal);
+    bool TakeGibs(gibs_t* gibs); // also only once
+    bool TakeWounds(wounds_t* wounds);
+
+    int  GetParticleCount() const { return (int)m_particles.size(); }
 
     static CParticleSystem* CreateSystem(const std::string systemname,
                                          const PROPERTYMAP& properties,
@@ -64,13 +140,27 @@ public:
 protected:
     CParticleSystem(void);
 
-    virtual void InitParticle(particle_t& p, const vec3_t& ownerpos) = 0; // init a single particle
-    virtual float GetGravity() { return 25.0f; }
+    int  AddLayer(CResourceManager* resman, const std::string& texture, const bool additive,
+                  const float softdistance = 0.8f); // returns the index
+    void SetSizeLimit(const int layer, const float minsize, const float maxsize);
+    void AddParticle(const particle_t& p, const float lifetime);
+
+    static float  Random(const float min, const float max);
+    static vec3_t RandomDir(); // unit length
 
     bool GetProperty(const PROPERTYMAP& properties, std::string key,
                      float* f, const float default_value);
 
+    virtual bool GetDecal(decal_t* decal) const { return false; }
+    virtual bool GetGibs(gibs_t* gibs) const { return false; }
+
+    virtual bool GetWounds(wounds_t* wounds) const { return false; }
+
     std::vector<particle_t> m_particles;
-    int m_texture;
+    std::vector<particle_layer_t> m_layers;
+    float m_age; // in [s]
+    bool  m_decaltaken;
+    bool  m_gibstaken;
+    bool  m_woundstaken;
 };
 

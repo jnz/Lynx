@@ -1,0 +1,25 @@
+#version 330 core
+
+// Water on the floor
+
+layout(location=0) in vec3 position;
+layout(location=2) in vec2 texcoord;
+layout(location=6) in vec4 color;
+
+uniform mat4 projection;
+uniform mat4 modelview;
+
+out vec3 fragpos;    // world space
+out vec3 frageyepos;
+out vec2 fragtexcoord;
+flat out vec2 fragpuddle;
+
+void main()
+{
+    vec4 eyepos = modelview * vec4(position, 1.0);
+    gl_Position = projection * eyepos;
+    fragpos = position;
+    frageyepos = eyepos.xyz;
+    fragtexcoord = texcoord;
+    fragpuddle = color.xy;
+}

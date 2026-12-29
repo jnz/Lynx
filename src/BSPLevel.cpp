@@ -1,19 +1,17 @@
+#include <algorithm>
+#include <map>
+#include <sstream>
 #include "lynx.h"
 #include <stdio.h>
 #include "BSPLevel.h"
-#include <SDL/SDL.h>
 #include <GL/glew.h>
-#define NO_SDL_GLEXT
-#include <SDL/SDL_opengl.h>
 #include <memory>
-#include "Renderer.h"
+#include <stddef.h>
+#include "Shader.h"
+#include "Draw.h"
+#include "Files.h"
 
 #define BSP_EPSILON         (0.1f)
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
 
 CBSPLevel::CBSPLevel(void)
 {
@@ -37,6 +35,7 @@ CBSPLevel::CBSPLevel(void)
     m_vertexcount = 0;
     m_spawnpointcount = 0;
 
+    m_vao = 0;
     m_vbo = 0;
     m_vboindex = 0;
 }
@@ -46,15 +45,111 @@ CBSPLevel::~CBSPLevel(void)
     Unload();
 }
 
+struct material_t
+{
+    std::string name; // folder in baselynx/material
+    float scale;
+    float emissive;
+};
+
+// "materials.txt" in the folder of the level replaces textures with PBR materials.
+// Every line: texture name in the level, material, scale, brightness of lamps (optional)
+static std::map<std::string, material_t> LoadMaterials(const std::string& path)
+{
+    std::map<std::string, material_t> materials;
+    if(!CLynx::cfg.GetVarAsInt("pbr", 1))
+        return materials;
+
+    std::istringstream file(CLynx::ReadCompleteFile(path));
+    std::string line;
+    while(std::getline(file, line))
+    {
+        std::istringstream in(line);
+        std::string texture;
+        material_t material;
+        if(in >> texture >> material.name >> material.scale && texture[0] != '#' && material.scale > 0.0f)
+        {
+            if(!(in >> material.emissive))
+                material.emissive = 0.0f;
+            materials[texture] = material;
+        }
+    }
+    return materials;
+}
+
+static level_lights_t LoadLights(const std::string& path)
+{
+    level_lights_t result;
+    std::istringstream file(CLynx::ReadCompleteFile(path));
+    std::string line, key;
+    result.active = CFiles::Exists(path) && CLynx::cfg.GetVarAsInt("dynamiclights", 1);
+    while(result.active && std::getline(file, line))
+    {
+        std::istringstream in(line);
+        dynlight_t light;
+        if(!(in >> key))
+            continue;
+        if(key == "light" && in >> light.pos.x >> light.pos.y >> light.pos.z >> light.radius
+                                >> light.color.x >> light.color.y >> light.color.z && light.radius > 0.1f)
+            result.lights.push_back(light);
+        else if(key == "ambient")
+            in >> result.ambient;
+        else if(key == "fog")
+            in >> result.fogdensity >> result.fogcolor.x >> result.fogcolor.y >> result.fogcolor.z;
+        else if(key == "glass" && in >> key)
+            result.glass.push_back(key);
+    }
+    return result;
+}
+
+float ladder_t::GetDist(const vec3_t& pos) const
+{
+    const vec3_t center = (min + max)*0.5f, half = (max - min)*0.5f;
+    return (center - pos)*dir - fabsf(half.x*dir.x + half.z*dir.z);
+}
+
+const ladder_t* CBSPLevel::FindLadder(const vec3_t& pos, const float radius, const float maxdist) const
+{
+    for(const ladder_t& ladder : m_ladders)
+    {
+        // The feet are allowed to be above the ladder, so we can get over the edge
+        if(pos.y - radius > ladder.max.y + 0.3f || pos.y + radius < ladder.min.y)
+            continue;
+        const float dist = ladder.GetDist(pos);
+        const vec3_t size = ladder.max - ladder.min;
+        if(dist > radius + maxdist || dist < -0.5f*fabsf(size.x*ladder.dir.x + size.z*ladder.dir.z))
+            continue;
+        const vec3_t diff = pos - (ladder.min + ladder.max)*0.5f;
+        if(fabsf(ladder.dir.x != 0.0f ? diff.z : diff.x) <= 0.5f*(ladder.dir.x != 0.0f ? size.z : size.x) + 0.3f)
+            return &ladder;
+    }
+    return NULL;
+}
+
+void CBSPLevel::LoadLadders(const std::string& path)
+{
+    std::istringstream file(CLynx::ReadCompleteFile(path));
+    std::string line, key;
+    while(std::getline(file, line))
+    {
+        std::istringstream in(line);
+        ladder_t ladder;
+        if(in >> key >> ladder.min.x >> ladder.min.y >> ladder.min.z
+                     >> ladder.max.x >> ladder.max.y >> ladder.max.z
+                     >> ladder.dir.x >> ladder.dir.z && key == "ladder" &&
+           fabsf(ladder.dir.x) + fabsf(ladder.dir.z) == 1.0f)
+            m_ladders.push_back(ladder);
+    }
+}
+
 bool CBSPLevel::Load(std::string file, CResourceManager* resman)
 {
     static const vec3_t axis[3] = {vec3_t::xAxis,
                                    vec3_t::yAxis,
                                    vec3_t::zAxis};
     uint32_t i, j, k;
-    int errcode;
-    FILE* f = fopen(file.c_str(), "rb");
-    if(!f)
+    CFile f(file);
+    if(!f.IsOpen())
         return false;
 
     fprintf(stderr, "Loading level: %s\n", file.c_str());
@@ -68,8 +163,7 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     // Reading header
     bspbin_header_t header;
 
-    fread(&header, sizeof(header), 1, f);
-    if(header.magic != BSPBIN_MAGIC)
+    if(f.Read(&header, sizeof(header), 1) != 1 || header.magic != BSPBIN_MAGIC)
     {
         fprintf(stderr, "BSP: Not a valid Lynx BSP file\n");
         return false;
@@ -87,7 +181,6 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
         {
             std::string lightmappath = CLynx::GetDirectory(file) + "lightmap.jpg";
             m_lightmap = resman->GetTexture(lightmappath);
-            assert(m_lightmap);
             if(m_lightmap == 0)
             {
                 fprintf(stderr, "No lightmap for level found: %s\n", lightmappath.c_str());
@@ -110,16 +203,29 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     bspbin_direntry_t dirspawnpoints;
     bspbin_direntry_t dirleafs;
 
-    fread(&dirplane, sizeof(dirplane), 1, f);
-    fread(&dirtextures, sizeof(dirtextures), 1, f);
-    fread(&dirnodes, sizeof(dirnodes), 1, f);
-    fread(&dirtriangles, sizeof(dirtriangles), 1, f);
-    fread(&dirvertices, sizeof(dirvertices), 1, f);
-    fread(&dirspawnpoints, sizeof(dirspawnpoints), 1, f);
-    fread(&dirleafs, sizeof(dirleafs), 1, f);
-    if(ftell(f) != BSPBIN_HEADER_LEN)
+    if(f.Read(&dirplane, sizeof(dirplane), 1) != 1 ||
+       f.Read(&dirtextures, sizeof(dirtextures), 1) != 1 ||
+       f.Read(&dirnodes, sizeof(dirnodes), 1) != 1 ||
+       f.Read(&dirtriangles, sizeof(dirtriangles), 1) != 1 ||
+       f.Read(&dirvertices, sizeof(dirvertices), 1) != 1 ||
+       f.Read(&dirspawnpoints, sizeof(dirspawnpoints), 1) != 1 ||
+       f.Read(&dirleafs, sizeof(dirleafs), 1) != 1)
     {
         fprintf(stderr, "BSP: Error reading header\n");
+        return false;
+    }
+
+    // The file size is the upper limit for every element count
+    const uint32_t filesize = (uint32_t)f.GetSize();
+    if(dirplane.length > filesize ||
+       dirtextures.length > filesize ||
+       dirnodes.length > filesize ||
+       dirtriangles.length > filesize ||
+       dirvertices.length > filesize ||
+       dirspawnpoints.length > filesize ||
+       dirleafs.length > filesize)
+    {
+        fprintf(stderr, "BSP: Corrupt header\n");
         return false;
     }
 
@@ -140,30 +246,14 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     m_spawnpoint = new bspbin_spawn_t[ m_spawnpointcount ];
     m_leaf = new bspbin_leaf_t[ m_leafcount ];
 
-    if(!m_plane ||
-       !m_tex ||
-       !m_texid ||
-       !m_node ||
-       !m_leaf ||
-       !m_triangle ||
-       !m_vertex ||
-       !m_spawnpoint)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Not enough memory to load Lynx BSP\n");
-        return false;
-    }
-
     // Reading data
 
     bspbin_plane_t kdplane;
-    fseek(f, dirplane.offset, SEEK_SET);
+    f.Seek(dirplane.offset);
     for(i=0; i<m_planecount; i++) // reconstruct the planes
     {
-        fread(&kdplane, sizeof(kdplane), 1, f);
-        if(kdplane.type > 2)
+        if(f.Read(&kdplane, sizeof(kdplane), 1) != 1 || kdplane.type > 2)
         {
-            assert(0); // let me see this
             Unload();
             fprintf(stderr, "BSP: Unknown plane type\n");
             return false;
@@ -172,32 +262,41 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
         m_plane[i].m_n = axis[kdplane.type]; // lookup table
     }
 
-    fseek(f, dirtextures.offset, SEEK_SET);
-    fread(m_tex, sizeof(bspbin_texture_t), m_texcount, f);
+    bool complete = true;
+    f.Seek(dirtextures.offset);
+    complete &= f.Read(m_tex, sizeof(bspbin_texture_t), m_texcount) == m_texcount;
 
-    fseek(f, dirnodes.offset, SEEK_SET);
-    fread(m_node, sizeof(bspbin_node_t), m_nodecount, f);
+    f.Seek(dirnodes.offset);
+    complete &= f.Read(m_node, sizeof(bspbin_node_t), m_nodecount) == m_nodecount;
 
-    fseek(f, dirtriangles.offset, SEEK_SET);
-    fread(m_triangle, sizeof(bspbin_triangle_t), m_trianglecount, f);
+    f.Seek(dirtriangles.offset);
+    complete &= f.Read(m_triangle, sizeof(bspbin_triangle_t), m_trianglecount) == m_trianglecount;
 
-    fseek(f, dirvertices.offset, SEEK_SET);
-    fread(m_vertex, sizeof(bspbin_vertex_t), m_vertexcount, f);
+    f.Seek(dirvertices.offset);
+    complete &= f.Read(m_vertex, sizeof(bspbin_vertex_t), m_vertexcount) == m_vertexcount;
 
-    fseek(f, dirspawnpoints.offset, SEEK_SET);
-    fread(m_spawnpoint, sizeof(bspbin_spawn_t), m_spawnpointcount, f);
+    f.Seek(dirspawnpoints.offset);
+    complete &= f.Read(m_spawnpoint, sizeof(bspbin_spawn_t), m_spawnpointcount) == m_spawnpointcount;
 
     // Reading the triangle indices of the leafs
-    fseek(f, dirleafs.offset, SEEK_SET);
+    f.Seek(dirleafs.offset);
 
     uint32_t trianglecount, triangleindex;
-    for(i = 0; i < dirleafs.length; i++)
+    for(i = 0; i < m_leafcount && complete; i++)
     {
-        fread(&trianglecount, sizeof(trianglecount), 1, f);
+        complete = f.Read(&trianglecount, sizeof(trianglecount), 1) == 1 &&
+                   trianglecount <= m_trianglecount;
+        if(!complete)
+            break;
         m_leaf[i].triangles.reserve(trianglecount);
         for(j=0; j<trianglecount; j++)
         {
-            fread(&triangleindex, sizeof(triangleindex), 1, f);
+            if(f.Read(&triangleindex, sizeof(triangleindex), 1) != 1 ||
+               triangleindex >= m_trianglecount)
+            {
+                complete = false;
+                break;
+            }
             m_leaf[i].triangles.push_back(triangleindex);
         }
     }
@@ -205,8 +304,9 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     // integrity check, the last 4 bytes in a lbsp version >=5 file
     // is the magic pattern.
     uint32_t endmark;
-    fread(&endmark, sizeof(endmark), 1, f);
-    if(endmark != BSPBIN_MAGIC)
+    if(!complete ||
+       f.Read(&endmark, sizeof(endmark), 1) != 1 ||
+       endmark != BSPBIN_MAGIC)
     {
         Unload();
         fprintf(stderr, "BSP: Error reading lumps from BSP file\n");
@@ -239,34 +339,49 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
         }
     }
 
+    for(i=0;i<m_nodecount;i++)
+        complete &= m_node[i].plane < m_planecount;
+    for(i=0;i<m_trianglecount;i++)
+    {
+        complete &= m_triangle[i].tex < m_texcount;
+        for(k=0;k<3;k++)
+            complete &= m_triangle[i].v[k] < m_vertexcount;
+    }
+    for(i=0;i<m_texcount;i++)
+        complete &= memchr(m_tex[i].name, 0, sizeof(m_tex[i].name)) != NULL;
+    m_skytex.assign(m_texcount, false);
+    for(i=0;complete && i<m_texcount;i++)
+        m_skytex[i] = strstr(m_tex[i].name, "sky") != NULL;
+    if(!complete || m_nodecount < 1)
+    {
+        fprintf(stderr, "BSP: Invalid index in BSP file\n");
+        Unload();
+        return false;
+    }
+
     m_filename = file;
+    LoadLadders(CLynx::GetDirectory(file) + "ladders.txt");
 
     // Rendering stuff, if we are running as a server,
     // we can return now.
     if(!resman)
-    {
-        m_vbo = 0;
-        m_vboindex = 0;
         return true;
-    }
 
     // Setup indices
     const uint32_t indexcount = m_trianglecount*3;
     m_indices = new vertexindex_t[ indexcount ];
-    if(!m_indices)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Not enough memory for index buffer array\n");
-        return false;
-    }
 
     // we use this normal map, if no texture_bump.jpg is available
     int texnormal_fallback = resman->GetTexture(CLynx::GetBaseDirTexture() + "normal.jpg");
     if(texnormal_fallback == 0)
     {
-        fprintf(stderr, "Failed to load standard normal map");
+        Unload();
+        fprintf(stderr, "Failed to load standard normal map\n");
         return false;
     }
+
+    m_lights = LoadLights(CLynx::GetDirectory(file) + "lights.txt");
+    const std::map<std::string, material_t> materials = LoadMaterials(CLynx::GetDirectory(file) + "materials.txt");
 
     uint32_t vertexindex = 0;
     for(i=0;i<m_texcount;i++)
@@ -284,11 +399,40 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
 
         thisbatch.start = vertexindex;
 
-        m_texid[i] = resman->GetTexture(texpath);
+        const auto material = materials.find(m_tex[i].name);
+        // a level with PBR materials doesn't need the original texture
+        m_texid[i] = resman->GetTexture(texpath, material != materials.end());
         thisbatch.texid = m_texid[i];
         thisbatch.texidnormal = resman->GetTexture(texpathnormal, true); // we only try to load the bump map
+        if(thisbatch.texidnormal == 0)
+            thisbatch.texidnormal = resman->GetGeneratedNormalMap(texpath, 1.0f, true);
         if(thisbatch.texidnormal == 0) // no texture found, use fall back texture
             thisbatch.texidnormal = texnormal_fallback;
+        thisbatch.texidorm = 0;
+        thisbatch.texscale = 1.0f;
+        thisbatch.emissive = 0.0f;
+        thisbatch.texidsky = 0;
+        const bool glass = std::find(m_lights.glass.begin(), m_lights.glass.end(), m_tex[i].name) != m_lights.glass.end();
+        thisbatch.shadow = !glass;
+
+        if(material != materials.end())
+        {
+            const std::string path = CLynx::GetBaseDirMaterial() + material->second.name + "/";
+            const int color = resman->GetTexture(path + "color.jpg");
+            const int normal = resman->GetTexture(path + "normal.jpg");
+            const int orm = resman->GetTexture(path + "orm.jpg");
+            if(color && normal && orm)
+            {
+                thisbatch.texid = color;
+                thisbatch.texidnormal = CLynx::cfg.GetVarAsInt("normalmaps", 1) ? normal : resman->GetFlatNormalMap();
+                thisbatch.texidorm = orm;
+                thisbatch.texscale = material->second.scale;
+                thisbatch.emissive = material->second.emissive;
+                thisbatch.shadow = !glass && thisbatch.emissive == 0.0f && !m_skytex[i];
+                if(m_skytex[i])
+                    thisbatch.texidsky = resman->GetTexture(path + "sky.jpg", true);
+            }
+        }
 
         for(j=0;j<m_trianglecount;j++)
         {
@@ -304,85 +448,45 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     }
     assert(indexcount == vertexindex);
 
-    glGenBuffers(1, &m_vbo);
-    if(m_vbo < 1)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to generate VBO\n");
-        return false;
-    }
+    while(glGetError() != GL_NO_ERROR) {} // we only want to know about our own errors
 
+    glGenVertexArrays(1, &m_vao);
+    glGenBuffers(1, &m_vbo);
+    glGenBuffers(1, &m_vboindex);
+
+    // The vertex array object remembers the index buffer and the layout
+    glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    errcode = glGetError();
+    glBufferData(GL_ARRAY_BUFFER, sizeof(bspbin_vertex_t) * m_vertexcount, m_vertex, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_vboindex);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(vertexindex_t) * indexcount, m_indices, GL_STATIC_DRAW);
+
+    const int stride = sizeof(bspbin_vertex_t);
+    glEnableVertexAttribArray(SHADER_ATTRIB_POSITION);
+    glVertexAttribPointer(SHADER_ATTRIB_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
+                          BUFFER_OFFSET(offsetof(bspbin_vertex_t, v)));
+    glEnableVertexAttribArray(SHADER_ATTRIB_NORMAL);
+    glVertexAttribPointer(SHADER_ATTRIB_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
+                          BUFFER_OFFSET(offsetof(bspbin_vertex_t, n)));
+    glEnableVertexAttribArray(SHADER_ATTRIB_TEXCOORD);
+    glVertexAttribPointer(SHADER_ATTRIB_TEXCOORD, 2, GL_FLOAT, GL_FALSE, stride,
+                          BUFFER_OFFSET(offsetof(bspbin_vertex_t, tu)));
+    glEnableVertexAttribArray(SHADER_ATTRIB_TANGENT); // tangent and w
+    glVertexAttribPointer(SHADER_ATTRIB_TANGENT, 4, GL_FLOAT, GL_FALSE, stride,
+                          BUFFER_OFFSET(offsetof(bspbin_vertex_t, t)));
+    glEnableVertexAttribArray(SHADER_ATTRIB_LIGHTMAP);
+    glVertexAttribPointer(SHADER_ATTRIB_LIGHTMAP, 2, GL_FLOAT, GL_FALSE, stride,
+                          BUFFER_OFFSET(offsetof(bspbin_vertex_t, tlightu)));
+
+    glBindVertexArray(0); // before the index buffer, otherwise the VAO would lose it
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    const int errcode = glGetError();
     if(errcode != GL_NO_ERROR)
     {
-        fprintf(stderr, "BSP: Failed to bind VBO: %i\n", errcode);
-        assert(0);
         Unload();
-        return false;
-    }
-
-    glBufferData(GL_ARRAY_BUFFER, sizeof(bspbin_vertex_t) * m_vertexcount, NULL, GL_STATIC_DRAW);
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to buffer data\n");
-        return false;
-    }
-
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(bspbin_vertex_t) * m_vertexcount, m_vertex);
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to upload VBO data\n");
-        return false;
-    }
-
-    // the following depends on the bspbin_vertex_t struct
-    // (byte offsets)
-    glVertexPointer(3, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(0));
-    glNormalPointer(GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(12));
-    glClientActiveTexture(GL_TEXTURE0);
-    glTexCoordPointer(2, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(24));
-    glClientActiveTexture(GL_TEXTURE1);
-    glTexCoordPointer(4, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(32));
-
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to init VBO\n");
-        return false;
-    }
-
-    glGenBuffers(1, &m_vboindex);
-    if(m_vboindex < 1)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to generate index VBO\n");
-        return false;
-    }
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_vboindex);
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to bind index VBO\n");
-        return false;
-    }
-
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(vertexindex_t) * indexcount, NULL, GL_STATIC_DRAW);
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to buffer index data\n");
-        return false;
-    }
-
-    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, sizeof(vertexindex_t) * indexcount, m_indices);
-    if(glGetError() != GL_NO_ERROR)
-    {
-        Unload();
-        fprintf(stderr, "BSP: Failed to upload index VBO data\n");
+        fprintf(stderr, "BSP: Failed to upload the level: %i\n", errcode);
         return false;
     }
 
@@ -393,6 +497,8 @@ void CBSPLevel::Unload()
 {
     m_uselightmap = false;
     m_lightmap = 0;
+    m_lights = level_lights_t();
+    m_ladders.clear();
 
     SAFE_RELEASE_ARRAY(m_plane);
     SAFE_RELEASE_ARRAY(m_tex);
@@ -416,16 +522,28 @@ void CBSPLevel::Unload()
     m_vertexcount = 0;
     m_spawnpointcount = 0;
 
+    if(m_vao > 0)
+        glDeleteVertexArrays(1, &m_vao);
     if(m_vbo > 0)
         glDeleteBuffers(1, &m_vbo);
     if(m_vboindex > 0)
         glDeleteBuffers(1, &m_vboindex);
 
+    m_vao = 0;
     m_vbo = 0;
     m_vboindex = 0;
 }
 
 static const bspbin_spawn_t s_spawn_default;
+void CBSPLevel::RemoveSpawnPoints(const std::vector<bool>& remove)
+{
+    uint32_t count = 0;
+    for(uint32_t i=0;i<m_spawnpointcount && i<remove.size();i++)
+        if(!remove[i])
+            m_spawnpoint[count++] = m_spawnpoint[i];
+    m_spawnpointcount = count;
+}
+
 bspbin_spawn_t CBSPLevel::GetRandomSpawnPoint() const
 {
     if(m_spawnpointcount < 1)
@@ -433,45 +551,139 @@ bspbin_spawn_t CBSPLevel::GetRandomSpawnPoint() const
     return m_spawnpoint[rand()%m_spawnpointcount];
 }
 
-void CBSPLevel::RenderGL(const vec3_t& origin, const CFrustum& frustum) const
+void CBSPLevel::GetTrianglesInBox(const vec3_t& pos, const vec3_t axis[3], const float half[3],
+                                  std::vector<vec3_t>* out) const
+{
+    out->clear();
+    for(uint32_t i=0;i<m_trianglecount;i++)
+    {
+        if(IsSky(i)) // no bullet holes in the sky
+            continue;
+        const vec3_t tri[3] = { m_vertex[m_triangle[i].v[0]].v - pos,
+                                m_vertex[m_triangle[i].v[1]].v - pos,
+                                m_vertex[m_triangle[i].v[2]].v - pos };
+
+        // Quick test: is the triangle completely outside?
+        bool outside = false;
+        for(int a=0;a<3 && !outside;a++)
+        {
+            const float d[3] = { tri[0]*axis[a], tri[1]*axis[a], tri[2]*axis[a] };
+            outside = (d[0] > half[a] && d[1] > half[a] && d[2] > half[a]) ||
+                      (d[0] < -half[a] && d[1] < -half[a] && d[2] < -half[a]);
+        }
+        if(outside)
+            continue;
+        const vec3_t normal = ((tri[1]-tri[0]) ^ (tri[2]-tri[0])).Normalized();
+        if(normal*axis[2] < 0.25f)
+            continue;
+
+        // Cut the polygon at the 6 sides of the box
+        std::vector<vec3_t> poly(tri, tri+3);
+        for(int side=0;side<6 && !poly.empty();side++)
+        {
+            const vec3_t n = (side & 1) ? -axis[side/2] : axis[side/2];
+            const float dist = half[side/2];
+            std::vector<vec3_t> cut;
+            for(size_t j=0;j<poly.size();j++)
+            {
+                const vec3_t& p = poly[j];
+                const vec3_t& q = poly[(j+1) % poly.size()];
+                const float dp = p*n - dist;
+                const float dq = q*n - dist;
+                if(dp <= 0.0f)
+                    cut.push_back(p);
+                if((dp < 0.0f && dq > 0.0f) || (dp > 0.0f && dq < 0.0f))
+                    cut.push_back(p + (q-p)*(dp/(dp-dq)));
+            }
+            poly.swap(cut);
+        }
+        for(size_t j=2;j<poly.size();j++)
+        {
+            out->push_back(pos + poly[0]);
+            out->push_back(pos + poly[j-1]);
+            out->push_back(pos + poly[j]);
+        }
+    }
+}
+
+std::string CBSPLevel::GetLevelName(const std::string& path)
+{
+    const std::string name = path.substr(0, path.rfind('.'));
+    const size_t slash = name.find('/');
+    return slash != std::string::npos && name.substr(0, slash) == name.substr(slash + 1) ? name.substr(0, slash) : name;
+}
+
+std::vector<std::string> CBSPLevel::FindLevels()
+{
+    std::vector<std::string> levels;
+    for(const std::string& file : CFiles::Find(CLynx::GetBaseDirLevel(), ".lbsp"))
+        if(std::count(file.begin(), file.end(), '/') == 1) // <folder>/<level>.lbsp
+            levels.push_back(file);
+    return levels;
+}
+
+unsigned int CBSPLevel::GetSkyTexture() const
+{
+    for(const bsp_texture_batch_t& batch : m_texturebatch)
+        if(batch.texidsky)
+            return batch.texidsky;
+    return 0;
+}
+
+void CBSPLevel::GetTriangle(const uint32_t triangle, vec3_t v[3]) const
+{
+    for(int i=0;i<3;i++)
+        v[i] = m_vertex[m_triangle[triangle].v[i]].v;
+}
+
+void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview) const
 {
     if(!IsLoaded())
         return;
 
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_vboindex);
+    pass.shader->Bind();
+    pass.shader->SetModelView(modelview);
 
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glVertexPointer(3, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(0));
-
-    glEnableClientState(GL_NORMAL_ARRAY);
-    glNormalPointer(GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(12));
-
-    glClientActiveTexture(GL_TEXTURE0);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(2, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(24));
-
-    glClientActiveTexture(GL_TEXTURE1);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(4, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(32));
+    glBindVertexArray(m_vao);
 
     if(m_uselightmap)
     {
-        glClientActiveTexture(GL_TEXTURE2);
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glTexCoordPointer(2, GL_FLOAT, sizeof(bspbin_vertex_t), BUFFER_OFFSET(32+16));
-
-        glActiveTexture(GL_TEXTURE2);
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_LIGHTMAP);
         glBindTexture(GL_TEXTURE_2D, m_lightmap);
     }
 
     const uint32_t batchcount = m_texturebatch.size();
     for(uint32_t i=0; i<batchcount; i++)
     {
-        glActiveTexture(GL_TEXTURE1);
+        if(m_texturebatch[i].texidsky && pass.shadersky)
+        {
+            pass.shadersky->Bind();
+            pass.shadersky->SetModelView(modelview);
+            const bool blend = glIsEnabled(GL_BLEND); // alpha marks the sky
+            glDisable(GL_BLEND);
+            glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DIFFUSE);
+            glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texidsky);
+            glDrawElements(GL_TRIANGLES,
+                           m_texturebatch[i].count,
+                           MY_GL_VERTEXINDEX_TYPE,
+                           BUFFER_OFFSET(m_texturebatch[i].start * sizeof(vertexindex_t)));
+            if(blend)
+                glEnable(GL_BLEND);
+            pass.shader->Bind();
+            continue;
+        }
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_NORMAL);
         glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texidnormal);
 
-        glActiveTexture(GL_TEXTURE0);
+        pass.shader->SetMaterial(m_texturebatch[i].texidorm != 0,
+                                 m_texturebatch[i].texscale, m_texturebatch[i].emissive);
+        if(m_texturebatch[i].texidorm)
+        {
+            glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_ORM);
+            glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texidorm);
+        }
+
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DIFFUSE);
         glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texid);
 
         glDrawElements(GL_TRIANGLES,
@@ -479,379 +691,418 @@ void CBSPLevel::RenderGL(const vec3_t& origin, const CFrustum& frustum) const
                        MY_GL_VERTEXINDEX_TYPE,
                        BUFFER_OFFSET(m_texturebatch[i].start * sizeof(vertexindex_t)));
     }
+    pass.shader->SetMaterial(false, 1.0f, 0.0f); // the models are using the same shader
 
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindVertexArray(0);
+}
 
-    glClientActiveTexture(GL_TEXTURE1);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-    glDisable(GL_TEXTURE_2D);
-
-    if(m_uselightmap)
+void CBSPLevel::RenderDepth(const render_pass_t& pass, const matrix_t& modelview) const
+{
+    if(!IsLoaded())
+        return;
+    pass.shader->Bind();
+    pass.shader->SetModelView(modelview);
+    glBindVertexArray(m_vao);
+    // No textures, so all neighbours can be drawn at once
+    for(size_t i=0;i<m_texturebatch.size();)
     {
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, 0);
-
-        glClientActiveTexture(GL_TEXTURE2);
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        const uint32_t start = m_texturebatch[i].start;
+        uint32_t count = 0;
+        for(;i<m_texturebatch.size() && m_texturebatch[i].shadow;i++)
+            count += m_texturebatch[i].count;
+        if(count > 0)
+            glDrawElements(GL_TRIANGLES, count, MY_GL_VERTEXINDEX_TYPE, BUFFER_OFFSET(start * sizeof(vertexindex_t)));
+        else
+            i++;
     }
-
-    glActiveTexture(GL_TEXTURE0);
-    glClientActiveTexture(GL_TEXTURE0);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-
-    glDisableClientState(GL_NORMAL_ARRAY);
-    glDisableClientState(GL_VERTEX_ARRAY);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
 }
 
 void CBSPLevel::RenderNormals() const
 {
-    unsigned int vindex;
     const vec3_t tanoff(0.06f); // offset for tangents
-    const vec3_t bitanoff(-0.06f); // offset for tangents
+    const vec3_t bitanoff(-0.06f); // offset for bitangents
     const float nscale = 0.3f;
-    vec3_t bitangent;
 
-    glBegin(GL_LINES);
-    for(vindex = 0; vindex < m_vertexcount; vindex++)
+    for(uint32_t i = 0; i < m_vertexcount; i++)
     {
-        glColor4f(1.0f, 0.0f, 0.0f, 1.0f);
-        glVertex3fv(m_vertex[vindex].v.GetPointer());
-        glVertex3fv((nscale*m_vertex[vindex].n + m_vertex[vindex].v).GetPointer());
+        const bspbin_vertex_t& v = m_vertex[i];
+        const vec3_t bitangent = v.w * (v.n ^ v.t);
 
-        glColor3f(0.0f, 1.0f, 0.0f);
-        glVertex3fv((tanoff + m_vertex[vindex].v).GetPointer());
-        glVertex3fv((nscale*m_vertex[vindex].t + m_vertex[vindex].v + tanoff).GetPointer());
-
-        glColor3f(0.0f, 0.0f, 1.0f);
-        bitangent = m_vertex[vindex].w * (m_vertex[vindex].n ^ m_vertex[vindex].t);
-        glVertex3fv((bitanoff + m_vertex[vindex].v).GetPointer());
-        glVertex3fv((nscale*bitangent + m_vertex[vindex].v + bitanoff).GetPointer());
+        CDraw::AddLine(v.v, v.v + nscale*v.n, vec3_t(1.0f, 0.0f, 0.0f));
+        CDraw::AddLine(v.v + tanoff, v.v + nscale*v.t + tanoff, vec3_t(0.0f, 1.0f, 0.0f));
+        CDraw::AddLine(v.v + bitanoff, v.v + nscale*bitangent + bitanoff, vec3_t(0.0f, 0.0f, 1.0f));
     }
-    glEnd();
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-// Static test
-bool CBSPLevel::SphereTriangleIntersectStatic(const int triangleindex,
-                                              const vec3_t& sphere_pos,
-                                              const float sphere_radius) const
-{
-    const unsigned int vertexindex1 = m_triangle[triangleindex].v[0];
-    const unsigned int vertexindex2 = m_triangle[triangleindex].v[1];
-    const unsigned int vertexindex3 = m_triangle[triangleindex].v[2];
-    const vec3_t& OA = m_vertex[vertexindex1].v;
-    const vec3_t& OB = m_vertex[vertexindex2].v;
-    const vec3_t& OC = m_vertex[vertexindex3].v;
-    const vec3_t& P = sphere_pos;
-    const float r = sphere_radius;
-
-    // Copy from: http://realtimecollisiondetection.net/blog/?p=103
-
-    const vec3_t A = OA - P;
-    const vec3_t B = OB - P;
-    const vec3_t C = OC - P;
-    const float rr = r * r;
-    const vec3_t V = vec3_t::cross(B - A, C - A);
-    const float d = vec3_t::dot(A, V);
-    const float e = vec3_t::dot(V, V);
-    const bool sep1 = d * d > rr * e;
-    const float aa = vec3_t::dot(A, A);
-    const float ab = vec3_t::dot(A, B);
-    const float ac = vec3_t::dot(A, C);
-    const float bb = vec3_t::dot(B, B);
-    const float bc = vec3_t::dot(B, C);
-    const float cc = vec3_t::dot(C, C);
-    const bool sep2 = (aa > rr) && (ab > aa) && (ac > aa);
-    const bool sep3 = (bb > rr) && (ab > bb) && (bc > bb);
-    const bool sep4 = (cc > rr) && (ac > cc) && (bc > cc);
-    const vec3_t AB = B - A;
-    const vec3_t BC = C - B;
-    const vec3_t CA = A - C;
-    const float d1 = ab - aa;
-    const float d2 = bc - bb;
-    const float d3 = ac - cc;
-    const float e1 = vec3_t::dot(AB, AB);
-    const float e2 = vec3_t::dot(BC, BC);
-    const float e3 = vec3_t::dot(CA, CA);
-    const vec3_t Q1 = A * e1 - d1 * AB;
-    const vec3_t Q2 = B * e2 - d2 * BC;
-    const vec3_t Q3 = C * e3 - d3 * CA;
-    const vec3_t QC = C * e1 - Q1;
-    const vec3_t QA = A * e2 - Q2;
-    const vec3_t QB = B * e3 - Q3;
-    const bool sep5 = (vec3_t::dot(Q1, Q1) > rr * e1 * e1) && (vec3_t::dot(Q1, QC) > 0);
-    const bool sep6 = (vec3_t::dot(Q2, Q2) > rr * e2 * e2) && (vec3_t::dot(Q2, QA) > 0);
-    const bool sep7 = (vec3_t::dot(Q3, Q3) > rr * e3 * e3) && (vec3_t::dot(Q3, QB) > 0);
-    const bool separated = sep1 | sep2 | sep3 | sep4 | sep5 | sep6 | sep7;
-
-    return !separated;
-}
-
-// This method checks the movement of a sphere along a path,
-// given by the position sphere_pos and the dir vector.
-// If there is a collision with the triangle, the f vector
-// indicates the fraction along the dir vector to the hit point.
+// ---------------------------------------------------------------------------
+// Collision detection
 //
-// returns true, if the triangle is hit.
-//
-// Using methods from Eric Lengyel's math book.
-bool CBSPLevel::SphereTriangleIntersect(const int triangleindex,
-                                        const vec3_t& sphere_pos,
-                                        const float sphere_radius,
-                                        const vec3_t& dir,
-                                        float* f,
-                                        vec3_t* hitnormal,
-                                        vec3_t* hitpoint) const
+// The level is a set of triangles. An object is a sphere. The math uses double
+// precision: with float, the error at the border of a large level is larger
+// than the size of a bullet.
+
+#define DIST_EPSILON    (0.02f)  // keep this distance to every triangle in m
+#define MIN_MOVE        (0.001)  // ignore smaller movements in m
+
+// An object that slides along a wall or over the edge between two floor
+// triangles gets closer by a tiny bit, because of rounding errors. That must
+// not stop it. So it may use a part of DIST_EPSILON, but never all of it:
+#define GRAZE_DIST      (0.005)  // ignore a contact, if we only get closer by this distance in m
+#define GRAZE_DEPTH     (0.010)  // but not, if we are already that far inside of DIST_EPSILON
+
+struct dvec3_t
 {
-    float cf; // fraction of travelling along the dir vector
-    int i;
+    dvec3_t() : x(0.0), y(0.0), z(0.0) {}
+    dvec3_t(double ax, double ay, double az) : x(ax), y(ay), z(az) {}
+    dvec3_t(const vec3_t& v) : x(v.x), y(v.y), z(v.z) {}
+    dvec3_t operator+(const dvec3_t& b) const { return dvec3_t(x+b.x, y+b.y, z+b.z); }
+    dvec3_t operator-(const dvec3_t& b) const { return dvec3_t(x-b.x, y-b.y, z-b.z); }
+    dvec3_t operator*(const double f) const { return dvec3_t(x*f, y*f, z*f); }
+    double  operator*(const dvec3_t& b) const { return x*b.x + y*b.y + z*b.z; }
+    dvec3_t operator^(const dvec3_t& b) const { return dvec3_t(y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x); }
+    double  Abs() const { return sqrt(x*x + y*y + z*z); }
+    vec3_t  ToFloat() const { return vec3_t((float)x, (float)y, (float)z); }
 
-    const int vertexindex1 = m_triangle[triangleindex].v[0];
-    const int vertexindex2 = m_triangle[triangleindex].v[1];
-    const int vertexindex3 = m_triangle[triangleindex].v[2];
-    const vec3_t& P0 = m_vertex[vertexindex1].v;
-    const vec3_t& P1 = m_vertex[vertexindex2].v;
-    const vec3_t& P2 = m_vertex[vertexindex3].v;
-    plane_t plane(P0, P1, P2); // triangle plane
-    plane.m_d -= sphere_radius; // plane shift
+    double x, y, z;
+};
 
-    *f = MAX_TRACE_DIST;
-
-    // Step 1) triangle face
-    const bool not_parallel = plane.GetIntersection(&cf, sphere_pos, dir);
-    if(not_parallel && cf >= 0.0f)
-    {
-        // calculate the hitpoint
-        const vec3_t tmp_hitpoint = sphere_pos + dir*cf - plane.m_n*sphere_radius;
-
-        // check if we are inside the triangle
-        // Barycentric coordinates (math for 3d game programming p. 144)
-        const vec3_t R = tmp_hitpoint - P0;
-        const vec3_t Q1 = P1 - P0;
-        const vec3_t Q2 = P2 - P0;
-        const float Q1Q2 = Q1*Q2;
-        const float Q1_sqr = Q1.AbsSquared();
-        const float Q2_sqr = Q2.AbsSquared();
-        const float invdet = 1/(Q1_sqr*Q2_sqr - Q1Q2*Q1Q2);
-        const float RQ1 = R * Q1;
-        const float RQ2 = R * Q2;
-        const float w1 = invdet*(Q2_sqr*RQ1 - Q1Q2*RQ2);
-        const float w2 = invdet*(-Q1Q2*RQ1  + Q1_sqr*RQ2);
-
-        if(w1 >= 0 && w2 >= 0 && (w1 + w2 <= 1))
-        {
-            *f = cf;
-            *hitnormal = plane.m_n;
-            *hitpoint = tmp_hitpoint;
-            return true; // skip edge and vertex, it must take place before them
-        }
-    }
-
-    // Step 2) Edge detection
-    for(i=0;i<3;i++) // for every edge of triangle
-    {
-        const vec3_t& fromvec = m_vertex[m_triangle[triangleindex].v[i]].v;
-        const int nextindex = (i+1)%3; // keep vertex index between 0 and 2
-        const vec3_t& tovec = m_vertex[m_triangle[triangleindex].v[nextindex]].v;
-        if(!vec3_t::RayCylinderIntersect(sphere_pos,
-                                         dir,
-                                         fromvec,
-                                         tovec,
-                                         sphere_radius,
-                                         &cf))
-        {
-            continue;
-        }
-
-        if(cf < *f && cf >= 0.0f)
-        {
-            *f = cf;
-
-            *hitpoint = sphere_pos + dir*cf;
-            // calculate normal
-            const vec3_t tmpvec = vec3_t::cross(fromvec-(*hitpoint), tovec-(*hitpoint));
-            *hitnormal = (vec3_t::cross(tmpvec, tovec-fromvec)).Normalized();
-        }
-    }
-
-    // Step 3) Vertex detection
-    for(i=0;i<3;i++) // for every vertex of triangle
-    {
-        const vec3_t& v = m_vertex[m_triangle[triangleindex].v[i]].v;
-        if(!vec3_t::RaySphereIntersect(sphere_pos,
-                                       dir,
-                                       v,
-                                       sphere_radius,
-                                       &cf))
-        {
-            continue;
-        }
-
-        if(cf < *f && cf >= 0.0f)
-        {
-            *f = cf;
-
-            *hitpoint = sphere_pos + dir*cf;
-            *hitnormal = *hitpoint - v;
-            hitnormal->Normalize();
-        }
-    }
-
-    return *f != MAX_TRACE_DIST;
+// The point of the triangle ABC with the smallest distance to P.
+// See "Real-Time Collision Detection" by Christer Ericson, page 141.
+static dvec3_t ClosestPoint(const dvec3_t& P, const dvec3_t& A, const dvec3_t& B, const dvec3_t& C)
+{
+    const dvec3_t AB = B - A, AC = C - A;
+    const dvec3_t AP = P - A;
+    const double d1 = AB*AP, d2 = AC*AP;
+    if(d1 <= 0.0 && d2 <= 0.0)
+        return A;
+    const dvec3_t BP = P - B;
+    const double d3 = AB*BP, d4 = AC*BP;
+    if(d3 >= 0.0 && d4 <= d3)
+        return B;
+    const double vc = d1*d4 - d3*d2;
+    if(vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 && d1 > d3)
+        return A + AB*(d1/(d1 - d3));
+    const dvec3_t CP = P - C;
+    const double d5 = AB*CP, d6 = AC*CP;
+    if(d6 >= 0.0 && d5 <= d6)
+        return C;
+    const double vb = d5*d2 - d1*d6;
+    if(vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 && d2 > d6)
+        return A + AC*(d2/(d2 - d6));
+    const double va = d3*d6 - d5*d4;
+    const double e1 = d4 - d3, e2 = d5 - d6;
+    if(va <= 0.0 && e1 >= 0.0 && e2 >= 0.0 && e1 + e2 > 0.0)
+        return B + (C - B)*(e1/(e1 + e2));
+    const double sum = va + vb + vc;
+    if(sum <= 0.0) // triangle without an area
+        return A;
+    return A + AB*(vb/sum) + AC*(vc/sum);
 }
 
-#define DIST_EPSILON    (0.02f)  // 2 cm epsilon for triangle collision
-#define MIN_FRACTION    (0.005f) // at least 0.5% movement along the direction vector
+// diff: from the obstacle to the sphere center, dist: length of diff.
+// The distance to something convex is a convex function of the time, so the
+// way in the direction of the obstacle at the start is the upper limit.
+static bool IsGrazing(const dvec3_t& diff, const double dist, const dvec3_t& dir, const double radius)
+{
+    return dist > radius - GRAZE_DEPTH && diff*dir > -GRAZE_DIST*dist;
+}
+
+// Movement of a sphere (radius includes DIST_EPSILON) from start to start+dir.
+// f: in: ignore everything after this fraction of the way, out: point of contact
+// The faces are one-sided.
+static bool SweepSphere(const dvec3_t& start, const dvec3_t& dir, const double radius,
+                        const dvec3_t P[3], double* f, dvec3_t* normal, dvec3_t* contact)
+{
+    dvec3_t n = (P[1] - P[0]) ^ (P[2] - P[0]);
+    const double nlen = n.Abs();
+    const bool hasface = nlen > 1e-9; // otherwise all vertices are on a line
+    bool infront = false;
+    if(hasface)
+    {
+        n = n*(1.0/nlen);
+        const double dist = n*(start - P[0]);
+        const double speed = n*dir;
+        infront = dist >= 0.0;
+
+        if(infront && dist < radius)
+        {
+            const dvec3_t closest = ClosestPoint(start, P[0], P[1], P[2]);
+            const dvec3_t diff = start - closest;
+            const double d = diff.Abs();
+            if(d < radius)
+            {
+                // Already in contact. We only have to stop, if we get closer:
+                // a triangle is convex, so the distance won't get smaller later.
+                const dvec3_t hitnormal = d > 1e-6 ? diff*(1.0/d) : n;
+                if(hitnormal*dir >= 0.0 || IsGrazing(hitnormal, 1.0, dir, radius - d + 1.0))
+                    return false;
+                *f = 0.0;
+                *normal = hitnormal;
+                *contact = closest;
+                return true;
+            }
+        }
+        else if(infront)
+        {
+            if(speed >= 0.0)
+                return false;
+            const double t = (radius - dist)/speed;
+            if(t >= *f)
+                return false; // nothing of the triangle can be hit earlier
+
+            const dvec3_t hit = start + dir*t - n*radius;
+            if(((P[1]-P[0])^(hit-P[0]))*n >= 0.0 &&
+               ((P[2]-P[1])^(hit-P[1]))*n >= 0.0 &&
+               ((P[0]-P[2])^(hit-P[2]))*n >= 0.0)
+            {
+                *f = t;
+                *normal = n;
+                *contact = hit;
+                return true;
+            }
+        }
+        else if(dist <= -radius && speed <= 0.0)
+            return false;
+    }
+
+    const double dirsqr = dir*dir;
+    if(dirsqr <= 0.0)
+        return false;
+
+    bool found = false;
+    for(int i=0;i<3;i++)
+    {
+        // Edge: cylinder with this radius
+        const dvec3_t edge = P[(i+1)%3] - P[i];
+        const dvec3_t s = start - P[i];
+        const double edgesqr = edge*edge;
+        if(edgesqr > 1e-12)
+        {
+            const dvec3_t sp = s - edge*((s*edge)/edgesqr); // perpendicular to the edge
+            const dvec3_t dp = dir - edge*((dir*edge)/edgesqr);
+            const double a = dp*dp, b = sp*dp, c = sp*sp - radius*radius;
+            if(c >= 0.0 && b < 0.0 && b*b >= a*c && !IsGrazing(sp, sp.Abs(), dir, radius))
+            {
+                const double t = c/(-b + sqrt(b*b - a*c));
+                const double pos = (s + dir*t)*edge;
+                if(t < *f && pos >= 0.0 && pos <= edgesqr)
+                {
+                    *f = t;
+                    *contact = P[i] + edge*(pos/edgesqr);
+                    found = true;
+                }
+            }
+        }
+        // Vertex: sphere with this radius
+        const double b = s*dir, c = s*s - radius*radius;
+        if(c >= 0.0 && b < 0.0 && b*b >= dirsqr*c && !IsGrazing(s, s.Abs(), dir, radius))
+        {
+            const double t = c/(-b + sqrt(b*b - dirsqr*c));
+            if(t < *f)
+            {
+                *f = t;
+                *contact = P[i];
+                found = true;
+            }
+        }
+    }
+    if(found)
+        *normal = (start + dir*(*f) - *contact)*(1.0/radius);
+    return found;
+}
+
+// Bounding box test: is the triangle too far away from the way from a to b?
+static bool IsOutside(const vec3_t& a, const vec3_t& b, const float radius,
+                      const vec3_t& p0, const vec3_t& p1, const vec3_t& p2)
+{
+    for(int i=0;i<3;i++)
+    {
+        if(std::min(a[i], b[i]) - radius > std::max(p0[i], std::max(p1[i], p2[i])) ||
+           std::max(a[i], b[i]) + radius < std::min(p0[i], std::min(p1[i], p2[i])))
+            return true;
+    }
+    return false;
+}
 
 // checking the movement of a sphere along a given path
 void CBSPLevel::TraceSphere(bsp_sphere_trace_t* trace) const
 {
+    trace->f = MAX_TRACE_DIST;
+    trace->sky = false;
     if(m_node == NULL)
     {
         fprintf(stderr, "Warning: Tracing in unloaded level\n");
-        trace->f = MAX_TRACE_DIST;
         return;
     }
-    trace->f = MAX_TRACE_DIST;
-    TraceSphere(trace, 0);
-    assert(trace->f >= 0.0f);
+    TraceSphere(trace, 0, 0.0f, 1.0f);
+
+    if(trace->f*trace->dir.Abs() < MIN_MOVE) // prevent small movements
+        trace->f = 0.0f;
 }
 
-void CBSPLevel::TraceSphere(bsp_sphere_trace_t* trace, const int node) const
+bool CBSPLevel::FindExit(const vec3_t& hit, const vec3_t& hitnormal, const vec3_t& dir,
+                         const float maxdepth, vec3_t* exit, vec3_t* normal) const
 {
+    // The faces are one-sided: from the other side of the wall back to the hit,
+    // we only see the back of the wall. The nearest one is the right one, further
+    // away there can be another wall.
+    const int steps = 10;
+    // The traces stop a bit in front of the wall. This is the way to the inside of it
+    const float skin = 3.0f*(0.01f + DIST_EPSILON)/std::max(-(hitnormal*dir), 0.05f);
+    for(int i=1;i<=steps && maxdepth > 0.0f;i++)
+    {
+        const float depth = maxdepth*i/steps;
+        bsp_sphere_trace_t back;
+        back.start = hit + dir*depth;
+        back.dir = dir*-depth;
+        back.radius = 0.01f;
+        TraceSphere(&back);
+        if(back.f >= 1.0f || back.sky)
+            continue;
+        *exit = back.start + back.dir*back.f;
+        *normal = back.p.m_n;
+
+        // Is there another wall inside of this one? Then we are not outside
+        bsp_sphere_trace_t inside;
+        inside.start = hit + dir*skin;
+        inside.dir = *exit - inside.start;
+        inside.radius = 0.01f;
+        if(inside.dir*dir <= 0.0f) // thin as paper
+            return true;
+        TraceSphere(&inside);
+        if(inside.f >= 1.0f)
+            return true;
+    }
+    return false;
+}
+
+// We only have to look at the part of the way from tmin to tmax
+void CBSPLevel::TraceSphere(bsp_sphere_trace_t* trace, const int node, const float tmin, const float tmax) const
+{
+    const float radius = trace->radius + DIST_EPSILON;
+
     if(node < 0) // have we reached a leaf (leafs have a negative index)?
     {
-        int triangleindex;
-        const int leafindex = -node-1; // convert negative node index to leaf index
-        const unsigned int trianglecount = m_leaf[leafindex].triangles.size();
-        float cf;
-        float minf = trace->f;
-        plane_t hitplane;
-        vec3_t hitnormal;
-        vec3_t hitpoint;
-        vec3_t normal;
-        // check every triangle in the leaf
-        for(unsigned int i=0;i<trianglecount;i++)
+        const std::vector<uint32_t>& triangles = m_leaf[-node-1].triangles; // convert negative node index to leaf index
+        const vec3_t end = trace->start + trace->dir;
+        for(size_t i=0;i<triangles.size();i++)
         {
-            triangleindex = m_leaf[leafindex].triangles[i];
-            // check if we hit this triangle
-            if(SphereTriangleIntersect(triangleindex,
-                                       trace->start,
-                                       trace->radius,
-                                       trace->dir,
-                                       &cf,
-                                       &hitnormal,
-                                       &hitpoint))
-            {
-                // collision with triangle found:
-                //
-                // safety shift along the trace path.  this keeps the sphere
-                // DIST_EPSILON away from the plane along the plane normal.
-                // this line is super important for a stable collision
-                // detection.
-                cf += DIST_EPSILON/(hitnormal * trace->dir);
+            const vec3_t& p0 = m_vertex[m_triangle[triangles[i]].v[0]].v;
+            const vec3_t& p1 = m_vertex[m_triangle[triangles[i]].v[1]].v;
+            const vec3_t& p2 = m_vertex[m_triangle[triangles[i]].v[2]].v;
+            if(IsOutside(trace->start, end, radius, p0, p1, p2))
+                continue;
 
-                if(cf < MIN_FRACTION)
-                    cf = 0.0f; // prevent small movements
-
-                if(cf < minf)
-                {
-                    hitplane.SetupPlane(hitpoint, hitnormal);
-                    trace->p = hitplane;
-                    trace->f = cf;
-                    minf = cf;
-                }
-            }
+            const dvec3_t P[3] = { p0, p1, p2 };
+            double f = std::min(trace->f, 1.0f);
+            dvec3_t normal, contact;
+            if(!SweepSphere(trace->start, trace->dir, radius, P, &f, &normal, &contact))
+                continue;
+            trace->f = (float)f;
+            trace->p.SetupPlane(contact.ToFloat(), normal.ToFloat());
+            trace->sky = IsSky(triangles[i]);
         }
         return;
     }
 
-    pointplane_t locstart;
-    pointplane_t locend;
-
-    // Check if everything is in front of the split plane
-    plane_t tmpplane = m_plane[m_node[node].plane];
-    tmpplane.m_d -= trace->radius;
-    locstart = tmpplane.Classify(trace->start, BSP_EPSILON);
-    locend = tmpplane.Classify(trace->start + trace->dir, BSP_EPSILON);
-    if(locstart > POINT_ON_PLANE && locend > POINT_ON_PLANE)
+    // Distance to the split plane: dist + t*speed.
+    // Which part of the way is on which side? Near the plane it is on both sides.
+    const plane_t& plane = m_plane[m_node[node].plane];
+    const float dist = plane.GetDistFromPlane(trace->start);
+    const float speed = plane.m_n * trace->dir;
+    const float border = radius + BSP_EPSILON;
+    float t0[2] = { tmin, tmin }, t1[2] = { tmax, tmax };
+    bool visit[2];
+    for(int i=0;i<2;i++) // 0 = front, 1 = back
     {
-        TraceSphere(trace, m_node[node].children[0]);
-        return;
+        const float d = i == 0 ? dist : -dist;
+        const float v = i == 0 ? speed : -speed;
+        // we need the part with d + t*v > -border
+        if(fabsf(v) < 1e-6f)
+            visit[i] = d > -border - 1e-3f;
+        else
+        {
+            const float t = (-border - d)/v;
+            if(v > 0.0f)
+                t0[i] = std::max(t0[i], t);
+            else
+                t1[i] = std::min(t1[i], t);
+            visit[i] = t0[i] <= t1[i];
+        }
     }
 
-    // Check if everything is behind the split plane
-    tmpplane.m_d = m_plane[m_node[node].plane].m_d + trace->radius;
-    locstart = tmpplane.Classify(trace->start, BSP_EPSILON);
-    locend = tmpplane.Classify(trace->start + trace->dir, BSP_EPSILON);
-    if(locstart < POINT_ON_PLANE && locend < POINT_ON_PLANE)
+    // Start with the side we reach first, so we can skip the rest after a hit
+    const int first = (dist >= 0.0f) ? 0 : 1;
+    for(int i=0;i<2;i++)
     {
-        TraceSphere(trace, m_node[node].children[1]);
-        return;
+        const int side = i == 0 ? first : 1-first;
+        if(visit[side] && t0[side] <= trace->f)
+            TraceSphere(trace, m_node[node].children[side], t0[side], t1[side]);
     }
-
-    bsp_sphere_trace_t trace1 = *trace;
-    bsp_sphere_trace_t trace2 = *trace;
-
-    TraceSphere(&trace1, m_node[node].children[0]);
-    TraceSphere(&trace2, m_node[node].children[1]);
-
-    if(trace1.f < trace2.f)
-        *trace = trace1;
-    else
-        *trace = trace2;
 }
 
 bool CBSPLevel::IsSphereStuck(const vec3_t& position, const float radius) const
 {
-    if(m_node == NULL)
-        return false;
-
-    return IsSphereStuck(position, radius, 0); // 0 = root node
+    return GetPenetration(position, radius, NULL);
 }
 
-bool CBSPLevel::IsSphereStuck(const vec3_t& position, const float radius, const int node) const
+bool CBSPLevel::GetPenetration(const vec3_t& position, const float radius, vec3_t* push) const
+{
+    if(m_node == NULL)
+        return false;
+    float depth = 0.0f;
+    GetPenetration(position, radius, push, &depth, 0); // 0 = root node
+    return depth > 0.0f;
+}
+
+void CBSPLevel::GetPenetration(const vec3_t& position, const float radius, vec3_t* push,
+                               float* depth, const int node) const
 {
     if(node < 0) // have we reached a leaf?
     {
-        int triangleindex;
-        const int leafindex = -node-1;
-        const unsigned int trianglecount = m_leaf[leafindex].triangles.size();
-
-        for(unsigned int i=0;i<trianglecount;i++)
+        const std::vector<uint32_t>& triangles = m_leaf[-node-1].triangles;
+        for(size_t i=0;i<triangles.size();i++)
         {
-            triangleindex = m_leaf[leafindex].triangles[i];
-            if(SphereTriangleIntersectStatic(triangleindex, position, radius))
-                return true;
+            const vec3_t& p0 = m_vertex[m_triangle[triangles[i]].v[0]].v;
+            const vec3_t& p1 = m_vertex[m_triangle[triangles[i]].v[1]].v;
+            const vec3_t& p2 = m_vertex[m_triangle[triangles[i]].v[2]].v;
+            if(IsOutside(position, position, radius, p0, p1, p2))
+                continue;
+
+            const dvec3_t P(position);
+            const dvec3_t diff = P - ClosestPoint(P, p0, p1, p2);
+            const double dist = diff.Abs();
+            if(dist >= radius)
+                continue;
+            if(!push)
+            {
+                *depth = 1.0f; // we don't need the details
+                return;
+            }
+
+            // Out of the front side of the triangle, even if the center is behind it
+            dvec3_t n = (dvec3_t(p1) - p0) ^ (dvec3_t(p2) - p0);
+            const double nlen = n.Abs();
+            if(nlen < 1e-9)
+                continue;
+            n = n*(1.0/nlen);
+            const double planedist = n*(P - p0);
+            const bool front = planedist >= 0.0 && dist > 1e-6;
+            const double thisdepth = front ? radius - dist : radius - planedist;
+            if(thisdepth <= *depth)
+                continue;
+            *depth = (float)thisdepth;
+            *push = (front ? diff*(1.0/dist) : n).ToFloat() * (float)thisdepth;
         }
-        return false;
+        return;
     }
 
-    pointplane_t loc;
-
-    // Check if everything is in front of the plane
-    plane_t tmpplane = m_plane[m_node[node].plane];
-    tmpplane.m_d -= radius;
-    loc = tmpplane.Classify(position, BSP_EPSILON);
-    if(loc == POINTPLANE_FRONT)
-    {
-        return IsSphereStuck(position, radius, m_node[node].children[0]);
-    }
-
-    // Check if everythinig is behind the plane
-    tmpplane.m_d = m_plane[m_node[node].plane].m_d + radius;
-    loc = tmpplane.Classify(position, BSP_EPSILON);
-    if(loc == POINTPLANE_BACK)
-    {
-        return IsSphereStuck(position, radius, m_node[node].children[1]);
-    }
-
-    // Check both
-    if(IsSphereStuck(position, radius, m_node[node].children[0]))
-        return true;
-    return IsSphereStuck(position, radius, m_node[node].children[1]);
+    const float dist = m_plane[m_node[node].plane].GetDistFromPlane(position);
+    if(dist > -radius - BSP_EPSILON)
+        GetPenetration(position, radius, push, depth, m_node[node].children[0]);
+    if(!push && *depth > 0.0f)
+        return;
+    if(dist < radius + BSP_EPSILON)
+        GetPenetration(position, radius, push, depth, m_node[node].children[1]);
 }
-

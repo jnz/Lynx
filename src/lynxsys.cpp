@@ -1,72 +1,59 @@
-#include "lynx.h"
 #include "lynxsys.h"
-#include <SDL/SDL.h>
+#include <string.h>
+#include <SDL3/SDL.h>
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+static uint8_t g_keymap[SDL_SCANCODE_COUNT];
 
 uint32_t CLynxSys::GetTicks()
 {
-	static uint32_t base; // sdl is using uint32_t
-	static bool initialized = false;
-
-	if(!initialized)
-	{
-		base = SDL_GetTicks();
-		initialized = true;
-	}
-    return (SDL_GetTicks() - base);
+    static const uint64_t base = SDL_GetTicks();
+    return (uint32_t)(SDL_GetTicks() - base);
 }
 
-void CLynxSys::GetMouseDelta(int* dx, int* dy)
+void CLynxSys::Delay(uint32_t ms)
+{
+    SDL_Delay(ms);
+}
+
+void CLynxSys::GetMouseDelta(float* dx, float* dy)
 {
     SDL_GetRelativeMouseState(dx, dy);
 }
 
-bool CLynxSys::MouseLeftDown()
+static uint32_t g_mouseclicks = 0; // see MouseClick
+
+bool CLynxSys::MouseDown(const int button)
 {
-    Uint8 s = SDL_GetMouseState(NULL, NULL);
-    return SDL_BUTTON(s) == SDL_BUTTON_LEFT;
+    return ((SDL_GetMouseState(NULL, NULL) | g_mouseclicks) & SDL_BUTTON_MASK(button)) != 0;
 }
 
-bool CLynxSys::MouseRightDown()
+void CLynxSys::MouseClick(const int button)
 {
-    Uint8 s = SDL_GetMouseState(NULL, NULL);
-    return SDL_BUTTON(s) == SDL_BUTTON_RIGHT;
+    g_mouseclicks |= SDL_BUTTON_MASK(button);
 }
 
-bool CLynxSys::MouseMiddleDown()
+void CLynxSys::ClearMouseClicks()
 {
-    Uint8 s = SDL_GetMouseState(NULL, NULL);
-    return SDL_BUTTON(s) == SDL_BUTTON_MIDDLE;
+    g_mouseclicks = 0;
 }
 
-// if you only call GetKeyState with
-// key = 0, you get a map of currently pressed keys
-// if you set a value for key > 0, the map will be changed
-// according to keydown and keyup
-uint8_t* CLynxSys::GetKeyState(unsigned int key, bool keydown, bool keyup)
+const uint8_t* CLynxSys::GetKeyState()
 {
-	static bool initialized = false;
-	static uint8_t keymap[SDLK_LAST];
-	if(!initialized)
-    {
-        memset(keymap, 0, sizeof(keymap));
-        initialized = true;
-    }
-
-    if(key > 0)
-    {
-        assert(key < SDLK_LAST);
-        assert((int)keydown + (int)keyup == 1); // xor: keydown OR keyup
-        if(keydown)
-            keymap[key]++;
-        if(keyup)
-            keymap[key] = 0;
-    }
-
-    return keymap;
+    return g_keymap;
 }
 
+void CLynxSys::SetKeyState(unsigned int scancode, bool down)
+{
+    if(scancode >= SDL_SCANCODE_COUNT)
+        return;
+
+    if(!down)
+        g_keymap[scancode] = 0;
+    else if(g_keymap[scancode] < UINT8_MAX) // don't wrap around to "not pressed"
+        g_keymap[scancode]++;
+}
+
+void CLynxSys::ReleaseAllKeys()
+{
+    memset(g_keymap, 0, sizeof(g_keymap));
+}

@@ -1,0 +1,58 @@
+# texture in the level, material (folder in baselynx/material), scale, brightness of lamps (optional)
+cinema_action_lit metal_plate_02 0.5
+crcity_16step dirty_concrete 0.5
+crcity_16step_lit dirty_concrete 0.5
+crcity_asphalt asphalt_02 1.5
+crcity_asphalt_lit asphalt_02 1.5
+crcity_brick1_1 red_brick_03 0.6
+crcity_brick1_1_lit red_brick_03 0.6
+crcity_gbbricks concrete_block_wall 1
+crcity_grnd1 asphalt_02 0.7
+crcity_grnd1_lit asphalt_02 0.7
+crcity_metbar1 Rust004 0.4
+crcity_sidewlk1 concrete_pavement 0.6
+crcity_sidewlk1_lit concrete_pavement 0.6
+crcity_sky1 city_sky 1
+crcity_stsign2 metal_plate_02 1
+crcity_stsign3 metal_plate_02 1
+crcity_wndow1 city_window 1
+crcity_wood3_1 brown_planks_03 0.7
+e1u1_c_met7_2 metal_plate_02 0.7
+e1u1_florr1_8 Rust004 0.5
+e1u1_grate1_4 city_vent 1
+e1u1_grate1_5 city_vent 1
+e1u1_grate2_2 Rust004 0.5
+e1u1_grnx2_6 city_grate 1
+e1u1_grnx2_6_lit city_grate 1
+e1u1_metal3_5 Rust004 0.5
+e1u1_metal3_5_lit Rust004 0.5
+e1u1_sky1 city_sky 1
+e1u2_light03_2_lit city_lamp 1 2.0
+e1u2_metal12_4 metal_plate_02 0.5
+e1u2_metal13_1 metal_plate 1
+e1u2_metal4_2 metal_plate_02 0.5
+e1u2_support1_1 Rust004 0.4
+e1u2_support1_5 city_vent 1
+e1u2_troof4_2 metal_plate_02 0.5
+e1u2_troof4_5 metal_plate_02 0.5
+e1u2_wslt1_3 city_vent 1
+e1u2_wslt1_5_lit city_lamp 1 2.0
+e1u2_wslt1_6_lit city_lamp 1 2.0
+e2u3_blum13_1 Rust004 1
+e2u3_blum13_1_lit Rust004 1
+e2u3_blume6_2 Rust004 1
+e2u3_blume6_2_lit Rust004 1
+hosp_coke metal_plate_02 0.5
+rampage2_capt0124_1 dirty_concrete 1
+rampage3_capt0022_1 cracked_concrete_wall 1.2
+rampage3_capt0022_1_lit cracked_concrete_wall 1.2
+rampage3_capt0024_1 concrete_pavement 0.7
+rampage3_capt0058_1 brown_planks_03 1
+rampage3_capt0060_1 brown_planks_03 1
+shadow3_vegg1bsw concrete_block_wall 0.8
+shadow3_vindu1bsw city_window 1
+shadow3_vindu1bsw_lit city_window_lit 1 0.5
+snb_tex_snb_grate city_vent 1
+snb_tex_snb_grill city_vent 1
+snb_tex_snb_wall1 brown_planks_03 0.7
+snb_tex_snb_window9 city_window 1

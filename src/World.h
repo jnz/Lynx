@@ -1,15 +1,11 @@
 #pragma once
 
 class CWorld;
+struct obj_movement_t;
 #include <map>
-#ifdef __linux  // Linux
-  #include <unordered_map>
-#elif defined(__APPLE__) || defined(__APPLE_CC__) // Apple
-  #include <ext/hash_map>
-#else // the rest (Windows)
-  #include <hash_map>
-#endif
+#include <unordered_map>
 #include <list>
+#include <memory>
 #include "Obj.h"
 #include "BSPLevel.h"
 #include "ResourceManager.h"
@@ -44,114 +40,57 @@ class CWorld;
     - Serialize
  */
 
-// For the hash_map on Apple
-#if defined(__APPLE__) || defined(__APPLE_CC__) // Apple
-namespace stdext
+struct world_state_obj_t
 {
-    using namespace __gnu_cxx;
-}
-#endif
-
-#ifdef __linux
-  #define WORLD_STATE_OBJMAPTYPE    std::unordered_map<int, int>
-  #define WORLD_STATE_OBJITER       std::unordered_map<int, int>::iterator
-  #define WORLD_STATE_CONSTOBJITER  std::unordered_map<int, int>::const_iterator
-  // STL types for our object storage
-  #define OBJMAPTYPE                std::unordered_map<int, CObj*>
-  #define OBJITER                   std::unordered_map<int, CObj*>::iterator
-  #define OBJITERCONST              std::unordered_map<int, CObj*>::const_iterator
-#else
-  #define WORLD_STATE_OBJMAPTYPE    stdext::hash_map<int, int>
-  #define WORLD_STATE_OBJITER       stdext::hash_map<int, int>::iterator
-  #define WORLD_STATE_CONSTOBJITER  stdext::hash_map<int, int>::const_iterator
-  // STL types for our object storage
-  #define OBJMAPTYPE                stdext::hash_map<int, CObj*>
-  #define OBJITER                   stdext::hash_map<int, CObj*>::iterator
-  #define OBJITERCONST              stdext::hash_map<int, CObj*>::const_iterator
-#endif
-
-// CPlayerInfo and world_player_t (name, score, ping, team etc.):
-// These data structures are used as a property of a world.
-// Normally only the server module has the information about the connected
-// clients. The server is then using the CPlayerInfo class to update
-// the world with informations about the connected players. So the clients
-// can e.g. display a scoreboard.
-//
-// world_player_t is stored in a vector in CPlayerInfo.
-
-/*
- *enum
- *{
- *    WORLD_PLAYER_UPDATE_NAME    = 2,
- *    WORLD_PLAYER_UPDATE_SCORE   = 4,
- *    WORLD_PLAYER_UPDATE_LATENCY = 8,
- *};
- *
- *struct world_player_t
- *{
- *    world_player_t()
- *    {
- *        id = 0;
- *        name = "not init";
- *        score = 0;
- *        latency = 0;
- *    }
- *
- *    uint32_t     id;      // player id, copied from CServer's CClientInfo
- *    std::string  name;    // player name, human readable
- *    uint16_t     score;   // score count
- *    uint16_t     latency; // network latency / ping
- *};
- *
- *class CPlayerInfo
- *{
- *public:
- *    void AddPlayer(world_player_t player);
- *    void UpdatePlayer(int id, world_player_t);
- *    void RemovePlayer(int id);
- *    void RemoveAllPlayer();
- *    bool GetPlayer(const int id, world_player_t** player);
- *
- *    // Serialize the world state to a byte stream.
- *    // Returns true if the state has changed compared to the oldstate.
- *    bool Serialize(bool write, CStream* stream, const CPlayerInfo* oldstate=NULL);
- *
- *private:
- *    // infos about all players in current snapshot is stored here in this vector
- *    std::vector<world_player_t> m_playerlist;
- *};
- */
+    std::shared_ptr<const obj_state_t> state; // shared, because most objects are the same in many snapshots
+    uint32_t    time; // leveltime of the state. It is older than the snapshot, if a new position was not sent yet
+};
+typedef std::map<int, world_state_obj_t>    WORLD_STATE_OBJMAPTYPE; // sorted by the ID
+typedef WORLD_STATE_OBJMAPTYPE::iterator       WORLD_STATE_OBJITER;
+typedef WORLD_STATE_OBJMAPTYPE::const_iterator WORLD_STATE_OBJITERCONST;
+// STL types for our object storage
+typedef std::unordered_map<int, CObj*>      OBJMAPTYPE;
+typedef OBJMAPTYPE::iterator                OBJITER;
+typedef OBJMAPTYPE::const_iterator          OBJITERCONST;
 
 // Essential game engine struct: world_state_t
 // This struct holds one complete snapshot of the game.
 //
 // Everything to describe the current state of the game
 // is stored in this struct.
-// The objstates vector contains all the objects.
-// The objindex is a map to the objstates vector
-// indices.
-// E.g. you have the OBJID of an object,
-// then you can access the obj_state_t in this way:
-//
-//  objstates[objindex[OBJID]]
+// A copy is cheap, the states of the objects are shared.
 
 struct world_state_t
 {
     uint32_t    leveltime;  // time in [ms]
     uint32_t    worldid;    // worldid increments every frame, unique identifier
     std::string level;      // path to .lbsp level file
-    //CPlayerInfo playerinfo; // current active players (name, score, ping)
 
-    void        AddObjState(obj_state_t objstate, const int id);
+    void        AddObjState(const obj_state_t& objstate, const int id);
+    void        SetObj(const int id, const world_state_obj_t& obj) { objs[id] = obj; }
+    void        DelObj(const int id) { objs.erase(id); }
+    // Other position for an object that exists
+    void        SetMovement(const int id, const obj_movement_t& movement);
+    const world_state_obj_t* FindObj(const int id) const; // NULL if there is no such object
     bool        ObjStateExists(const int id) const;
     bool        GetObjState(const int id, obj_state_t& objstate) const;
-    WORLD_STATE_OBJITER ObjBegin() { return objindex.begin(); }
-    WORLD_STATE_OBJITER ObjEnd() { return objindex.end(); }
-    int         GetObjCount() const { return (int)objstates.size(); }
+    WORLD_STATE_OBJITER ObjBegin() { return objs.begin(); }
+    WORLD_STATE_OBJITER ObjEnd() { return objs.end(); }
+    WORLD_STATE_OBJITERCONST ObjBegin() const { return objs.begin(); }
+    WORLD_STATE_OBJITERCONST ObjEnd() const { return objs.end(); }
+    int         GetObjCount() const { return (int)objs.size(); }
 
 protected:
-    std::vector<obj_state_t> objstates; // List with all objects
-    WORLD_STATE_OBJMAPTYPE objindex; // ID to objstates index table. Key = obj id, value = index in objstates table
+    WORLD_STATE_OBJMAPTYPE objs;
+};
+
+// Who gets a snapshot? Used by CWorld::WriteSnapshot
+struct snapshot_view_t
+{
+    int         localobj; // The object of the player, sent with the full accuracy, 0 = none
+    vec3_t      origin; // Position of the player
+    float       fardist; // Objects with a higher distance are only sent with every second snapshot
+    uint32_t    sequence; // Increased with every snapshot
 };
 
 // world_obj_trace_t:
@@ -162,11 +101,15 @@ struct world_obj_trace_t
     vec3_t  start; // start point
     vec3_t  dir; // end point = start + dir
     int     excludeobj_id; // Which object id should be ignored
+    float   radius = 0.0f; // size of the projectile. Only for objects, not for the level
+    const std::vector<int>* excludelist = NULL; // more objects to ignore
 
     // Output
     vec3_t  hitpoint;
     vec3_t  hitnormal;
     CObj*   hitobj; // NULL, if no object was hit
+    bool    headshot; // hitobj was hit in the head
+    bool    sky; // no object, but the sky was hit
 };
 
 class CWorld
@@ -205,8 +148,25 @@ public:
                                                   const std::vector<int>& objtypes) const;
 
     // Serialize the world state to a byte stream.
-    // Returns true if the world has changed compared to the oldstate.
+    // If there is an oldstate, only the difference is written. The snapshot
+    // contains the worldid of the oldstate, so the client can apply the
+    // difference to exactly this state (and not to its latest one).
+    // write: returns true if the world has changed compared to the oldstate.
+    // read:  returns true if the snapshot was applied. If it is outdated or
+    //        invalid, nothing is changed.
     virtual bool    Serialize(bool write, CStream* stream, const world_state_t* oldstate=NULL);
+
+    // The same for the server: what does this player need?
+    // current:  result of GetNetState(), it can be used for all players.
+    // oldstate: "known" of an older snapshot that has arrived, or NULL.
+    // known:    what the client knows after it has read this snapshot.
+    void            WriteSnapshot(CStream* stream, const world_state_t& current, const world_state_t* oldstate,
+                                  const snapshot_view_t* view, world_state_t* known);
+    // Like GetWorldState, but with the accuracy of the network
+    world_state_t   GetNetState();
+
+    // True if the server is using a level that we can't load
+    bool            GetLevelError() const { return m_levelerror; }
 
     bool            LoadLevel(const std::string path); // Load the level from a .lbsp file
     const virtual CBSPLevel* GetBSP() const { return &m_bsptree; }
@@ -217,6 +177,9 @@ public:
 
     // Move object and perform collision detection with level geometry
     void            ObjMove(CObj* obj, const float dt) const;
+    bool            StepUp(const vec3_t& start, const vec3_t& vel, const float radius, const float dt, vec3_t* result) const; // used by ObjMove
+    // Move the object up, if it is stuck in the floor (e.g. too large for the spawn point)
+    void            FindFreePosition(CObj* obj) const;
     bool            TryUnstuck(CObj* obj) const; // find a position that is not in the world geometry
 
     // TraceObj is a core engine function to check if an object can travel along
@@ -227,17 +190,41 @@ public:
     // returns true if something is hit.
     bool            TraceObj(world_obj_trace_t* trace, const float maxdist);
 
+    void            RemoveSpawnPoints(const std::vector<bool>& remove) { m_bsptree.RemoveSpawnPoints(remove); }
+
+    // Limits of ObjMove
+    static float    StepHeight() { return 1.65f; } // an object walks up a step of this height without jumping
+    static float    MaxVelocity(); // in m/s
+
+    // In m/s^2. The server decides (sv_gravity), the clients get it with every
+    // snapshot, because they move their player on their own.
+    float           GetGravity() const { return m_gravity; }
+    void            SetGravity(const float gravity);
+    static float    DefaultGravity();
+    // Lowest value of the last two seconds: a player might still use the old one
+    float           GetRecentGravity() const;
+
+    // Returns true if there is no level geometry between the two points
+    bool            IsVisible(const vec3_t& from, const vec3_t& to) const;
+
     world_state_t   GetWorldState();
 
 protected:
     CResourceManager m_resman;
     world_state_t   state;
     uint32_t        m_leveltimestart;
+    float           m_gravity;
+    float           m_oldgravity;
+    uint32_t        m_gravitytime; // leveltime of the last change
     CBSPLevel       m_bsptree;
 
     OBJMAPTYPE      m_objlist;
     void            UpdatePendingObjs(); // Deletes objects and adds new objects (from m_addobj and m_removeobj list)
     void            DeleteAllObjs(); // Delete everything
+
+    bool            ReadSnapshot(CStream* stream);
+    std::map<uint32_t, world_state_t> m_received; // Snapshots the server might use as oldstate
+    bool            m_levelerror;
 
     std::list<CObj*> m_addobj; // Objects that will be added by UpdatePendingObjs
     std::list<int>  m_removeobj; // Objects that will be deleted by UpdatePendingObjs

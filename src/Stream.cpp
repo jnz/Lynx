@@ -2,11 +2,6 @@
 #include <string.h>
 #include "Stream.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
 CStream::CStream(void)
 {
     m_buf = NULL; // prepare for release call
@@ -187,7 +182,7 @@ unsigned int CStream::GetBytesRead() const
 
 void CStream::WriteAdvance(unsigned int bytes)
 {
-    if(m_used + bytes > m_size)
+    if(bytes > GetSpaceLeft())
     {
         assert(0);
         m_writeoverflow = true;
@@ -196,88 +191,60 @@ void CStream::WriteAdvance(unsigned int bytes)
     m_used += bytes;
 }
 
-void CStream::WriteDWORD(uint32_t value)
+template<typename T> void CStream::WriteValue(const T& value)
 {
-    if(m_used + sizeof(value) > m_size)
-    {
-        assert(0);
-        m_writeoverflow = true;
-        return;
-    }
-    *((uint32_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    WriteBytes((const uint8_t*)&value, sizeof(T));
 }
 
-void CStream::WriteInt32(int32_t value)
+template<typename T> void CStream::ReadValue(T* value)
 {
-    if(m_used + sizeof(value) > m_size)
-    {
-        assert(0);
-        m_writeoverflow = true;
-        return;
-    }
-    *((int32_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    ReadBytes((uint8_t*)value, sizeof(T));
 }
 
-void CStream::WriteInt16(int16_t value)
+void CStream::WriteDWORD(uint32_t value) { WriteValue(value); }
+void CStream::WriteInt32(int32_t value)  { WriteValue(value); }
+void CStream::WriteInt16(int16_t value)  { WriteValue(value); }
+void CStream::WriteWORD(uint16_t value)  { WriteValue(value); }
+void CStream::WriteBYTE(uint8_t value)   { WriteValue(value); }
+void CStream::WriteChar(int8_t value)    { WriteValue(value); }
+void CStream::WriteFloat(float value)    { WriteValue(value); }
+
+void CStream::WriteVarUInt(uint32_t value)
 {
-    if(m_used + sizeof(value) > m_size)
+    while(value >= 0x80)
     {
-        assert(0);
-        m_writeoverflow = true;
-        return;
+        WriteBYTE((uint8_t)(value | 0x80)); // there is more to come
+        value >>= 7;
     }
-    *((int16_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    WriteBYTE((uint8_t)value);
 }
 
-void CStream::WriteWORD(uint16_t value)
+void CStream::WriteVarInt(int32_t value)
 {
-    if(m_used + sizeof(value) > m_size)
-    {
-        assert(0);
-        m_writeoverflow = true;
-        return;
-    }
-    *((uint16_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    // 0, -1, 1, -2, 2, ... becomes 0, 1, 2, 3, 4, ...
+    WriteVarUInt(((uint32_t)value << 1) ^ (value < 0 ? 0xffffffffu : 0u));
 }
 
-void CStream::WriteBYTE(uint8_t value)
+void CStream::ReadVarUInt(uint32_t* value)
 {
-    if(m_used + sizeof(value) > m_size)
+    *value = 0;
+    for(int shift=0;shift<35;shift+=7)
     {
-        assert(0);
-        m_writeoverflow = true;
-        return;
+        uint8_t byte;
+        ReadBYTE(&byte);
+        *value |= (uint32_t)(byte & 0x7f) << shift;
+        if(!(byte & 0x80))
+            return;
     }
-    *((uint8_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    *value = 0;
+    m_readoverflow = true; // too long
 }
 
-void CStream::WriteChar(int8_t value)
+void CStream::ReadVarInt(int32_t* value)
 {
-    if(m_used + sizeof(value) > m_size)
-    {
-        assert(0);
-        m_writeoverflow = true;
-        return;
-    }
-    *((int8_t*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
-}
-
-void CStream::WriteFloat(float value)
-{
-    if(m_used + sizeof(value) > m_size)
-    {
-        assert(0);
-        m_writeoverflow = true;
-        return;
-    }
-    *((float*)(m_buf->buffer+m_used)) = value;
-    m_used += sizeof(value);
+    uint32_t v;
+    ReadVarUInt(&v);
+    *value = (int32_t)((v >> 1) ^ ((v & 1) ? 0xffffffffu : 0u));
 }
 
 void CStream::WriteVec3(const vec3_t& value)
@@ -297,15 +264,17 @@ void CStream::WriteQuat(const quaternion_t& value)
 
 void CStream::WriteQuatUnit(const quaternion_t& value)
 {
-    const quaternion_t q = value.Normalized();
-    WriteFloat(value.x);
-    WriteFloat(value.y);
-    WriteFloat(value.z);
+    // ReadQuatUnit computes a w <= 0, and q and -q are the same rotation
+    const quaternion_t n = value.Normalized();
+    const quaternion_t q = n.w > 0.0f ? quaternion_t(-n.x, -n.y, -n.z, -n.w) : n;
+    WriteFloat(q.x);
+    WriteFloat(q.y);
+    WriteFloat(q.z);
 }
 
 void CStream::WriteBytes(const uint8_t* values, unsigned int len)
 {
-    if(m_used + len > m_size)
+    if(len > GetSpaceLeft())
     {
         assert(0);
         m_writeoverflow = true;
@@ -344,99 +313,23 @@ unsigned int CStream::StringSize(const std::string& value)
     return sizeof(uint16_t) + value.size();
 }
 
-void CStream::ReadAdvance(int bytes)
+void CStream::ReadAdvance(unsigned int bytes)
 {
-    if(m_position + bytes > m_used)
+    if(bytes > GetBytesToRead())
     {
         m_readoverflow = true;
-        assert(0);
         return;
     }
     m_position += bytes;
 }
 
-void CStream::ReadDWORD(uint32_t* value)
-{
-    if(m_position + sizeof(uint32_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((uint32_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(uint32_t);
-}
-
-void CStream::ReadInt32(int32_t* value)
-{
-    if(m_position + sizeof(int32_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((int32_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(int32_t);
-}
-
-void CStream::ReadInt16(int16_t* value)
-{
-    if(m_position + sizeof(int16_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((int16_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(int16_t);
-}
-
-void CStream::ReadWORD(uint16_t* value)
-{
-    if(m_position + sizeof(uint16_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((uint16_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(uint16_t);
-}
-
-void CStream::ReadBYTE(uint8_t* value)
-{
-    if(m_position + sizeof(uint8_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((uint8_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(uint8_t);
-}
-
-void CStream::ReadChar(int8_t* value)
-{
-    if(m_position + sizeof(int8_t) > m_used)
-    {
-        m_readoverflow = true;
-        assert(0);
-        return;
-    }
-    *value = *((int8_t*)(m_buf->buffer+m_position));
-    m_position += sizeof(int8_t);
-}
-
-void CStream::ReadFloat(float* value)
-{
-    if(m_position + sizeof(float) > m_used)
-    {
-        m_readoverflow = true;
-        return;
-    }
-    *value = *((float*)(m_buf->buffer+m_position));
-    m_position += sizeof(float);
-}
+void CStream::ReadDWORD(uint32_t* value) { ReadValue(value); }
+void CStream::ReadInt32(int32_t* value)  { ReadValue(value); }
+void CStream::ReadInt16(int16_t* value)  { ReadValue(value); }
+void CStream::ReadWORD(uint16_t* value)  { ReadValue(value); }
+void CStream::ReadBYTE(uint8_t* value)   { ReadValue(value); }
+void CStream::ReadChar(int8_t* value)    { ReadValue(value); }
+void CStream::ReadFloat(float* value)    { ReadValue(value); }
 
 void CStream::ReadVec3(vec3_t* value)
 {
@@ -461,12 +354,12 @@ void CStream::ReadQuatUnit(quaternion_t* value)
     value->ComputeW();
 }
 
-void CStream::ReadBytes(uint8_t* values, int len)
+void CStream::ReadBytes(uint8_t* values, unsigned int len)
 {
-    if(m_position + len > m_used)
+    if(len > GetBytesToRead())
     {
         m_readoverflow = true;
-        assert(0);
+        memset(values, 0, len);
         return;
     }
     memcpy(values, m_buf->buffer+m_position, len);
@@ -475,21 +368,14 @@ void CStream::ReadBytes(uint8_t* values, int len)
 
 void CStream::ReadString(std::string* value)
 {
-    if((uint32_t)GetBytesToRead() < sizeof(uint16_t))
-    {
-        m_readoverflow = true;
-        assert(0); // can't be right, as a string at least has 2 bytes for the length information
-        return;
-    }
     uint16_t len;
     ReadWORD(&len);
-    if(len > (m_used-m_position))
+    if(len > GetBytesToRead())
     {
         m_readoverflow = true;
-        assert(0);
+        value->clear();
         return;
     }
-    (*value).assign((char*)(m_buf->buffer+m_position), len);
-    ReadAdvance(len);
+    value->assign((const char*)(m_buf->buffer+m_position), len);
+    m_position += len;
 }
-

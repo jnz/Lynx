@@ -1,26 +1,28 @@
-varying vec3 lightDir;
-varying vec3 normal;
-varying vec3 eyedir;
+#version 330 core
 
-// MD2 interpolation
-uniform float interp; // lerp factor of model
+// MD2 models, with interpolation between two frames
 
-// Vertex shader
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 texcoord;
+layout(location=5) in vec3 lerpdir; // position in the next frame - position
+
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform vec3 lightpos; // in eye space
+uniform float interp;  // lerp factor 0..1
+
+out vec2 fragtexcoord;
+out vec3 fragnormal; // in eye space
+out vec3 lightdir;   // in eye space
+out vec3 frageyepos;
+
 void main()
 {
-    normal = normalize(gl_NormalMatrix * gl_Normal);
-
-    vec4 lerpvertex; // lerped vertex between current frame and next frame
-    lerpvertex.xyz = gl_Vertex.xyz + gl_MultiTexCoord2.xyz*interp;
-    lerpvertex.w = 1.0;
-    gl_Position = gl_ModelViewProjectionMatrix * lerpvertex;
-
-    // Texture coordinates for base texture
-    gl_TexCoord[0] = gl_TextureMatrix[0] * gl_MultiTexCoord0; // base texture
-
-    // transform light to eye space
-    vec4 lightpos = gl_ModelViewMatrix * gl_LightSource[0].position;
-    lightDir = lightpos.xyz; // lightdir in eye space
-    eyedir = -lerpvertex.xyz;
+    vec4 eyepos = modelview * vec4(position + lerpdir*interp, 1.0);
+    gl_Position = projection * eyepos;
+    fragtexcoord = texcoord;
+    fragnormal = normalize(mat3(modelview) * normal);
+    lightdir = lightpos - eyepos.xyz;
+    frageyepos = eyepos.xyz;
 }
-

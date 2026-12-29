@@ -1,14 +1,17 @@
 #pragma once
 
-#include "../enet/enet.h"
+#include <enet/enet.h>
 #include "WorldClient.h"
 #include "GameLogic.h"
+#include "ClientInfo.h"
+#include "NetStats.h"
+#include <deque>
 
 /*
-    CClient kümmert sich um die Netzwerk-Verwaltung auf Client-Seite.
-    CClient stellt die Daten für CWorldClient bereit.
+    CClient kÃ¼mmert sich um die Netzwerk-Verwaltung auf Client-Seite.
+    CClient stellt die Daten fÃ¼r CWorldClient bereit.
 
-    Aktuell kümmert sich CClient auch im den User-Input. Das soll
+    Aktuell kÃ¼mmert sich CClient auch im den User-Input. Das soll
     allerdings noch in eine eigene Klasse ausgelagert werden.
  */
 
@@ -19,8 +22,12 @@ public:
     CClient(CWorldClient* world, CGameLogic* gamelogic);
     ~CClient();
 
-    bool Connect(const char* server, const int port);
+    // password: NULL = use the setting "password"
+    bool Connect(const char* server, const int port, const char* password=NULL);
     void Shutdown();
+    // After the end of the connection, see disconnect_reason_t
+    uint32_t GetDisconnectReason() const { return m_disconnectreason; }
+    bool WasInGame() const { return m_wasingame; } // or was there never a connection?
 
     bool IsConnecting() { return m_isconnecting && m_server; } // are we trying to connect to a server?
     bool IsConnected() { return m_server && !m_isconnecting; } // do we have a network connection
@@ -29,12 +36,21 @@ public:
 
     void Update(const float dt, const uint32_t ticks);
 
+    void SetInputActive(bool active) { m_inputactive = active; } // false: the keys are for someone else
+    const CNetStats& GetNetStats() const { return m_stats; }
+    uint32_t GetPing() const { return m_server ? m_server->roundTripTime : 0; }
+    uint32_t GetPingVariance() const { return m_server ? m_server->roundTripTimeVariance : 0; }
+    void AddCommand(const std::string& cmd) { m_consolecmds.push_back(cmd); } // for the server
+    std::vector<std::string> TakeMessages(); // text from the server
+
 protected:
     void OnReceive(CStream* stream);
 
     void InputMouseMove(); // update m_lat and m_lon
     void InputGetCmdList(std::vector<std::string>* clcmdlist, bool* forcesend); // forcesend: are there commands to be send immediately
     void SendClientState(const std::vector<std::string>& clcmdlist, bool forcesend, uint32_t ticks);
+    bool SendReliable(CStream& stream);
+    void SendCommands(); // the lines from the console
     void SendChallenge(); // after connecting, we send a challenge message to the server
     CObj* GetLocalController(); // object that does only exist on the client side. a virtual camera.
     CObj* GetLocalObj(); // real game object connected to the player
@@ -57,6 +73,21 @@ private:
     CWorldClient* m_world;
     CGameLogic* m_gamelogic;
 
+    bool m_inputactive;
+    std::vector<std::string> m_consolecmds;
+    std::vector<std::string> m_messages;
+    std::string m_password;
+    std::string m_playername; // the one that the server knows
+    uint32_t m_disconnectreason;
+    bool m_wasingame;
+    CNetStats m_stats;
+    std::vector<std::string> m_pendingcmds; // commands since the last update
+    std::deque<client_input_t> m_inputs; // the last inputs, the oldest one first
+    uint32_t m_inputseq;
+    bool m_firedown; // is the player shooting?
+    bool m_zoomdown; // same for the zoom key
+    bool m_sidearmdown, m_nextdown, m_prevdown;
+    bool            m_lightdown;
     uint32_t m_lastupdate; // last time we have sent the client state to the server
 
     // Client input config settings

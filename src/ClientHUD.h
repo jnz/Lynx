@@ -4,10 +4,22 @@
 #include "Stream.h"
 #include "ModelMD5.h"
 #include "ResourceManager.h"
+#include "Weapon.h"
 
-// Animation Index Hardcoded
-#define HUD_WEAPON_FIRE_ANIMATION       1
-#define HUD_WEAPON_IDLE_ANIMATION       2
+#define ZOOM_LEVELS         3 // 0 = no zoom
+#define FOV_DEFAULT         105 // see GetFOVSetting
+#define KILL_TIME           1.5f // in s, the next kill has to be faster for a multikill
+#define PICKUP_TIME         1.1f // in s
+#define FOV_MIN             80
+#define FOV_MAX             130
+
+typedef enum
+{
+    WAVE_OFF = 0,   // the game is not using waves
+    WAVE_PAUSE,     // the next wave starts soon
+    WAVE_FIGHT,
+    WAVE_GAMEOVER   // every player is dead
+} wave_state_t;
 
 class CClientHUD
 {
@@ -15,10 +27,50 @@ public:
     CClientHUD(void);
     ~CClientHUD(void);
 
-    std::string       weapon;             // weapon model
     int16_t           score;              // current points
-    int8_t            health;             // health
-    animation_t       weapon_animation;   // current weapon animation
+    int8_t            health;             // health, 0 = dead
+
+    // Weapon
+    uint8_t           weapon;             // weapon_type_t
+    uint8_t           clip;               // ammo in the magazine
+    int16_t           reserve;            // ammo without the magazine, -1 = unlimited
+    uint8_t           reloading;          // bool
+    uint8_t           throwables[THROW_COUNT]; // how many are left
+    // These are counters. A change is an event for the client.
+    uint8_t           shots;              // we have fired a shot
+    uint8_t           straight;           // bool: the last bullet had no spread, so the client knows its way
+    uint8_t           hits;               // we have hit someone
+    uint16_t          headshots;          // in the head, also shown as a number
+
+    uint8_t           healed;             // we have taken a medkit
+    uint8_t           supplied;           // we have taken ammo or a weapon
+
+    // Zombie waves
+    uint8_t           wavestate;          // wave_state_t
+    uint8_t           wave;               // current wave, starts with 1
+    uint16_t          enemies;            // zombies left in this wave
+    uint8_t           countdown;          // seconds until the next wave
+
+    // This is not transmitted: only the client knows it
+    int               zoom;               // 0..ZOOM_LEVELS-1
+    bool              aimkey;             // look over the sights of a weapon without a scope
+    float             aim;                // 0..1, weapon in front of the eyes, see UpdateAim
+    float             aimzoom;            // 0..1, only with the key and not for the sidearm after a shot
+    float             throwing;           // s, one hand is busy: the weapon is down
+    float             aimhold;            // s, the sidearm is still aiming
+    int               kills;              // one after the other, a multikill if there are at least 2
+    float             killtime;           // s, counts down from KILL_TIME
+    float             healtime, supplytime; // s, feedback for healed and supplied: counts down from PICKUP_TIME
+    void              UpdateAim(const float dt);
+    bool              flashlight;
+    bool              showscores;         // the player wants to see the scoreboard
+    float             GetFOV() const;     // vertical, in degree
+    float             GetAimSize() const; // of the picture while aiming, 1 = no zoom
+    // The setting "fov" is the horizontal one on a 16:9 screen, this is what most
+    // games show. Other screens have the same vertical one and see more or less.
+    static int        GetFOVSetting();
+    float             GetMouseScale() const; // slower with a scope or while aiming
+    const weapon_t*   GetWeapon() const { return weapon_t::Get(weapon); }
 
     /*
         Server side: calls Serialize(true, stream, NULL)
@@ -30,15 +82,23 @@ public:
     void        Serialize(const bool write, CStream* stream, CResourceManager* resman);
 
     void        GetModel(CModelMD5** model, md5_state_t** state);
-    void        UpdateModel(CResourceManager* resman); // Load CModelMD5 for "weapon" and set animation
+    void        Animate(float dt); // weapon model
+    // Reloading and raising the weapon have to end in time: the server has the
+    // times from the weapon table
+    static float GetAnimationSpeed(const CModelMD5* model, animation_t animation, const weapon_t* weapon);
+    // Without this animation, the renderer lowers the weapon to reload
+    bool        HasReloadAnimation() const { return m_model && m_model->HasAnimation(ANIMATION_RELOAD); }
 
 protected:
+    void        UpdateModel(CResourceManager* resman); // Load CModelMD5 for "weapon"
+
     CModelMD5*  m_model;
     md5_state_t m_model_state;
+    bool        m_startreload; // play the reload animation as soon as the weapon is quiet
+    bool        m_known; // there was a packet of the server
 
 private:
     // Rule of three
     CClientHUD(const CClientHUD&);
     CClientHUD& operator=(const CClientHUD&);
 };
-

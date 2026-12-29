@@ -1,32 +1,55 @@
-varying vec4 ShadowCoord;
-varying vec3 lightDir;
-varying vec3 normal;
-varying vec3 eyedir;
+#version 330 core
 
-// Vertex shader
+// Level and MD5 models
+
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 texcoord;
+layout(location=3) in vec4 tangent; // w: direction of the bitangent
+layout(location=4) in vec2 lightmapcoord;
+
+#include "skin.txt"
+
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform mat4 shadowmatrix; // eye space to shadow space
+uniform vec3 lightpos;     // in eye space
+uniform float texscale;    // PBR materials have their own size
+
+out vec2 fragtexcoord;
+out vec2 fraglightmapcoord;
+out vec4 shadowcoord; // pos in shadow space
+out vec3 lightdir;    // in tangent space
+out vec3 frageyepos;
+out vec3 fragnormal;  // tangent space axes in eye space
+out vec3 fragtangent;
+out vec3 fragbitangent;
+out vec3 fragbindpos; // before the animation
+
 void main()
 {
-    vec4 vPos = gl_ModelViewMatrix * gl_Vertex; // transform to eye-space
-    gl_Position = ftransform();
+    mat3x4 skin = GetSkinMatrix();
+    vec4 eyepos = modelview * vec4(vec4(position, 1.0) * skin, 1.0); // transform to eye space
+    gl_Position = projection * eyepos;
 
-    ShadowCoord = gl_TextureMatrix[7] * gl_Vertex; // transform position to shadow space
-    gl_TexCoord[0] = gl_TextureMatrix[0] * gl_MultiTexCoord0; // base texture
-    gl_TexCoord[2] = gl_TextureMatrix[2] * gl_MultiTexCoord2; // lightmap
+    shadowcoord = shadowmatrix * eyepos;
+    fragtexcoord = texcoord * texscale;
+    fraglightmapcoord = lightmapcoord;
 
-    vec3 n = normalize(gl_NormalMatrix * gl_Normal); // use gl_NormalMatrix * to transform to eye-space
-    vec3 t = normalize(gl_NormalMatrix * gl_MultiTexCoord1.xyz);
-    vec3 b = cross(n, t) * gl_MultiTexCoord1.w;
+    // we only have rotations and uniform scaling, no need for the inverse transpose
+    mat3 normalmatrix = mat3(modelview);
+    vec3 n = normalize(normalmatrix * (vec4(normal, 0.0) * skin));
+    vec3 t = normalize(normalmatrix * (vec4(tangent.xyz, 0.0) * skin));
+    vec3 b = cross(n, t) * tangent.w;
 
-    // obj space to tangent space matrix
-    mat3 tbnMatrix = mat3(t.x, b.x, n.x,
-                          t.y, b.y, n.y,
-                          t.z, b.z, n.z);
+    // eye space to tangent space
+    mat3 tbn = transpose(mat3(t, b, n));
 
-    // light position to eye space
-    vec4 lightpos = gl_ModelViewMatrix * gl_LightSource[0].position;
-    lightDir = lightpos.xyz - vPos.xyz;
-    lightDir = tbnMatrix * lightDir; // light dir in tangent space
-    normal = n;
-    eyedir = -vPos.xyz;
+    lightdir = tbn * (lightpos - eyepos.xyz);
+
+    frageyepos = eyepos.xyz;
+    fragbindpos = position;
+    fragnormal = n;
+    fragtangent = t;
+    fragbitangent = b;
 }
-

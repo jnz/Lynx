@@ -1,0 +1,140 @@
+#include "lynx.h"
+#include <algorithm>
+#include <math.h>
+#include <stdio.h>
+#include <GL/glew.h>
+#include "Client.h"
+#include "Draw.h"
+#include "Font.h"
+#include "NetGraph.h"
+
+CNetGraph::CNetGraph()
+{
+    m_start = m_last = 0;
+    m_frames = m_fps = 0;
+    m_longest = m_frametime = 0;
+    m_lagsum = m_sizesum = 0;
+    m_samples = 0;
+    m_lag = m_size = 0;
+    m_objects = m_newobjects = 0;
+}
+
+void CNetGraph::Update(const uint32_t ticks, const CClient* client, CWorldClient* world)
+{
+    if(client && world && !client->GetNetStats().GetSnapshots().empty())
+    {
+        m_lagsum += client->GetNetStats().m_lagcompensation;
+        m_sizesum += client->GetNetStats().GetSnapshots().back().size;
+        if(m_samples == 0) // once per second is enough
+            m_newobjects = client->GetNetStats().GetSnapshots().back().objects;
+        m_samples++;
+    }
+    if(m_last != 0)
+        m_longest = std::max(m_longest, ticks - m_last);
+    m_last = ticks;
+    m_frames++;
+    if(ticks - m_start < 1000)
+        return;
+    m_fps = (int)(1000.0f*m_frames/(ticks - m_start) + 0.5f);
+    m_frametime = m_longest;
+    if(m_samples > 0)
+    {
+        m_lag = (uint32_t)(m_lagsum/m_samples);
+        m_size = (uint32_t)(m_sizesum/m_samples);
+        m_objects = m_newobjects;
+    }
+    m_lagsum = m_sizesum = 0;
+    m_samples = 0;
+    m_start = ticks;
+    m_frames = 0;
+    m_longest = 0;
+}
+
+static void AddBar(const float x, const float y, const float width, const float height,
+                   const vec3_t& color, const float alpha)
+{
+    const draw_vertex_t quad[4] = {
+        { vec3_t(x,         y + height, 0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x + width, y + height, 0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x + width, y,          0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x,         y,          0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} } };
+    CDraw::AddQuad(quad);
+}
+
+void CNetGraph::Render(const CFont& font, const int width, const int height, const CClient* client, CWorldClient* world) const
+{
+    const bool netgraph = CLynx::cfg.GetVarAsInt("netgraph", 0) != 0 && client && world;
+    const bool showfps = netgraph || CLynx::cfg.GetVarAsInt("showfps", 0) != 0;
+    if(!showfps)
+        return;
+
+    const float size = std::max(14.0f, floorf(height/40.0f));
+    const float right = width - 0.6f*size;
+    const vec3_t white(1.0f, 1.0f, 1.0f), yellow(1.0f, 0.8f, 0.2f), red(1.0f, 0.3f, 0.22f), blue(0.35f, 0.65f, 0.95f);
+    float y = 0.4f*size;
+
+    matrix_t projection;
+    projection.Ortho(0.0f, (float)width, (float)height, 0.0f, 0.0f, 1.0f);
+    CDraw::SetMatrix(projection);
+    glDisable(GL_DEPTH_TEST);
+
+    const auto print = [&](const vec3_t& color, const char* text) {
+        font.DrawGL(right - font.GetWidth(text, size), y, size, text, color);
+        y += 1.1f*size;
+    };
+    char text[256];
+    if(showfps)
+    {
+        snprintf(text, sizeof(text), "%i FPS, max. %u ms", m_fps, m_frametime);
+        print(m_fps < 50 ? yellow : white, text);
+    }
+    if(netgraph)
+    {
+        const CNetStats& stats = client->GetNetStats();
+        const auto& snapshots = stats.GetSnapshots();
+        const float loss = 100.0f*stats.GetLoss();
+        const uint32_t ping = client->GetPing();
+        snprintf(text, sizeof(text), "Ping %u ms (+/- %u)", ping, client->GetPingVariance());
+        print(ping > 200 ? red : ping > 100 ? yellow : white, text);
+        snprintf(text, sizeof(text), "Loss: in %.0f %%, out %i %%", loss, stats.m_lossout);
+        print(loss > 5.0f || stats.m_lossout > 5 ? red : loss > 0.0f || stats.m_lossout > 0 ? yellow : white, text);
+        snprintf(text, sizeof(text), "In %.1f KB/s, %.0f packets/s", stats.m_kbin, stats.m_packetsin);
+        print(white, text);
+        snprintf(text, sizeof(text), "Out %.1f KB/s, %.0f packets/s", stats.m_kbout, stats.m_packetsout);
+        print(white, text);
+        if(!snapshots.empty())
+        {
+            snprintf(text, sizeof(text), "Snapshot: %u bytes, %i objects", m_size, m_objects);
+            print(white, text);
+        }
+        const uint32_t delay = world->GetRenderDelay();
+        snprintf(text, sizeof(text), "Interpolation %u ms", delay);
+        print(white, text);
+        if(m_lag > delay)
+            snprintf(text, sizeof(text), "Lag compensation %u ms (%u + %u)", m_lag, delay, m_lag - delay);
+        else
+            snprintf(text, sizeof(text), "Lag compensation %u ms", m_lag);
+        print(white, text);
+
+        // The size of the last snapshots. Red: lost, yellow: late
+        const float barwidth = std::max(2.0f, floorf(size/8.0f)), graphheight = 3.0f*size;
+        const float left = right - NETSTATS_HISTORY*barwidth;
+        uint32_t largest = 1000;
+        for(const auto& snapshot : snapshots)
+            largest = std::max(largest, snapshot.size);
+        AddBar(left, y, NETSTATS_HISTORY*barwidth, graphheight, vec3_t(0.0f, 0.0f, 0.0f), 0.5f);
+        float x = right - snapshots.size()*barwidth;
+        for(const auto& snapshot : snapshots)
+        {
+            const bool lost = snapshot.size == 0;
+            const float h = lost ? graphheight : std::max(1.0f, graphheight*snapshot.size/largest);
+            AddBar(x, y + graphheight - h, barwidth, h, lost ? red : snapshot.gap > 100 ? yellow : blue, 0.85f);
+            x += barwidth;
+        }
+        CDraw::Flush(0);
+        y += graphheight + 0.1f*size;
+        snprintf(text, sizeof(text), "max. %u bytes", largest);
+        print(white, text);
+    }
+    glEnable(GL_DEPTH_TEST);
+}

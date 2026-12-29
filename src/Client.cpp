@@ -3,13 +3,10 @@
 #include "ServerClient.h"
 #include "math/mathconst.h"
 #include <math.h>
-#include <SDL/SDL.h>
+#include <algorithm>
+#include <SDL3/SDL_scancode.h>
+#include "Settings.h"
 #include "lynxsys.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
 
 CClient::CClient(CWorldClient* world, CGameLogic* gamelogic)
 {
@@ -19,6 +16,14 @@ CClient::CClient(CWorldClient* world, CGameLogic* gamelogic)
     m_server = NULL;
     m_isconnecting = false;
     m_challenge_ok = false;
+    m_inputactive = true;
+    m_inputseq = 0;
+    m_firedown = false;
+    m_zoomdown = false;
+    m_sidearmdown = m_nextdown = m_prevdown = false;
+    m_lightdown = false;
+    m_disconnectreason = DISCONNECT_LOST;
+    m_wasingame = false;
 
     m_gamelogic = gamelogic;
 
@@ -34,31 +39,43 @@ CClient::~CClient()
     enet_deinitialize();
 }
 
-bool CClient::Connect(const char* server, const int port)
+bool CClient::Connect(const char* server, const int port, const char* password)
 {
     ENetAddress address;
 
     if(IsConnecting() || IsConnected())
         Shutdown();
+    m_password = password ? password : CLynx::cfg.GetVarAsStr("password", "");
+    m_disconnectreason = DISCONNECT_LOST;
+    m_wasingame = false;
+    m_stats.Reset();
 
     // channel limit 2
     m_client = enet_host_create(NULL, 1, 2, 0, OUTGOING_BANDWIDTH);
     if(!m_client)
         return false;
+    m_client->mtu = NET_MTU;
+    m_client->peers[0].mtu = NET_MTU;
 
 #ifdef USE_RANGE_ENCODER
     enet_host_compress_with_range_coder(m_client);
 #endif
 
-    enet_address_set_host(&address, server);
+    if(enet_address_set_host(&address, server) < 0)
+    {
+        fprintf(stderr, "CL: Unknown host: %s\n", server);
+        Shutdown();
+        return false;
+    }
     address.port = port;
 
-    m_server = enet_host_connect(m_client, & address, 1, 0);
+    m_server = enet_host_connect(m_client, &address, 1, NET_VERSION);
     if(m_server == NULL)
     {
         Shutdown();
         return false;
     }
+    enet_peer_timeout(m_server, ENET_PEER_TIMEOUT_LIMIT, NET_TIMEOUT, ENET_PEER_TIMEOUT_MAXIMUM);
     m_isconnecting = true;
 
     // Precaching important resources while connecting
@@ -74,7 +91,7 @@ bool CClient::Connect(const char* server, const int port)
 void CClient::Shutdown()
 {
     if(IsConnected())
-        enet_peer_disconnect_now(m_server, 0);
+        enet_peer_disconnect_now(m_server, DISCONNECT_QUIT);
 
     if(m_server)
     {
@@ -88,13 +105,20 @@ void CClient::Shutdown()
     }
     m_isconnecting = false;
     m_challenge_ok = false;
+    m_pendingcmds.clear();
+    m_consolecmds.clear();
+    m_inputs.clear();
+    m_inputseq = 0;
+    m_firedown = false;
+    m_zoomdown = false;
+    m_sidearmdown = m_nextdown = m_prevdown = false;
+    m_lightdown = false;
 }
 
 void CClient::Update(const float dt, const uint32_t ticks)
 {
     ENetEvent event;
     CStream stream;
-    assert(m_client && m_server);
     int result=0;
 
     while(m_client && (result = enet_host_service(m_client, &event, 0)) > 0)
@@ -102,10 +126,6 @@ void CClient::Update(const float dt, const uint32_t ticks)
         switch (event.type)
         {
         case ENET_EVENT_TYPE_RECEIVE:
-            //if(CLynxSys::GetKeyState()[SDLK_g])
-                //fprintf(stderr, "CL: A packet of length %u was received \n",
-                    //event.packet->dataLength);
-
             //if(rand()%5 == 2)
             //{
                 //fprintf(stderr, "fake packet loss\n");
@@ -119,10 +139,6 @@ void CClient::Update(const float dt, const uint32_t ticks)
             {
                 OnReceive(&stream);
             }
-            else
-            {
-                assert(0);
-            }
 
             enet_packet_destroy(event.packet);
 
@@ -135,13 +151,22 @@ void CClient::Update(const float dt, const uint32_t ticks)
             break;
 
         case ENET_EVENT_TYPE_DISCONNECT:
-            fprintf(stderr, "CL: Disconnected\n");
+            m_disconnectreason = event.data;
+            fprintf(stderr, "CL: Disconnected: %s\n", GetDisconnectText(event.data));
             Shutdown();
             break;
         case ENET_EVENT_TYPE_NONE:
             break;
         }
     }
+    if(m_world->GetLevelError())
+    {
+        fprintf(stderr, "CL: Level of the server is missing. Disconnecting.\n");
+        m_disconnectreason = DISCONNECT_LEVEL;
+        Shutdown();
+        return;
+    }
+
     // result 1 happens, when too much data is being sent
     if(result == -1)
         return;
@@ -150,6 +175,17 @@ void CClient::Update(const float dt, const uint32_t ticks)
     // only after the challenge_ok, the server will accept our data.
     if(!m_challenge_ok)
         return;
+
+    m_wasingame = true;
+    m_stats.Update(ticks, m_client->totalReceivedData, m_client->totalSentData,
+                   m_client->totalReceivedPackets, m_client->totalSentPackets);
+    const std::string playername = CLynx::cfg.GetVarAsStr("playername", "unnamed");
+    if(m_inputactive && playername != m_playername) // changed, and the menu is closed
+    {
+        m_playername = playername;
+        AddCommand("name " + playername);
+    }
+    SendCommands();
 
     // Input and control
     std::vector<std::string> clcmdlist;
@@ -168,8 +204,29 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
     if(!IsConnected() || m_world->GetBSP()->GetFilename() == "")
         return;
 
-    if(forcesend)
-        fprintf(stderr, "CL: Force client state send\n");
+    // A key can be pressed and released between two updates. Remember every
+    // command, the latest one is the last in the list.
+    for(i=0;i<clcmdlist.size();i++)
+    {
+        m_pendingcmds.erase(std::remove(m_pendingcmds.begin(), m_pendingcmds.end(), clcmdlist[i]),
+                            m_pendingcmds.end());
+        m_pendingcmds.push_back(clcmdlist[i]);
+    }
+
+    // Don't wait with the first shot: aim and target are moving
+    const bool firedown = std::find(clcmdlist.begin(), clcmdlist.end(), "+fire") != clcmdlist.end();
+    if(firedown && !m_firedown)
+    {
+        forcesend = true;
+        // The key may be up for a shorter time than the interval of the packets, and
+        // then "+fire" is in all of them
+        m_pendingcmds.push_back("+click");
+        // Don't wait for the answer of the server: the sidearm moves in front of the eyes now
+        CClientHUD& hud = m_world->m_hud;
+        if(hud.GetWeapon()->IsSidearm() && hud.clip > 0 && !hud.reloading && hud.health > 0)
+            hud.aimhold = 0.001f*SIDEARM_AIM_TIME;
+    }
+    m_firedown = firedown;
 
     if((ticks - m_lastupdate) < CLIENT_UPDATERATE && !forcesend)
         return;
@@ -181,15 +238,35 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
 
     CNetMsg::WriteHeader(&stream, NET_MSG_CLIENT_CTRL);
     stream.WriteDWORD(m_world->GetWorldID());
+    stream.WriteBYTE((uint8_t)ceilf(100.0f*m_stats.GetLoss()));
+    stream.WriteBYTE(m_world->GetTeleportID());
+    stream.WriteDWORD(m_world->GetMoveTime());
     stream.WriteVec3(localctrl->GetOrigin());
     stream.WriteVec3(localctrl->GetVel());
-    stream.WriteFloat(m_lat);
-    stream.WriteFloat(m_lon);
 
-    assert(clcmdlist.size() < USHRT_MAX);
-    stream.WriteWORD((uint16_t)clcmdlist.size());
-    for(i=0;i<clcmdlist.size();i++)
-        stream.WriteString(clcmdlist[i]);
+    assert(m_pendingcmds.size() <= MAX_CL_COMMANDS);
+    client_input_t input;
+    input.seq = ++m_inputseq;
+    input.rendertime = m_world->GetRenderTime();
+    input.lat = m_lat;
+    input.lon = m_lon;
+    input.cmds.swap(m_pendingcmds);
+    m_inputs.push_back(input);
+    while(m_inputs.size() > MAX_CL_INPUTS)
+        m_inputs.pop_front();
+
+    // The packet might get lost, so we also repeat the previous inputs
+    stream.WriteBYTE((uint8_t)m_inputs.size());
+    for(i=0;i<m_inputs.size();i++)
+    {
+        stream.WriteDWORD(m_inputs[i].seq);
+        stream.WriteDWORD(m_inputs[i].rendertime);
+        stream.WriteFloat(m_inputs[i].lat);
+        stream.WriteFloat(m_inputs[i].lon);
+        stream.WriteWORD((uint16_t)m_inputs[i].cmds.size());
+        for(size_t j=0;j<m_inputs[i].cmds.size();j++)
+            stream.WriteString(m_inputs[i].cmds[j]);
+    }
 
     if(stream.GetWriteOverflow())
     {
@@ -213,53 +290,70 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
         int success = enet_peer_send(m_server, 0, packet);
         if(success != 0)
         {
-            fprintf(stdout, "Failed to send packet\n");
-            assert(success == 0);
+            fprintf(stderr, "Failed to send packet\n");
+            enet_packet_destroy(packet);
         }
     }
+    enet_host_flush(m_client); // now, and not in the next frame
     m_lastupdate = ticks;
+}
+
+bool CClient::SendReliable(CStream& stream)
+{
+    if(stream.GetWriteOverflow())
+    {
+        assert(0); // this should not happen
+        return false;
+    }
+    ENetPacket* packet = enet_packet_create(stream.GetBuffer(), stream.GetBytesWritten(), ENET_PACKET_FLAG_RELIABLE);
+    if(!packet)
+        return false;
+    if(enet_peer_send(m_server, 0, packet) != 0)
+    {
+        fprintf(stderr, "Failed to send packet\n");
+        enet_packet_destroy(packet);
+        return false;
+    }
+    return true;
 }
 
 // after connecting, we send a challenge message to the server
 void CClient::SendChallenge()
 {
-    ENetPacket* packet;
     CStream stream;
-    stream.SetSize(128);
-    std::string playername = CLynx::cfg.GetVarAsStr("playername", "unnamed");
+    stream.SetSize(1024);
+    m_playername = CLynx::cfg.GetVarAsStr("playername", "unnamed");
 
     CNetMsg::WriteHeader(&stream, NET_MSG_CLIENT_CHALLENGE);
-    stream.WriteString(playername);
+    stream.WriteString(m_playername.substr(0, 200));
+    stream.WriteString(m_password.substr(0, 200));
+    stream.WriteString(CLynx::cfg.GetVarAsStr("clientid", "").substr(0, MAX_CLIENT_ID_LEN));
+    if(!SendReliable(stream))
+        Shutdown(); // this is bad, but what can we do
+}
 
-    if(stream.GetWriteOverflow())
+void CClient::SendCommands()
+{
+    for(const std::string& cmd : m_consolecmds)
     {
-        fprintf(stderr, "CL: Challenge packet size too large.\n");
-        assert(0); // this should not happen
-        return;
+        CStream stream;
+        stream.SetSize(MAX_COMMAND_LEN + 16);
+        CNetMsg::WriteHeader(&stream, NET_MSG_COMMAND);
+        stream.WriteString(cmd.substr(0, MAX_COMMAND_LEN));
+        SendReliable(stream);
     }
-
-    // send as reliable packet
-    const uint32_t packetflags = ENET_PACKET_FLAG_RELIABLE;
-    packet = enet_packet_create(stream.GetBuffer(),
-                                stream.GetBytesWritten(),
-                                packetflags);
-    assert(packet);
-    if(packet)
-    {
-        int success = enet_peer_send(m_server, 0, packet);
-        if(success != 0)
-        {
-            fprintf(stdout, "Failed to send packet\n");
-            assert(success == 0);
-            Shutdown(); // this is bad, but what can we do
-        }
-    }
+    m_consolecmds.clear();
 }
 
 void CClient::OnReceive(CStream* stream)
 {
     uint8_t type;
-    uint32_t localobj;
+    uint32_t localobj = 0;
+    uint8_t teleportid = 0;
+    uint8_t sequence = 0;
+    const uint32_t size = stream->GetBytesToRead();
+    uint16_t updatetime = SERVER_UPDATETIME;
+    float gravity = CWorld::DefaultGravity();
 
     // fprintf(stderr, "%i Client Incoming data: %i bytes\n", CLynx::GetTicks()&255, stream->GetBytesToRead());
 
@@ -268,9 +362,36 @@ void CClient::OnReceive(CStream* stream)
     {
     case NET_MSG_SERIALIZE_WORLD:
         stream->ReadDWORD(&localobj);
+        stream->ReadBYTE(&teleportid);
+        stream->ReadWORD(&updatetime);
+        stream->ReadFloat(&gravity);
+        stream->ReadBYTE(&sequence);
+        stream->ReadWORD(&m_stats.m_lagcompensation);
+        stream->ReadBYTE(&m_stats.m_lossout);
         m_world->m_hud.Serialize(false, stream, m_world->GetResourceManager());
-        m_world->Serialize(false, stream);
-        m_world->SetLocalObj(localobj);
+        if(m_world->Serialize(false, stream))
+        {
+            m_world->SetLocalObj(localobj, teleportid);
+            m_world->SetUpdateTime(updatetime);
+            m_stats.AddSnapshot(CLynxSys::GetTicks(), sequence, size, m_world->GetObjCount());
+            if(gravity > 0.0f && gravity < 1000.0f)
+                m_world->SetGravity(gravity);
+        }
+        break;
+    case NET_MSG_SCOREBOARD:
+        if(!m_world->m_scoreboard.Read(stream))
+            fprintf(stderr, "CL: Invalid scoreboard\n");
+        break;
+    case NET_MSG_PRINT:
+        {
+            std::string text;
+            stream->ReadString(&text);
+            if(stream->GetReadOverflow() || text.size() > MAX_PRINT_LEN)
+                break;
+            text.erase(std::remove_if(text.begin(), text.end(),
+                                      [](unsigned char c) { return c < 32 || c == 127; }), text.end());
+            m_messages.push_back(text);
+        }
         break;
     case NET_MSG_CLIENT_CHALLENGE_OK:
         m_challenge_ok = true;
@@ -278,25 +399,36 @@ void CClient::OnReceive(CStream* stream)
         break;
     case NET_MSG_INVALID:
     default:
-        assert(0);
+        fprintf(stderr, "CL: Invalid server message\n");
+        break;
     }
+}
+
+std::vector<std::string> CClient::TakeMessages()
+{
+    std::vector<std::string> messages;
+    messages.swap(m_messages);
+    return messages;
 }
 
 void CClient::InputMouseMove()
 {
     CObj* obj = GetLocalController();
-    const float sensitivity = m_cfg_mouse_sensitivity->value/6.0f;
+    const float sensitivity = m_cfg_mouse_sensitivity->value/6.0f *
+                              m_world->m_hud.GetMouseScale();
     const float invert = (m_cfg_mouse_invert->value != 0.0f) ? -1.0f : 1.0f;
-    int dx, dy;
+    float dx, dy;
     CLynxSys::GetMouseDelta(&dx, &dy);
+    if(!m_inputactive)
+        dx = dy = 0.0f;
 
-    m_lat -= (float)dy * sensitivity * invert;
+    m_lat -= dy * sensitivity * invert;
     if(m_lat >= 89)
         m_lat = 89;
     else if(m_lat <= -89)
         m_lat = -89;
 
-    m_lon -= (float)dx * sensitivity;
+    m_lon -= dx * sensitivity;
     m_lon = CLynx::AngleMod(m_lon);
 
     quaternion_t qlat(vec3_t::xAxis, m_lat*lynxmath::DEGTORAD);
@@ -306,40 +438,68 @@ void CClient::InputMouseMove()
 
 void CClient::InputGetCmdList(std::vector<std::string>* clcmdlist, bool* forcesend)
 {
-    uint8_t* keystate = CLynxSys::GetKeyState();
     *forcesend = false;
-    bool firedown = false;
 
-    /*
-     * keystate[key] is 0 if not pressed.
-     * keystate[key] is 1 if pressed once.
-     * keystate[key] is > 1 if auto-key repeat is active.
-     */
+    clcmdlist->clear();
+    if(!m_inputactive)
+    {
+        if(m_world->m_hud.zoom > 0)
+            clcmdlist->push_back("+zoom");
+        m_world->m_hud.showscores = false;
+        m_world->m_hud.aimkey = false;
+        return;
+    }
 
-    if(keystate[SDLK_w])
-        clcmdlist->push_back("+mf");
-    if(keystate[SDLK_s])
-        clcmdlist->push_back("+mb");
-    if(keystate[SDLK_a])
-        clcmdlist->push_back("+ml");
-    if(keystate[SDLK_d])
-        clcmdlist->push_back("+mr");
-    if(keystate[SDLK_SPACE] == 1)
+    static const struct { action_t action; const char* cmd; } movekeys[] = {
+        { ACTION_FORWARD, "+mf" }, { ACTION_BACK, "+mb" }, { ACTION_LEFT, "+ml" }, { ACTION_RIGHT, "+mr" },
+        { ACTION_FIRE, "+fire" }, { ACTION_RELOAD, "reload" } };
+    for(const auto& key : movekeys)
+        if(CSettings::GetState(key.action))
+            clcmdlist->push_back(key.cmd);
+    if(CSettings::GetState(ACTION_JUMP) == 1)
         clcmdlist->push_back("+jmp");
-    if(keystate[SDLK_f] || CLynxSys::MouseLeftDown())
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+        if(CSettings::GetState((action_t)(ACTION_WEAPON1 + i-1)))
+            clcmdlist->push_back(weapon_t::Get(i)->cmd);
+    // Once per key press. The wheel is never held, two notches can be in two frames in a row
+    const struct { action_t action; const char* cmd; bool* down; } switchkeys[] = {
+        { ACTION_SIDEARM, CMD_SIDEARM, &m_sidearmdown }, // pistol and back to the weapon before
+        { ACTION_NEXTWEAPON, CMD_NEXTWEAPON, &m_nextdown },
+        { ACTION_PREVWEAPON, CMD_PREVWEAPON, &m_prevdown } };
+    for(const auto& key : switchkeys)
     {
-        firedown = true;
-        clcmdlist->push_back("+fire");
+        const int code = CSettings::GetKey(key.action);
+        const bool wheel = code == CSettings::KEY_WHEELUP || code == CSettings::KEY_WHEELDOWN;
+        const bool down = CSettings::GetState(key.action) != 0;
+        if(down && (wheel || !*key.down))
+            clcmdlist->push_back(key.cmd);
+        *key.down = down;
     }
-    if(keystate[SDLK_1])
-    {
-        clcmdlist->push_back("w_rocket");
-    }
-    if(keystate[SDLK_2])
-    {
-        clcmdlist->push_back("w_gun");
-    }
-    if(keystate[SDLK_e] == 1) // key down event
+
+    for(int i=0;i<THROW_COUNT;i++)
+        if(CSettings::GetState((action_t)(ACTION_THROW1 + i)))
+            clcmdlist->push_back(throwable_t::Get(i)->cmd);
+
+    // Switch between the zoom levels
+    CClientHUD& hud = m_world->m_hud;
+    const bool zoomdown = CSettings::GetState(ACTION_ZOOM) != 0;
+    if(zoomdown && !m_zoomdown && hud.GetWeapon()->scope && !hud.reloading && hud.health > 0)
+        hud.zoom = (hud.zoom + 1) % ZOOM_LEVELS;
+    m_zoomdown = zoomdown;
+    hud.aimkey = zoomdown; // only for the other weapons
+    // Less spread and slower
+    if(hud.zoom > 0 || (zoomdown && !hud.GetWeapon()->scope && !hud.reloading && hud.health > 0))
+        clcmdlist->push_back("+zoom");
+
+    hud.showscores = CSettings::GetState(ACTION_SCORES) != 0;
+    const bool lightdown = CSettings::GetState(ACTION_FLASHLIGHT) != 0;
+    if(lightdown && !m_lightdown)
+        hud.flashlight = !hud.flashlight;
+    m_lightdown = lightdown;
+
+    // Debug keys
+    const uint8_t* keystate = CLynxSys::GetKeyState();
+    if(keystate[SDL_SCANCODE_E] == 1 && !CSettings::IsBound(SDL_SCANCODE_E)) // key down event
     {
         // Print some stats to the console
         const vec3_t pos = GetLocalController()->GetOrigin();
@@ -351,13 +511,10 @@ void CClient::InputGetCmdList(std::vector<std::string>* clcmdlist, bool* forcese
         fprintf(stderr, "Incoming data total: %i (kbytes)\n", m_client->totalReceivedData/1024);
         fprintf(stderr, "Outgoing data total: %i (kbytes)\n", m_client->totalSentData/1024);
         fprintf(stderr, "Incoming packets total: %i\n", m_client->totalReceivedPackets);
-        fprintf(stderr, "Outgoing data total: %i\n", m_client->totalSentPackets);
+        fprintf(stderr, "Outgoing packets total: %i\n", m_client->totalSentPackets);
     }
-    if(keystate[SDLK_r] == 1) // debug method: respawn local player
-    {
-        bspbin_spawn_t spawn = m_world->GetBSP()->GetRandomSpawnPoint();
-        GetLocalController()->SetOrigin(spawn.point);
-    }
+    if(keystate[SDL_SCANCODE_K] == 1 && !CSettings::IsBound(SDL_SCANCODE_K)) // debug method: respawn local player. Needs sv_cheats 1
+        AddCommand("respawn");
 }
 
 CObj* CClient::GetLocalController()

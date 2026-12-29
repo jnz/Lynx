@@ -1,0 +1,24 @@
+#version 330 core
+
+// Bloom: scale down by two. The first pass only keeps the very bright parts.
+
+uniform sampler2D tex;
+uniform vec2 texelsize; // of the source texture
+uniform float threshold;
+
+in vec2 fragtexcoord;
+out vec4 fragcolor;
+
+vec3 Sample(vec2 offset)
+{
+    vec3 c = texture(tex, fragtexcoord + offset*texelsize).rgb;
+    return clamp(c - threshold, 0.0, 8.0);
+}
+
+void main()
+{
+    vec3 sum = 4.0*Sample(vec2(0.0));
+    sum += Sample(vec2(-1.0, -1.0)) + Sample(vec2(1.0, -1.0));
+    sum += Sample(vec2(-1.0,  1.0)) + Sample(vec2(1.0,  1.0));
+    fragcolor = vec4(sum / 8.0, 1.0);
+}

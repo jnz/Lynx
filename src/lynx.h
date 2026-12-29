@@ -3,11 +3,10 @@
 #include <assert.h>
 #include <string>       // Default String Type for Lynx
 #include <cstdlib>
-#ifdef __linux
 #include <cstdio>
-#endif
+#include <cstring>
 #include <limits.h>
-#include <stdint.h>		// Visual Studio < 2010 has no stdint.h, google stdint.h and place it somewhere to be found
+#include <stdint.h>
 
 #include "Config.h"     // Lynx config system
 
@@ -29,6 +28,7 @@ public:
     static std::string GetBaseDirFX() { return "baselynx/fx/"; }
     static std::string GetBaseDirSound() { return "baselynx/sound/"; }
     static std::string GetBaseDirTexture() { return "baselynx/texture/"; }
+    static std::string GetBaseDirMaterial() { return "baselynx/material/"; } // PBR materials
     static std::string GetBaseDirMenu() { return "baselynx/menu/"; }
 
     static std::string StripFileExtension(std::string path);
@@ -57,6 +57,3 @@ union intfloat_u
     int i;
     float f;
 };
-
-#pragma warning(disable: 4996)
-

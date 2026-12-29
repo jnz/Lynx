@@ -1,10 +1,5 @@
 #include "Think.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
 CThink::~CThink()
 {
     RemoveAll();
@@ -29,7 +24,7 @@ void CThink::DoThink(uint32_t leveltime)
     std::list<CThinkFunc*>::iterator iter;
     for(iter = m_think.begin(); iter != m_think.end();)
     {
-        func = (*m_think.begin());
+        func = (*iter);
         if(func->GetThinktime() <= leveltime)
         {
             if(func->DoThink(leveltime))

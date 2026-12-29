@@ -35,6 +35,14 @@ public:
     void Shutdown(); // unload everything
 
     unsigned int GetTexture(const std::string texname, const bool noerrormsg=false);
+    // Normal map for a texture that doesn't have one. It is calculated from the
+    // brightness of the texture: dark parts are deep. Returns 0 if this is not
+    // possible or switched off ("normalmaps 0").
+    // adddetail: textures with only a few details get the structure of the
+    // standard normal map, too.
+    unsigned int GetGeneratedNormalMap(const std::string texname, const float strength=1.0f,
+                                       const bool adddetail=false);
+    unsigned int GetFlatNormalMap(); // no structure at all
     void UnloadAllTextures();
 
     bool GetTextureDimension(const std::string texname,

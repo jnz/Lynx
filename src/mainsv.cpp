@@ -1,24 +1,68 @@
 #include <stdio.h>
+#include <algorithm>
+#include <string>
 #include <assert.h>
 #include "lynxsys.h"
 #include <time.h>
+#include <signal.h>
 #include "Server.h"
 #include "GameZombie.h"
-#include <SDL/SDL.h>
+#include "Files.h"
 
-// <memory leak detection>
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-// </memory leak detection>
 
-#define DEFAULT_LEVEL       "bath/bath.lbsp"
+static volatile sig_atomic_t g_run = 1;
+static void quit(int) { g_run = 0; }
+
+// Play one level. nextlevel: "" or the level the admin wants to play
+static bool runserver(const int svport, const std::string& level, std::string* nextlevel)
+{
+    // Game Modules
+    CWorld worldsv; // Model
+    CServer server(&worldsv); // Controller
+    CGameZombie svgame(&worldsv, &server); // Controller
+
+    ((CSubject<EventNewClientConnected>*)&server)->AddObserver(&svgame);
+    ((CSubject<EventClientDisconnected>*)&server)->AddObserver(&svgame);
+
+    fprintf(stderr, "Starting Server at port: %i, level: %s\n", svport, level.c_str());
+    if(!server.Create(svport))
+    {
+        fprintf(stderr, "Failed to create server on port: %i\n", svport);
+        return false;
+    }
+    if(!svgame.InitGame(level.c_str()))
+    {
+        fprintf(stderr, "Failed to init game\n");
+        return false;
+    }
+    fprintf(stderr, "Server running\n");
+
+    uint32_t oldtime = CLynxSys::GetTicks();
+    while(g_run && svgame.GetNextLevel() == "")
+    {
+        const uint32_t time = CLynxSys::GetTicks();
+        const float dt = std::min(0.001f * (float)(time-oldtime), 0.150f); // same limit as in lynx3d
+        oldtime = time;
+
+        // Update Game Classes
+        svgame.Update(dt, time);
+        worldsv.Update(dt, time);
+        server.Update(dt, time);
+
+        // Limit to 100 fps, the same rate as a game hosted by lynx3d
+        const uint32_t frametime = CLynxSys::GetTicks() - time;
+        if(frametime < 10)
+            CLynxSys::Delay(10 - frametime);
+    }
+    *nextlevel = svgame.GetNextLevel();
+    server.Shutdown(g_run ? DISCONNECT_RESTART : DISCONNECT_QUIT);
+    return true;
+}
 
 int main(int argc, char** argv)
 {
     int svport = 9999;
-    char* level = (char*)DEFAULT_LEVEL;
+    std::string level;
 
     if(argc > 1) // port
     {
@@ -28,63 +72,27 @@ int main(int argc, char** argv)
     {
         level = argv[2];
     }
-    fprintf(stderr, "Level: %s\n", level);
     srand((unsigned int)time(NULL));
 
-    { // for dumpmemleak
-    int run;
-    float dt;
-    uint32_t time, oldtime;
-    uint32_t fpstimer, fpscounter=0;
+    if(!CLynx::cfg.AddFile("game.cfg")) // for the sv_ settings
+        fprintf(stderr, "Failed to open config file.\n"); // not critical
+    CFiles::MountAll(CLynx::GetBaseDir());
 
-    // Game Modules
-    CWorld worldsv; // Model
-    CServer server(&worldsv); // Controller
-    CGameZombie svgame(&worldsv, &server); // Controller
+    if(level == "")
+        level = CLynx::cfg.GetVarAsStr("level", "urban/urban.lbsp");
 
-    ((CSubject<EventNewClientConnected>*)&server)->AddObserver(&svgame);
-    ((CSubject<EventClientDisconnected>*)&server)->AddObserver(&svgame);
+    signal(SIGINT, quit);
+    signal(SIGTERM, quit);
 
-    fprintf(stderr, "Starting Server at port: %i\n", svport);
-    if(!server.Create(svport))
+    std::string nextlevel = level;
+    while(g_run && nextlevel != "")
     {
-        fprintf(stderr, "Failed to create server on port: %i\n", svport);
-        return -1;
+        const std::string current = nextlevel;
+        if(!runserver(svport, current, &nextlevel))
+            return -1;
     }
-    svgame.InitGame(level);
-    fprintf(stderr, "Server running\n");
 
-    run = 1;
-    oldtime = fpstimer = CLynxSys::GetTicks();
-    while(run)
-    {
-        time = CLynxSys::GetTicks();
-        dt = 0.001f * (float)(time-oldtime);
-        oldtime = time;
-        fpscounter++;
-        if(time - fpstimer > 1000.0f)
-        {
-            fpscounter = 0;
-            fpstimer = time;
-        }
-
-        // Update Game Classes
-        svgame.Update(dt, time);
-        worldsv.Update(dt, time);
-        server.Update(dt, time);
-
-        // Limit to 20 fps
-        // so my notebook fan is quiet :-)
-        float dtrest = 1.0f/20.0f - dt;
-        if(dtrest > 0.0f)
-            dtrest = 0.0f;
-        SDL_Delay((uint32_t)(dtrest * 1000.0f));
-    }
-    }
-#ifdef _WIN32
-    _CrtDumpMemoryLeaks();
-#endif
-
+    fprintf(stderr, "Server stopped\n");
     return 0;
 }
 

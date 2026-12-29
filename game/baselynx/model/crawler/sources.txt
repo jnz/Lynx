@@ -1,0 +1,2 @@
+Made of the zombie in model/zombie, see the sources there. The movements are from
+tools/zombie/crawler.py.

@@ -8,9 +8,11 @@ public:
     CParticleSystemExplosion(const PROPERTYMAP& properties, CResourceManager* resman, const vec3_t& ownerpos);
     ~CParticleSystemExplosion(void);
 
+    bool GetLight(const vec3_t& ownerpos, dynlight_t* light) const;
+
     static std::string GetConfigString(const float size);
 protected:
-    void InitParticle(particle_t& p, const vec3_t& ownerpos); // init a single particle
+    bool GetDecal(decal_t* decal) const;
 
 private:
     float m_size;

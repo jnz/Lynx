@@ -1,20 +1,29 @@
-﻿Lynx is using resources from the following sources:
+Lynx is using resources from the following sources:
 ---------------------------------------------------
 
-Monster Sound Pack, Volume 1 www.opengameart.org by Ogrebane.
-http://opengameart.org/content/fire-spell-explosion
+Levels
+  testlvl: made for Lynx, a small level for the tests
+  urban ("Action in da city") and urban2 ("Urban2 - Downtown Madness"):
+    maps for Action Quake 2 (The A-Team, 1998) by John "Gerbil!" Parish, converted
+    with tools/q2bsp2obj.py. The materials are not from the original maps. The
+    rights stay with the author. Are you the author, and you don't want them to be
+    here? Please write to the address in the credits of the game.
 
-Sponza Atrium model by Marko Dabrovic.
+Models
+  Weapons, items, player: made for Lynx, see tools/weapons/HOWTO.md and
+    game/baselynx/model/player/sources.txt (hands and body: MakeHuman, CC0)
+  Zombies: game/baselynx/model/zombie/sources.txt (CC0)
 
-SOIL texture loading library by Jonathan Dummer which includes
-code from Sean Barrett.
+Materials: game/baselynx/material/README.txt (ambientCG and Poly Haven, CC0)
+Other pictures: tools/fxtex.py (made of these materials, or calculated)
+Sounds:    game/baselynx/sound/sources.txt (CC0 and own recordings)
+Font:      Oswald, SIL Open Font License, game/baselynx/texture/font_license.txt
 
-Tangent vector calculation code by Eric Lengyel.
-
-Doom 3 md5mesh: pinky, marine, shotgut and rocket launcher.
-
-Clint Bellanger's bitmap font from opengameart.
-http://opengameart.org/content/bitmap-font
-
-Models by W. Sitters.
-
+Code
+  ENet by Lee Salzman (MIT license, enet/LICENSE)
+  Image loading code of SOIL by Jonathan Dummer, based on stb_image by Sean Barrett
+    (public domain)
+  Tangent vector calculation by Eric Lengyel
+  Small parts are based on the source code of Quake 2 and Doom 3 by id Software
+    (GPL): table of normals (src/anorms.h), AngleMod, determinant of a matrix,
+    sliding along walls

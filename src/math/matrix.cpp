@@ -5,9 +5,6 @@
 #include "matrix.h"
 #include "quaternion.h"
 #include <memory.h> // for memset
-#ifdef _DEBUG
-#include <stdio.h> // for fprintf
-#endif
 
 const matrix_t m_identity(1,0,0,0,
                           0,1,0,0,
@@ -85,6 +82,12 @@ void matrix_t::SetTranslation(float dx, float dy, float dz)
 {
     SetIdentity();
     m[3][0] = dx; m[3][1] = dy; m[3][2] = dz;
+}
+
+void matrix_t::SetScale(float scale)
+{
+    SetIdentity();
+    m[0][0] = m[1][1] = m[2][2] = scale;
 }
 
 void matrix_t::SetRotationX(float wx)
@@ -233,7 +236,6 @@ void matrix_t::SetRotation(const vec3_t* axis, float angle)
     m[3][3] = 1.0f;
 }
 
-#pragma warning(disable : 4244)
 
 bool matrix_t::Inverse(matrix_t* out)
 {
@@ -365,13 +367,6 @@ void matrix_t::MultiplyVec3(vec3_t *pDest, const vec3_t *pV) const
 void matrix_t::MultiplyVec3Fast(vec3_t *pDest, const vec3_t *pV) const
 {
     vec3_t tmp = *pV;
-#ifdef _DEBUG
-    float w =   m[0][3]*pV->x +
-                m[1][3]*pV->y +
-                m[2][3]*pV->z +
-                m[3][3];
-    assert(fabsf(1.0f - w) < lynxmath::EPSILON); // if this happens, try MatrixVec3Mult
-#endif
 
     pDest->x =  (m[0][0]*tmp.x +
                  m[1][0]*tmp.y +
@@ -642,7 +637,7 @@ void matrix_t::GetVec3Cam(vec3_t* dir, vec3_t* up, vec3_t* side)
 
 void matrix_t::GetRow( unsigned int row, float* f4 ) const
 {
-    assert(row >= 0 && row <= 3);
+    assert(row <= 3);
 
     f4[0] = pm[ 0 + row];
     f4[1] = pm[ 4 + row];
@@ -653,113 +648,3 @@ void matrix_t::GetRow( unsigned int row, float* f4 ) const
     //f4[2] = pm[ 2 + 4*row];
     //f4[3] = pm[ 3 + 4*row];
 }
-
-// Graveyard
-
-/*
-
-
-static const unsigned char g_sarrus_index[4][3] =
-{ { 1,2,3 },
-  { 0,2,3 },
-  { 0,1,3 },
-  { 0,1,2 } };
-
-static inline float SubDet(int i, int j, float m[4][4])
-{
-    const int i1 = g_sarrus_index[i][0];
-    const int i2 = g_sarrus_index[i][1];
-    const int i3 = g_sarrus_index[i][2];
-    const int j1 = g_sarrus_index[j][0];
-    const int j2 = g_sarrus_index[j][1];
-    const int j3 = g_sarrus_index[j][2];
-
-    // Regel von Sarrus
-    return  m[i1][j1] * m[i2][j2] * m[i3][j3] +
-            m[i1][j2] * m[i2][j3] * m[i3][j1] +
-            m[i1][j3] * m[i2][j1] * m[i3][j2] -
-            m[i3][j1] * m[i2][j2] * m[i1][j3] -
-            m[i3][j2] * m[i2][j3] * m[i1][j1] -
-            m[i3][j3] * m[i2][j1] * m[i1][j2];
-}
-
-static inline float GetSign(int i, int j)
-{
-//  if((i+j)%2)
-//      return -1.0f;
-//  else
-//      return 1.0f;
-
-    union getsign_int_float_u
-    {
-        unsigned int i;
-        float f;
-    } u;
-    assert(sizeof(float)==sizeof(unsigned int));
-    u.f = 1.0f;
-    u.i |= ((i+j) << (sizeof(u)*8-1));
-    return u.f;
-}
-
-bool matrix_t::Inverse(matrix_t* out)
-{
-    int i, j;
-    float det = Det();
-    if(fabsf(det)<lynxmath::EPSILON)
-        return false;
-    det = 1/det;
-
-    for(i=0;i<4;i++)
-        for(j=0;j<4;j++)
-            out->m[i][j] = det * SubDet(j, i, m) * GetSign(j, i);
-
-    return true;
-}
-
-
-
-float matrix_t::Det()
-{
-    int i1, i2, i3;
-    float d;
-    d=0;
-    // berechnen der Determinante nach entwicklungssatz
-    i1=1;i2=2;i3=3;
-    d+=m[0][0]*(
-        +m[i1][1] * (m[i2][2]*m[i3][3] - m[i2][3]*m[i3][2])
-        -m[i2][1] * (m[i1][2]*m[i3][3] - m[i1][3]*m[i3][2])
-        +m[i3][1] * (m[i1][2]*m[i2][3] - m[i1][3]*m[i2][2]));
-    i1=0;i2=2;i3=3;
-    d-=m[1][0]*(
-        +m[i1][1] * (m[i2][2]*m[i3][3] - m[i2][3]*m[i3][2])
-        -m[i2][1] * (m[i1][2]*m[i3][3] - m[i1][3]*m[i3][2])
-        +m[i3][1] * (m[i1][2]*m[i2][3] - m[i1][3]*m[i2][2]));
-    i1=0;i2=1;i3=3;
-    d+=m[2][0]*(
-        +m[i1][1] * (m[i2][2]*m[i3][3] - m[i2][3]*m[i3][2])
-        -m[i2][1] * (m[i1][2]*m[i3][3] - m[i1][3]*m[i3][2])
-        +m[i3][1] * (m[i1][2]*m[i2][3] - m[i1][3]*m[i2][2]));
-    i1=0;i2=1;i3=2;
-    d-=m[3][0]*(
-        +m[i1][1] * (m[i2][2]*m[i3][3] - m[i2][3]*m[i3][2])
-        -m[i2][1] * (m[i1][2]*m[i3][3] - m[i1][3]*m[i3][2])
-        +m[i3][1] * (m[i1][2]*m[i2][3] - m[i1][3]*m[i2][2]));
-    return d;
-}
-*/
-
-#ifdef _DEBUG
-void matrix_t::Print()
-{
-    fprintf(stderr, "%.2f %.2f %.2f %.2f\n", m[0][0], m[1][0], m[2][0], m[3][0]);
-    fprintf(stderr, "%.2f %.2f %.2f %.2f\n", m[0][1], m[1][1], m[2][1], m[3][1]);
-    fprintf(stderr, "%.2f %.2f %.2f %.2f\n", m[0][2], m[1][2], m[2][2], m[3][2]);
-    fprintf(stderr, "%.2f %.2f %.2f %.2f\n", m[0][3], m[1][3], m[2][3], m[3][3]);
-    fprintf(stderr, "Det: %.2f\n", Det());
-
-    float* p = &m[0][0];
-    fprintf(stderr, "In mem: ");
-    for(int i=0;i<16;i++) fprintf(stderr, "%.2f ", p[i]);
-    fprintf(stderr, "\n\n");
-}
-#endif

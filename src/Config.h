@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <map>
+#include <vector>
 
 struct cvar_t
 {
@@ -36,7 +37,7 @@ struct cvar_t
  *   <cfg>
  *     width     1024
  *     height    768
- *     level     "bath/bath.lbsp"
+ *     level     "urban/urban.lbsp"
  *   </cfg>
  *
  */
@@ -70,6 +71,8 @@ public:
     std::string   GetVarAsStr(const std::string& name,
                               const std::string& default_value,
                               bool createnew=true);
+
+    std::vector<std::string> FindVars(const std::string& prefix) const; // names of the variables
 
 private:
     cvar_t*       AddVarFloat(const std::string& name, const float value);

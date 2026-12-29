@@ -15,6 +15,14 @@ enum
     ANIMATION_RUN,
     ANIMATION_ATTACK,
     ANIMATION_FIRE,
+    ANIMATION_RELOAD,
+    ANIMATION_RAISE,
+    ANIMATION_DEATH, // falls on the back
+    ANIMATION_DEATH_FRONT, // on the face
+    ANIMATION_IDLE_PISTOL, // a player with a small weapon
+    ANIMATION_RUN_PISTOL,
+    ANIMATION_FIRE_EMPTY, // the last shot of a magazine
+    ANIMATION_RELOAD_EMPTY,
     ANIMATION_COUNT // make this the last item
 };
 
@@ -38,6 +46,9 @@ struct model_state_t
     int play_count; // how many times is the current animation played
 };
 
+struct render_pass_t;
+class matrix_t;
+
 // Model Interface
 class CModel
 {
@@ -48,16 +59,23 @@ public:
     virtual bool    Load(const char *path, CResourceManager* resman, bool loadtexture=true) = 0;
     virtual void    Unload() = 0;
 
-    virtual void    Render(const model_state_t* state) = 0; // FIXME make this const complete
-    virtual void    RenderNormals(const model_state_t* state) = 0; // FIXME make this const complete
+    virtual void    Render(const model_state_t* state, const render_pass_t& pass, const matrix_t& modelview) = 0;
+    virtual void    RenderNormals(const model_state_t* state, const matrix_t& mvp) = 0; // debug
     virtual void    Animate(model_state_t* state, const float dt) const = 0;
     virtual void    SetAnimation(model_state_t* state, const animation_t animation) const = 0;
     virtual float   GetAnimationTime(const animation_t animation) const = 0;
+    virtual bool    HasAnimation(const animation_t animation) const = 0;
+    // Speed of an object, for that the animation was made. 0 = does not matter
+    virtual float   GetMoveSpeed(const animation_t animation) const { return 0.0f; }
+
+    // Position in the current animation in s. Seek only works for animations without a loop
+    virtual float   GetTime(const model_state_t* state) const { return 0.0f; }
+    virtual void    Seek(model_state_t* state, const float time) const {}
 
     virtual float   GetSphere() const = 0;
 
     static animation_t GetAnimationFromString(const std::string& animation_name);
     static std::string GetStringFromAnimation(const animation_t animation);
-    static animation_t GetNextAnimation(const animation_t animation);
+    static animation_t GetNextAnimation(const animation_t animation); // NONE: stop at the last frame
 };
 

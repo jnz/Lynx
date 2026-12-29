@@ -25,7 +25,15 @@ static const anim_registry_t g_anim_registry[] =
     {ANIMATION_IDLE   , "idle"   , ANIMATION_IDLE},
     {ANIMATION_RUN    , "run"    , ANIMATION_RUN},
     {ANIMATION_ATTACK , "attack" , ANIMATION_ATTACK},
-    {ANIMATION_FIRE   , "fire"   , ANIMATION_FIRE}
+    {ANIMATION_FIRE   , "fire"   , ANIMATION_IDLE},
+    {ANIMATION_RELOAD , "reload" , ANIMATION_IDLE},
+    {ANIMATION_RAISE  , "raise"  , ANIMATION_IDLE},
+    {ANIMATION_DEATH  , "death"  , ANIMATION_NONE},
+    {ANIMATION_DEATH_FRONT, "deathfront", ANIMATION_NONE},
+    {ANIMATION_IDLE_PISTOL, "idlepistol", ANIMATION_IDLE_PISTOL},
+    {ANIMATION_RUN_PISTOL, "runpistol", ANIMATION_RUN_PISTOL},
+    {ANIMATION_FIRE_EMPTY, "fireempty", ANIMATION_IDLE},
+    {ANIMATION_RELOAD_EMPTY, "reloadempty", ANIMATION_IDLE}
 };
 const int g_anim_count = sizeof(g_anim_registry)/sizeof(g_anim_registry[0]);
 

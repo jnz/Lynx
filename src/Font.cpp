@@ -1,108 +1,90 @@
 #include "lynx.h"
 #include <stdio.h>
-#include <SDL/SDL.h>
-#include <GL/glew.h>
-#define NO_SDL_GLEXT
-#include <SDL/SDL_opengl.h>
+#include <sstream>
 #include "ResourceManager.h"
 #include "Font.h"
+#include "Draw.h"
+#include "Files.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+// Layout of the texture, see tools/font.py
+#define FONT_COLUMNS    16
+#define FONT_ROWS       (FONT_CHAR_COUNT/FONT_COLUMNS)
+#define FONT_LEFT       (6.0f/64.0f) // space next to a character
 
 CFont::CFont(void)
 {
     m_texture = 0;
+    for(float& width : m_width)
+        width = 0.5f;
 }
 
-CFont::~CFont(void)
+bool CFont::Init(CResourceManager* resman)
 {
-    Unload();
-}
-
-void CFont::Unload()
-{
-    m_texture = 0;
-}
-
-void CFont::Init(const unsigned int textureid,
-                 const unsigned int width_char,
-                 const unsigned int height_char,
-                 const unsigned int width_texture,
-                 const unsigned int height_texture)
-{
-    glBindTexture(GL_TEXTURE_2D, textureid);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    m_texture = textureid;
-    m_width_char = width_char;
-    m_height_char = height_char;
-    m_width = width_texture;
-    m_height = height_texture;
-}
-
-bool CFont::Init(const std::string texturepath,
-                 const unsigned int width_char,
-                 const unsigned int height_char,
-                 CResourceManager* resman)
-{
-    const std::string fontpath = CLynx::GetBaseDirTexture() + texturepath;
-    unsigned int fonttexwidth, fonttexheight;
-    unsigned int fonttex = resman->GetTexture(fontpath, false);
-    if(!fonttex)
-    {
+    m_texture = resman->GetTexture(CLynx::GetBaseDirTexture() + "font.png");
+    if(!m_texture)
         return false;
-    }
-    resman->GetTextureDimension(fontpath,
-                                &fonttexwidth,
-                                &fonttexheight);
-
-    Init(fonttex, width_char, height_char, fonttexwidth, fonttexheight);
+    std::istringstream file(CLynx::ReadCompleteFile(CLynx::GetBaseDirTexture() + "font.txt"));
+    for(float& width : m_width)
+        if(!(file >> width))
+        {
+            fprintf(stderr, "Failed to load font.txt\n");
+            return false;
+        }
     return true;
 }
 
-void CFont::DrawGL(float x, float y, float z, const char* text) const
+// Index of the next character
+static int NextChar(const std::string& text, size_t& i)
 {
-    const float width = (float)m_width_char; // in pixel
-    const float height = (float)m_height_char; // in pixel
-    const int chars_per_line = m_width / m_width_char;
-    const float u = (float)(m_width_char)/(float)m_width; // from 0..1
-    const float v = (float)(m_height_char)/(float)m_height; // from 0..1
-
-    glColor4f(1,1,1,1);
-    glBindTexture(GL_TEXTURE_2D, m_texture);
-
-    glBegin(GL_QUADS);
-
-    while(*text)
+    unsigned int c = (uint8_t)text[i++];
+    if(c >= 0xc0) // UTF-8
     {
-        const uint8_t ascii = *text;
-
-        const float top = (uint8_t((ascii - 32) / chars_per_line)) * v;
-        const float left = (uint8_t((ascii - 32) % chars_per_line)) * u;
-        const float eps = 0.5f/height;
-
-        glTexCoord2d(left, 1.0f - top);
-        glVertex3f(x, y, z);
-
-        glTexCoord2d(left, 1.0f - top - v + eps);
-        glVertex3f(x, y+height, z);
-
-        glTexCoord2d(left + u, 1.0f - top - v + eps);
-        glVertex3f(x+width, y+height, z);
-
-        glTexCoord2d(left + u, 1.0f - top);
-        glVertex3f(x+width, y, z);
-
-        x += width;
-        text++;
+        const int count = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+        c &= 0x3f >> count;
+        for(int j=0;j<count && i<text.size() && ((uint8_t)text[i] & 0xc0) == 0x80;j++)
+            c = (c << 6) | ((uint8_t)text[i++] & 0x3f);
     }
-
-    glEnd();
-    glBindTexture(GL_TEXTURE_2D, 0);
+    if(c < 32 || c >= 32 + FONT_CHAR_COUNT || (c >= 127 && c <= 160))
+        c = '?';
+    return (int)c - 32;
 }
 
+float CFont::GetWidth(const std::string& text, const float size) const
+{
+    float width = 0.0f;
+    for(size_t i=0;i<text.size();)
+        width += m_width[NextChar(text, i)]*size;
+    return width;
+}
+
+void CFont::AddText(float x, const float y, const float size, const std::string& text,
+                    const vec3_t& color, const float alpha) const
+{
+    x -= FONT_LEFT*size;
+    for(size_t i=0;i<text.size();)
+    {
+        const int c = NextChar(text, i);
+        const float left = (float)(c % FONT_COLUMNS)/FONT_COLUMNS;
+        const float top = 1.0f - (float)(c / FONT_COLUMNS)/FONT_ROWS;
+        const float right = left + 1.0f/FONT_COLUMNS, bottom = top - 1.0f/FONT_ROWS;
+        const draw_vertex_t quad[4] = {
+            { vec3_t(x,        y,        0.0f), left,  top,    {color.x, color.y, color.z, alpha} },
+            { vec3_t(x,        y + size, 0.0f), left,  bottom, {color.x, color.y, color.z, alpha} },
+            { vec3_t(x + size, y + size, 0.0f), right, bottom, {color.x, color.y, color.z, alpha} },
+            { vec3_t(x + size, y,        0.0f), right, top,    {color.x, color.y, color.z, alpha} } };
+        CDraw::AddQuad(quad);
+        x += m_width[c]*size;
+    }
+}
+
+void CFont::DrawGL(const float x, const float y, const float size, const std::string& text,
+                   const vec3_t& color, const float alpha, const bool shadow) const
+{
+    if(shadow)
+    {
+        const float offset = std::max(1.0f, 0.05f*size);
+        AddText(x + offset, y + offset, size, text, vec3_t(0.0f, 0.0f, 0.0f), 0.75f*alpha);
+    }
+    AddText(x, y, size, text, color, alpha);
+    CDraw::Flush(m_texture);
+}

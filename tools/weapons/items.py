@@ -1,0 +1,150 @@
+"""Things that are lying in the level (the box with ammo and the medkit) or flying
+through it (grenade and Molotov cocktail).
+
+usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo medkit grenade molotov rocket casing riflecasing shellcasing
+"""
+import bpy, math, os, sys
+import numpy as np
+from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import models
+from models import *
+
+SIZE = 2.28*1.9/.055 # MD5 units per meter. A bit larger than in reality, or nobody would find it
+
+def ammo():
+    """Steel box with a lid, a handle and a latch. z = 0 is the floor"""
+    olive, yellow, bolt, dark = (material(m) for m in ('olive', 'yellow', 'bolt', 'hole'))
+    L, W, H = .30, .155, .165
+    prism('box', [(-L/2, .004), (L/2, .004), (L/2, H), (-L/2, H)], W, olive, .008, seg=3)
+    prism('foot', [(-L/2 + .012, 0), (L/2 - .012, 0), (L/2 - .012, .008), (-L/2 + .012, .008)], W - .024, olive, .002)
+    prism('lid', [(-L/2 - .004, H - .012), (L/2 + .004, H - .012), (L/2 + .004, H + .012), (-L/2 - .004, H + .012)], W + .010, olive, .006, seg=3)
+    prism('lid top', [(-L/2 + .02, H + .010), (L/2 - .02, H + .010), (L/2 - .026, H + .0155), (-L/2 + .026, H + .0155)], W - .030, olive, .002)
+    for y in (-1, 1): # pressed frame on the sides
+        for x in (-1, 1): prism('rib', [(x*.128 - .004, .022), (x*.128 + .004, .022), (x*.128 + .004, .138), (x*.128 - .004, .138)], .005, olive, .0015, y=y*W/2)
+        for z in (.026, .134): prism('rib', [(-.128, z - .004), (.128, z - .004), (.128, z + .004), (-.128, z + .004)], .005, olive, .0015, y=y*W/2)
+    for x in (-1, 1): # handle
+        prism('mount', [(x*.052 - .010, H + .014), (x*.052 + .010, H + .014), (x*.052 + .006, H + .026), (x*.052 - .006, H + .026)], .022, olive, .002)
+        tube(-.013, .013, .0035, H + .021, bolt, axis='Y', at=x*.052, v=12)
+    tube(-.050, .050, .0065, H + .031, dark, v=16)
+    for x in (-1, 1): prism('wire', [(x*.050 - .004, H + .018), (x*.050 + .004, H + .018), (x*.050 + .004, H + .036), (x*.050 - .004, H + .036)], .008, bolt, .001)
+    prism('latch', [(L/2 + .001, .070), (L/2 + .010, .074), (L/2 + .011, H - .004), (L/2 + .001, H + .004)], .046, bolt, .002) # front
+    prism('latch', [(L/2 + .008, .062), (L/2 + .016, .058), (L/2 + .014, .100), (L/2 + .008, .100)], .030, bolt, .002)
+    for x in (-L/2 - .003,): tube(-.05, .05, .005, H - .012, bolt, axis='Y', at=x, v=12) # hinge
+    # Marks: stripes and cartridges on both sides and on the lid
+    for y in (-1, 1):
+        for x in (-.108, .108): prism('stripe', [(x - .008, .036), (x + .008, .036), (x + .008, .124), (x - .008, .124)], .0012, yellow, 0, y=y*W/2)
+        for i in range(5):
+            x = -.064 + i*.032
+            prism('case', [(x - .0095, .042), (x + .0095, .042), (x + .0095, .088), (x + .006, .094), (x - .006, .094), (x - .0095, .088)], .0012, yellow, 0, y=y*W/2)
+            prism('bullet', [(x - .006, .098), (x + .006, .098), (x + .005, .110), (x, .120), (x - .005, .110)], .0012, yellow, 0, y=y*W/2)
+    for x in (-.105, .105): prism('stripe', [(x - .010, H + .0145), (x + .010, H + .0145), (x + .010, H + .0163), (x - .010, H + .0163)], W - .040, yellow, 0)
+    finish('ammo')
+
+def medkit():
+    """White case with a green cross. (The red one is protected by the Geneva Conventions)"""
+    white, green, bolt, dark = (material(m) for m in ('white', 'green', 'bolt', 'hole'))
+    L, W, H = .33, .235, .120
+    prism('case', [(-L/2, .003), (L/2, .003), (L/2, H*.56), (-L/2, H*.56)], W, white, .016, seg=4)
+    prism('gap', [(-L/2 + .004, H*.5), (L/2 - .004, H*.5), (L/2 - .004, H*.65), (-L/2 + .004, H*.65)], W - .008, dark, .010, seg=3)
+    prism('lid', [(-L/2, H*.59), (L/2, H*.59), (L/2, H), (-L/2, H)], W, white, .016, seg=4)
+    def cross(size, arm): # outline
+        a, b = arm/2, size/2
+        return [(-a, -b), (a, -b), (a, -a), (b, -a), (b, a), (a, a), (a, b), (-a, b), (-a, a), (-b, a), (-b, -a), (-a, -a)]
+    pts = cross(.140, .046); n = len(pts) # on the lid
+    add('cross', [(x, y, z) for z in (H - .001, H + .0022) for x, y in pts], [list(range(n)), list(range(2*n - 1, n - 1, -1))] + [[i, i + n, (i + 1) % n + n, (i + 1) % n] for i in range(n)], green, 0, 1, 'body')
+    for x in (-1, 1): # latches, feet and corners
+        prism('latch', [(x*.095 - .014, H*.40), (x*.095 + .014, H*.40), (x*.095 + .014, H*.80), (x*.095 - .014, H*.80)], .006, bolt, .0015, y=W/2 + .002)
+        prism('hinge', [(x*.095 - .020, H*.50), (x*.095 + .020, H*.50), (x*.095 + .020, H*.66), (x*.095 - .020, H*.66)], .006, bolt, .0015, y=-W/2 - .002)
+        for y in (-1, 1): prism('foot', [(x*.125 - .012, 0), (x*.125 + .012, 0), (x*.125 + .012, .006), (x*.125 - .012, .006)], .024, dark, .001, y=y*.08)
+        prism('mount', [(x*.052 - .008, H*.36), (x*.052 + .008, H*.36), (x*.052 + .008, H*.54), (x*.052 - .008, H*.54)], .020, bolt, .002, y=W/2 + .008)
+    prism('handle', [(-.060, H*.38), (.060, H*.38), (.060, H*.52), (-.060, H*.52)], .012, dark, .004, y=W/2 + .022, seg=3)
+    for x in (-1, 1): # a green stripe around the ends
+        prism('stripe', [(x*.148 - .006, .020), (x*.148 + .006, .020), (x*.148 + .006, H*.53), (x*.148 - .006, H*.53)], W + .0016, green, 0)
+    finish('medkit')
+
+def round_body(name, profile, mat, n=28):
+    """Profile: (z, radius)"""
+    loft(name, [(z, 2*r, -r, r) for z, r in profile], mat, axis='Z', n=n, power=2)
+
+def grenade():
+    """40 mm grenade of the grenade launcher, it flies along x"""
+    olive, yellow, bolt, dark, brass = (material(m) for m in ('olive', 'yellow', 'bolt', 'hole', 'brass'))
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, -r, r) for x, r in profile], mat, n=28, power=2)
+    turned('body', [(-.036, .0150), (-.034, .0186), (.012, .0186), (.022, .0165), (.030, .0120), (.0335, .0060), (.0342, .0010)], olive)
+    turned('band', [(-.026, .0187), (-.0255, .0196), (-.0205, .0196), (-.020, .0187)], brass)
+    turned('stripe', [(-.004, .0187), (-.0037, .0192), (.0045, .0192), (.0048, .0187)], yellow)
+    turned('base', [(-.0375, .0100), (-.0365, .0118), (-.0350, .0118)], bolt); turned('fuse', [(-.0380, .0045), (-.0370, .0050)], dark)
+    finish('grenade')
+
+def molotov():
+    """Bottle with fuel and a burning rag"""
+    bottle, cloth, white, dark = (material(m) for m in ('bottle', 'cloth', 'ivory', 'hole'))
+    round_body('bottle', [(0, .030), (.003, .034), (.010, .035), (.130, .035), (.145, .033), (.160, .026), (.175, .018), (.190, .0145), (.230, .0135), (.232, .0165), (.242, .0165), (.244, .0150)], bottle, n=32)
+    round_body('label', [(.045, .0353), (.046, .0356), (.104, .0356), (.105, .0353)], white, n=32)
+    round_body('rag', [(.236, .0185), (.243, .0200), (.250, .0165), (.262, .0150), (.274, .0175), (.284, .0120), (.292, .0050)], cloth, n=14)
+    prism('rag end', [(.010, .252), (.017, .250), (.030, .226), (.031, .196), (.026, .188), (.022, .198), (.020, .224)], .022, cloth, .003, seg=2)
+    prism('rag end', [(-.010, .252), (-.018, .249), (-.026, .230), (-.024, .212), (-.018, .214), (-.017, .232)], .018, cloth, .003, seg=2)
+    finish('molotov')
+
+def casing():
+    """Empty 9 mm case, it lies along x"""
+    brass, dark = material('brass'), material('hole')
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, -r, r) for x, r in profile], mat, n=14, power=2)
+    turned('case', [(-.0096, .0040), (-.0095, .0048), (-.0084, .0048), (-.0082, .0041), (-.0074, .0041), (-.0070, .0049), (.0095, .0048), (.0096, .0044)], brass)
+    turned('mouth', [(.0094, .0043), (.0097, .0043)], dark); turned('primer', [(-.0098, .0022), (-.0094, .0022)], material('copper'))
+    finish('casing')
+
+def riflecasing():
+    """Empty case of the sniper rifle and the K98, 57 mm with a shoulder"""
+    brass, dark = material('brass'), material('hole')
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, -r, r) for x, r in profile], mat, n=16, power=2)
+    turned('case', [(-.0285, .0050), (-.0283, .0060), (-.0268, .0060), (-.0265, .0052), (-.0255, .0052), (-.0245, .0060), (.0170, .0055), (.0200, .0045), (.0283, .0045), (.0285, .0041)], brass)
+    turned('mouth', [(.0283, .0040), (.0286, .0040)], dark); turned('primer', [(-.0287, .0027), (-.0283, .0027)], material('copper'))
+    finish('riflecasing')
+
+def shellcasing():
+    """Empty 12 gauge shell of the shotgun: red hull, open at the front"""
+    hull, rim, dark = material('shell'), material('brass'), material('hole')
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, -r, r) for x, r in profile], mat, n=20, power=2)
+    turned('hull', [(-.0230, .0098), (-.0225, .0101), (.0330, .0101), (.0345, .0104), (.0350, .0098)], hull)
+    turned('head', [(-.0350, .0100), (-.0347, .0111), (-.0330, .0111), (-.0327, .0104), (-.0185, .0104), (-.0182, .0101)], rim)
+    turned('mouth', [(.0345, .0088), (.0352, .0088)], dark); turned('primer', [(-.0352, .0030), (-.0348, .0030)], material('copper'))
+    finish('shellcasing')
+
+def rocket():
+    """Projectile of the rocket launcher, it flies along x"""
+    olive, yellow, blue, dark, bolt = (material(m) for m in ('olive', 'yellow', 'blued', 'hole', 'bolt'))
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, -r, r) for x, r in profile], mat, n=24, power=2)
+    turned('head', [(.180, .003), (.178, .006), (.168, .011), (.145, .019), (.110, .027), (.070, .032), (.040, .033), (.030, .030)], olive)
+    turned('fuze', [(.196, .003), (.194, .005), (.176, .0065), (.170, .0065)], bolt)
+    turned('stripe', [(.046, .0332), (.047, .0338), (.058, .0338), (.059, .0332)], yellow)
+    turned('body', [(.034, .026), (.032, .028), (-.110, .028), (-.112, .026)], blue)
+    turned('nozzle', [(-.108, .022), (-.120, .018), (-.140, .024), (-.142, .022)], bolt); turned('fire', [(-.1425, .020), (-.139, .020)], dark)
+    for i in range(4): # fins
+        a = math.tau*(i + .5)/4; o = prism('fin', [(-.050, .024), (-.092, .060), (-.136, .062), (-.128, .024)], .0035, olive, .0008, seg=1)
+        for v in o.data.vertices: x, y, z = v.co; v.co = (x, y*math.cos(a) - z*math.sin(a), y*math.sin(a) + z*math.cos(a))
+    finish('rocket')
+
+def export(name, size=1024):
+    d = np.load('%s/%s.npz' % (OUT, name)); path = '%s/%s' % (os.environ['GAME'], name); os.makedirs(path, exist_ok=True)
+    verts, look, tris = [], {}, []
+    for T, U in zip(d['tris'], d['uv']):
+        t = []
+        for v, uv in zip(T, U):
+            k = (int(v), round(float(uv[0]), 5), round(float(uv[1]), 5))
+            if k not in look: look[k] = len(verts); verts.append(k)
+            t.append(look[k])
+        tris.append(t[::-1]) # clockwise
+    out = ['MD5Version 10', 'commandline ""', '', 'numJoints 1', 'numMeshes 1', '', 'joints {', '\t"origin"\t-1 ( 0 0 0 ) ( 0 0 0 )', '}', '',
+           'mesh {', '\tshader "%s"' % name, '', '\tnumverts %i' % len(verts)]
+    out += ['\tvert %i ( %.5f %.5f ) %i 1' % (i, a, 1 - b, i) for i, (_, a, b) in enumerate(verts)]
+    out += ['', '\tnumtris %i' % len(tris)] + ['\ttri %i %i %i %i' % (i, *t) for i, t in enumerate(tris)]
+    out += ['', '\tnumweights %i' % len(verts)] + ['\tweight %i 0 1 ( %.5f %.5f %.5f )' % (i, *(d['v'][v]*SIZE)) for i, (v, _, _) in enumerate(verts)] + ['}', '']
+    open('%s/%s.md5mesh' % (path, name), 'w').write('\n'.join(out))
+    for s in ('', '_bump', '_orm'):
+        Image.open('%s/%s%s.jpg' % (OUT, name, s)).resize((size, size), Image.LANCZOS).save('%s/%s%s.jpg' % (path, name, s), quality=92, subsampling=0)
+
+ITEMS = dict(ammo=ammo, medkit=medkit, grenade=grenade, molotov=molotov, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
+for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ITEMS:
+    reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('ammo', 'medkit') else 128 if n.endswith('casing') else 512)

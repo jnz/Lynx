@@ -1,0 +1,25 @@
+#version 330 core
+
+// Sky of a level. The texture is a 360 x 180 degree panorama.
+// The surfaces are only a window to the sky, so only the view direction counts.
+
+uniform sampler2D tex;
+uniform mat4 eyetoworld;
+uniform float occlusion; // 1: mark the sky for fogfshader.txt
+
+in vec3 frageyepos;
+out vec4 fragcolor;
+
+void main()
+{
+    vec3 dir = normalize(mat3(eyetoworld)*frageyepos);
+    vec2 uv = vec2(atan(dir.x, -dir.z)/6.2831853 + 0.5, asin(clamp(dir.y, -1.0, 1.0))/3.1415927 + 0.5);
+    vec2 size = vec2(textureSize(tex, 0));
+    uv.y = clamp(uv.y, 1.0/size.y, 1.0 - 1.0/size.y); // the texture is repeated, don't mix top and bottom
+    vec3 color = textureLod(tex, uv, 0.0).rgb; // there is a jump in uv.x, so no mipmaps
+
+    // see CResourceManager::LoadTexture
+    color = max(color*1.159 - 0.0705, 0.0);
+
+    fragcolor = vec4(color, 1.0 - occlusion); // no blending, see CBSPLevel::RenderGL
+}

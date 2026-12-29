@@ -1,134 +1,122 @@
-#include <SDL/SDL.h>
 #include <GL/glew.h>
-#define NO_SDL_GLEXT
-#include <SDL/SDL_opengl.h>
 #include "lynx.h"
 #include "Renderer.h"
+#include "lynxsys.h"
+#include "ParticleSystemMuzzle.h"
+#include "ParticleSystemTrail.h"
 #include "Frustum.h"
+#include "Draw.h"
+#include "GameLogic.h"
+#include "Settings.h"
 #include <stdio.h>
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include <algorithm>
 
 #define PLANE_NEAR          0.1f
+#define PLANE_NEAR_WEAPON   0.01f   // the weapon is so close, we would see the inside
 #define PLANE_FAR           800.0f
 #define RENDERER_FOV        90.0f
-#define SHADOW_MAP_RATIO    1.0f
+#define DYNLIGHT_NEAR       0.05f   // same value as in dynlight.txt
+#define DYNSHADOW_SIZE      512     // cube map size in pixel
+// The field of view is vertical: 90 degree are 121 degree from left to right on a
+// 16:9 screen. This looks like a wide-angle lens on things close to the eye, so the
+// weapon has its own one, and is a bit further away to have the same size.
+#define GHOST_TIME          0.28f   // in s, see UpdateGhosts
+#define WEAPON_FOV          60.0f
+static const vec3_t WEAPON_OFFSET(-0.03f, 0.02f, -0.16f);
+#define WEAPON_UNITS        58.0f   // MD5 units per m, see tools/weapons/animate.py
+#define MAX_VISIBLE_BODIES  200.0f
+#define MIN_VISIBLE_BODIES  8.0f
+#define SLOW_FRAME          0.022f  // s, 45 FPS: too many bodies
+#define FAST_FRAME          0.0185f // 54 FPS: some more are possible
+#define HUD_WIDTH           0.52f   // from the center to the left and right end, 1 = height of the screen
+#define SPOT_FOV            74.0f   // flashlight
+#define SPOT_NEAR           0.3f
+#define SPOT_RADIUS         75.0f   // in m
 
-// #define DRAW_NORMALS
-// #define DRAW_SHADOWMAP // debug mode: draw a window with the cam perspective of the first light
+// #define DRAW_NORMALS // debug mode: draw vertex normals, tangents and bitangents
+// Shadow mapping bias matrix: moving from unit cube [-1,1] to [0,1]
+static const matrix_t g_shadowBias(0.5f, 0.0f, 0.0f, 0.5f,
+                                   0.0f, 0.5f, 0.0f, 0.5f,
+                                   0.0f, 0.0f, 0.5f, 0.5f,
+                                   0.0f, 0.0f, 0.0f, 1.0f);
 
-#ifdef DRAW_SHADOWMAP
-unsigned int g_fboShadowCamColor = 0; // debug
-#endif
-
-// Shadow mapping bias matrix
-static const float g_shadowBias[16] = { // Moving from unit cube [-1,1] to [0,1]
-    0.5, 0.0, 0.0, 0.0,
-    0.0, 0.5, 0.0, 0.0,
-    0.0, 0.0, 0.5, 0.0,
-    0.5, 0.5, 0.5, 1.0 };
+#define WORLD_WEAPON_SCALE  0.78f // the first person models are a bit too large
 
 CRenderer::CRenderer(CWorldClient* world)
 {
     m_world = world;
-    m_vshader = 0;
-    m_fshader = 0;
-    m_program = 0;
+    m_width = 0;
+    m_height = 0;
 
     // Shadow mapping
-    m_useShadows = true;
-    m_shadowMapUniform = 0;
     m_fboId = 0;
     m_depthTextureId = 0;
+    m_shadowWidth = 0;
+    m_shadowHeight = 0;
+
+    // Dynamic lights
+    m_dynfboId = 0;
+    for(int i=0;i<MAX_DYNLIGHTS;i++)
+        m_dynshadow[i] = 0;
+    for(dynshadow_t& state : m_dynshadowstate)
+        state.valid = state.objects = false;
+    m_time = 0.0f;
+    m_muzzleflash = 0.0f;
+    m_lastshots = 0;
+    m_ejecttime = 0.0f;
+    m_ejectweapon = WEAPON_NONE;
 
     // Crosshair default
     m_crosshair = 0;
+    m_weaponlower = 1.0f;
+    m_frametime = 0.0f;
+    m_maxbodies = MAX_VISIBLE_BODIES;
+    m_bobactive = CLynx::cfg.GetVarAsInt("weaponbob", 1);
+    m_bobphase = m_bobstrength = 0.0f;
+    m_bobfall = m_bobdip = m_bobdipspeed = 0.0f;
+    m_hittime = 0.0f;
+    m_hithead = false;
+    m_lasthits = 0;
+    m_lastheadshots = 0;
     m_crosshair_width = 0;
     m_crosshair_height = 0;
 
     // Config
     m_lightmapactive = CLynx::cfg.GetVarAsInt("uselightmap", 1);
-    m_shaderactive = CLynx::cfg.GetVarAsInt("useshader", 1);
+    m_hdractive = CLynx::cfg.GetVarAsInt("hdr", 1);
+    m_specular = CLynx::cfg.GetVarAsInt("specular", 1) ? 0.6f : 0.0f;
+    const int fog = CLynx::cfg.GetVarAsInt("volumetricfog", 2);
+    m_fogsteps = fog <= 0 ? 0 : fog == 1 ? 16 : 32;
+    m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
+    m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
+    m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
 
 CRenderer::~CRenderer(void)
 {
-    if(m_shaderactive)
-    {
-        glDetachShader(m_program, m_vshader);
-        glDeleteShader(m_vshader);
-        m_vshader = 0;
-        glDetachShader(m_program, m_fshader);
-        glDeleteShader(m_fshader);
-        m_fshader = 0;
-        glDeleteProgram(m_program);
-        m_program = 0;
-    }
-
     Shutdown();
 }
 
-bool CRenderer::Init(int width, int height, int bpp, int fullscreen)
+bool CRenderer::Init(int width, int height)
 {
     m_width = width;
     m_height = height;
 
-    UpdatePerspective();
-    glLoadIdentity(); // identity for modelview matrix
-
-    // Vertex Lighting
-    float mat_specular[] = {1,1,1,1};
-    float mat_shininess[] = { 50 };
-    float mat_diff[] = { 0.5f, 0.5f, 0.5f, 1.0f };
-    float light_pos[] = { 0, 1, 1, 1 };
-    float white_light[] = {1,1,1,1};
-    float lmodel_ambient[] = { 0.8f, 0.8f, 0.8f, 1.0f };
-
-    glMaterialfv(GL_FRONT, GL_SPECULAR, mat_specular);
-    glMaterialfv(GL_FRONT, GL_SHININESS, mat_shininess);
-    glMaterialfv(GL_FRONT, GL_DIFFUSE, mat_diff);
-    glLightfv(GL_LIGHT0, GL_POSITION, light_pos);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, white_light);
-    glLightfv(GL_LIGHT0, GL_SPECULAR, white_light);
-    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, lmodel_ambient);
-
-    glEnable(GL_LIGHT0);
-    glEnable(GL_LIGHTING);
-
-    if(m_shaderactive)
+    if(!m_shader.Load("vshader.txt", "fshader.txt") ||
+       !m_shadermd2.Load("md2vshader.txt", "md2fshader.txt") ||
+       !m_shadersky.Load("vshader.txt", "skyfshader.txt") ||
+       !m_shaderdepth.Load("depthvshader.txt", "depthfshader.txt"))
     {
-        bool shader = InitShader();
-        if(!shader)
-        {
-            fprintf(stderr, "Init shader failed\n");
-            return false;
-        }
-        fprintf(stderr, "GLSL shader loaded\n");
-
-        if(!glewIsSupported("GL_EXT_framebuffer_object"))
-        {
-            fprintf(stderr, "No framebuffer support\n");
-            m_useShadows = false;
-        }
-
-        if(m_useShadows && !CreateShadowFBO())
-        {
-            fprintf(stderr, "Init shadow mapping failed\n");
-            m_useShadows = false;
-        }
-        else
-        {
-            fprintf(stderr, "Shadow mapping active\n");
-        }
+        fprintf(stderr, "Init shader failed\n");
+        return false;
     }
-    else
-    {
-        fprintf(stderr, "Shader disabled\n");
-        m_useShadows = false;
-    }
+
+    if(!CreateShadowFBO() || !CreateDynLightFBO())
+        return false;
+    if(m_hdractive && !m_post.Init(m_width, m_height))
+        m_post.Shutdown(); // not critical, the game also works without it
+    if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("puddles", 1) && !m_puddles.Init())
+        m_puddles.Shutdown();
 
     // loading the crosshair
     std::string pathcross = CLynx::GetBaseDirTexture() + "crosshair.tga";
@@ -137,21 +125,77 @@ bool CRenderer::Init(int width, int height, int bpp, int fullscreen)
         fprintf(stderr, "No crosshair found: %s\n", pathcross.c_str());
     m_world->GetResourceManager()->GetTextureDimension(pathcross,
              &m_crosshair_width, &m_crosshair_height);
+    static const char* icons[ICON_COUNT] = { "hud_health.png", "hud_ammo.png", "hud_molotov.png" };
+    for(int i=0;i<ICON_COUNT;i++)
+    {
+        const std::string path = CLynx::GetBaseDirTexture() + icons[i];
+        unsigned int width, height;
+        m_icons[i] = m_world->GetResourceManager()->GetTexture(path);
+        m_world->GetResourceManager()->GetTextureDimension(path, &width, &height);
+        m_iconaspect[i] = height > 0 ? (float)width/height : 1.0f;
+    }
+    // load the particle textures now, and not during the first explosion
+    const char* fxtextures[] = { "smoke.tga", "fire.tga", "glow.tga", "blood.tga",
+                                 "scorch.tga", "bullethole.tga", "embers.tga",
+                                 "dot.tga", "drop.tga", "bloodstain.tga" };
+    for(const char* name : fxtextures)
+        m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + name);
     // loading the font
-    if(!m_font.Init("font.png", 16, 24, m_world->GetResourceManager()))
+    if(!m_font.Init(m_world->GetResourceManager()))
         return false;
+    m_gibs.Init(m_world->GetResourceManager());
+    m_casings.Init(m_world->GetResourceManager());
 
     return true;
 }
 
 void CRenderer::Shutdown()
 {
+    m_post.Shutdown();
+    m_puddles.Shutdown();
+    m_shader.Unload();
+    m_shadermd2.Unload();
+    m_shadersky.Unload();
+    m_shaderdepth.Unload();
 
+    if(m_fboId)
+        glDeleteFramebuffers(1, &m_fboId);
+    if(m_depthTextureId)
+        glDeleteTextures(1, &m_depthTextureId);
+    m_fboId = 0;
+    m_depthTextureId = 0;
+
+    if(m_dynfboId)
+        glDeleteFramebuffers(1, &m_dynfboId);
+    glDeleteTextures(MAX_DYNLIGHTS, m_dynshadow); // zero is silently ignored
+    m_dynfboId = 0;
+    for(int i=0;i<MAX_DYNLIGHTS;i++)
+        m_dynshadow[i] = 0;
+}
+
+void CRenderer::Resize(int width, int height)
+{
+    m_width = width;
+    m_height = height;
+    if(m_post.IsActive())
+        m_post.Resize(width, height);
+}
+
+matrix_t CRenderer::GetProjection(const float fov) const
+{
+    matrix_t projection;
+    projection.Perspective(fov,
+                           (float)m_width/(float)m_height,
+                           PLANE_NEAR,
+                           PLANE_FAR);
+    return projection;
 }
 
 void CRenderer::DrawScene(const CFrustum& frustum,
                           CWorld* world,
                           int localctrlid,
+                          const render_pass_t& pass,
+                          const matrix_t& view,
                           bool generateShadowMap)
 {
     CObj* obj;
@@ -161,13 +205,11 @@ void CRenderer::DrawScene(const CFrustum& frustum,
     if(!generateShadowMap && world->GetBSP()->IsLoaded())
     {
         // Draw the level with lightmapping?
-        if(m_lightmapactive && m_shaderactive)
-            glUniform1i(m_uselightmap, 1);
-
-        world->GetBSP()->RenderGL(frustum.pos, frustum);
-
-        if(m_shaderactive)
-            glUniform1i(m_uselightmap, 0);
+        pass.shader->Bind();
+        pass.shader->SetUseLightmap((m_lightmapactive || world->GetBSP()->GetLights().active) &&
+                                    world->GetBSP()->HasLightmap());
+        world->GetBSP()->RenderGL(pass, view);
+        pass.shader->SetUseLightmap(false);
     }
 
     // Draw every object
@@ -175,88 +217,530 @@ void CRenderer::DrawScene(const CFrustum& frustum,
     {
         obj = (*iter).second;
 
-        if((obj->GetFlags() & OBJ_FLAGS_GHOST) || // ghosts are invisible - duh
+        const auto ghost = m_ghosts.find(obj->GetID());
+        const bool fading = !generateShadowMap && ghost != m_ghosts.end();
+        if(((obj->GetFlags() & OBJ_FLAGS_GHOST) && !fading) || // ghosts are invisible - duh
             obj->GetID() == localctrlid || // don't draw the player object
-           !obj->GetMesh()) // object has no md5 model
+           !obj->GetMesh() || // object has no md5 model
+            m_hiddenbodies.count(obj->GetID()) > 0)
             continue;
 
         // check if object is in view frustum
-        if(!generateShadowMap && !frustum.TestSphere(obj->GetOrigin(), obj->GetRadius()))
+        if(!generateShadowMap && !frustum.TestSphere(obj->GetOrigin(), std::max(obj->GetRadius(), 2.0f)*(2.0f*std::max(obj->GetScale(), 1.0f) - 1.0f)))
             continue;
 
-        glPushMatrix();
-        glTranslatef(obj->GetOrigin().x, obj->GetOrigin().y, obj->GetOrigin().z);
-        glTranslatef(0.0f, -obj->GetRadius(), 0.0f);
-        glMultMatrixf(obj->GetRotMatrix()->pm);
-
-        obj->GetMesh()->Render(obj->GetMeshState());
+        const bool glow = !generateShadowMap && (obj->GetFlags() & OBJ_FLAGS_ITEM);
+        if(glow) // slow pulse
+        {
+            pass.shader->Bind();
+            pass.shader->SetGlow(0.6f + 0.4f*sinf(0.004f*(CLynxSys::GetTicks() % 1570796)));
+        }
+        if(fading)
+        {
+            const vec3_t& way = ghost->second.way;
+            matrix_t move;
+            move.SetTranslation(way.x, way.y, way.z);
+            pass.shader->Bind();
+            pass.shader->SetFade(ghost->second.age/GHOST_TIME);
+            DrawObj(obj, pass, view * move);
+            pass.shader->Bind();
+            pass.shader->SetFade(0.0f);
+        }
+        else
+            DrawObj(obj, pass, view);
+        if(glow)
+        {
+            pass.shader->Bind();
+            pass.shader->SetGlow(0.0f);
+        }
 #ifdef DRAW_NORMALS
-        obj->GetMesh()->RenderNormals(obj->GetMeshState()); // not implemented for md2s?
+        if(!generateShadowMap)
+            obj->GetMesh()->RenderNormals(obj->GetMeshState(), GetProjection() * view * GetModelMatrix(obj)); // not implemented for md2s
 #endif
-        glPopMatrix();
     }
 }
 
-void CRenderer::PrepareShadowMap(const vec3_t& lightpos,
-                                 const quaternion_t& lightrot,
-                                 CWorld* world, int localctrlid)
+void CRenderer::HideBodies(CWorld* world, const vec3_t& campos, const float dt)
+{
+    m_hiddenbodies.clear();
+    std::vector<std::pair<float, int> > bodies;
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        const CObj* obj = (*iter).second;
+        if((obj->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY)
+            bodies.push_back(std::make_pair((obj->GetOrigin() - campos).AbsSquared(), obj->GetID()));
+    }
+    // One slow frame, e.g. to load something, does not count
+    m_frametime += (std::min(dt, 0.05f) - m_frametime)*std::min(2.0f*dt, 0.1f);
+    if(m_frametime > SLOW_FRAME)
+        m_maxbodies = std::max(MIN_VISIBLE_BODIES, std::min(m_maxbodies, (float)bodies.size()) - 10.0f*dt);
+    else if(m_frametime < FAST_FRAME)
+        m_maxbodies = std::min(MAX_VISIBLE_BODIES, m_maxbodies + 3.0f*dt);
+    if((float)bodies.size() <= m_maxbodies)
+        return;
+    std::sort(bodies.begin(), bodies.end());
+    for(size_t i=(size_t)m_maxbodies;i<bodies.size();i++)
+        m_hiddenbodies.insert(bodies[i].second);
+}
+
+void CRenderer::UpdateGhosts(CWorld* world, const float dt)
+{
+    std::map<int, ghost_t> ghosts;
+    std::set<int> bodies;
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        const CObj* obj = (*iter).second;
+        const int id = obj->GetID();
+        if(!(obj->GetFlags() & OBJ_FLAGS_GHOST))
+        {
+            if(obj->GetMesh())
+                bodies.insert(id);
+            continue;
+        }
+        const auto old = m_ghosts.find(id);
+        ghost_t ghost;
+        if(old != m_ghosts.end())
+            ghost = old->second;
+        else if((obj->GetFlags() & OBJ_FLAGS_BODY) && m_bodies.count(id) > 0)
+        {
+            ghost.age = 0.0f;
+            ghost.vel = obj->GetVel();
+        }
+        else
+            continue; // nobody has seen it before
+        ghost.age += dt;
+        if(ghost.age >= GHOST_TIME)
+            continue;
+        bsp_sphere_trace_t trace; // not through a wall
+        trace.start = obj->GetOrigin() + ghost.way;
+        trace.dir = ghost.vel*dt;
+        trace.radius = 0.5f;
+        world->GetBSP()->TraceSphere(&trace);
+        ghost.way += trace.dir*std::max(0.0f, std::min(trace.f, 1.0f));
+        ghosts[id] = ghost;
+    }
+    m_ghosts.swap(ghosts);
+    m_bodies.swap(bodies);
+}
+
+// The empty case of our own weapon
+void CRenderer::EjectCasing(const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov)
+{
+    const CClientHUD& hud = m_world->m_hud;
+    const port_t* port = port_t::Get(hud.weapon);
+    CModelMD5* model;
+    md5_state_t* state;
+    matrix_t body;
+    m_world->m_hud.GetModel(&model, &state);
+    // The recoil is too fast to see, but not the movement at the bolt
+    if(!port || !model || !model->GetIdleMatrix("body", &body, port->delay > 0.0f ? state : NULL))
+        return;
+    vec3_t pos = vec3_t(port->x, port->y, port->z)*WEAPON_UNITS;
+    body.MultiplyVec3Fast(&pos, &pos);
+    GetViewModelMatrix().MultiplyVec3Fast(&pos, &pos);
+    // The same place on the screen, see the barrel
+    const float f = hud.zoom > 0 ? 1.0f : tanf(0.5f*fov*lynxmath::DEGTORAD)/tanf(0.5f*WEAPON_FOV*lynxmath::DEGTORAD); // not in the scope
+    const vec3_t start = campos + side*(pos.x*f) + up*(pos.y*f) - dir*pos.z;
+    const auto random = [](const float a, const float b) { return a + (b - a)*CLynx::randfabs(); };
+    vec3_t vel = m_world->GetLocalController()->GetVel();
+    if(port->casing != CASING_PISTOL) // large, so not close to the eyes
+        vel += side*random(4.5f, 6.0f) + up*random(2.2f, 3.4f) + dir*random(1.5f, 3.0f);
+    else
+        vel += side*random(4.5f, 6.5f) + up*random(4.0f, 6.0f) - dir*random(0.0f, 1.2f);
+    m_casings.Add(start, vel, quaternion_t(vec3_t::yAxis, atan2f(-dir.z, dir.x)), port->casing);
+}
+
+matrix_t CRenderer::GetModelMatrix(const CObj* obj)
+{
+    matrix_t feet, scale;
+    feet.SetTranslation(obj->GetOrigin().x, obj->GetOrigin().y - obj->GetRadius(), obj->GetOrigin().z);
+    scale.SetScale(obj->GetScale());
+    return feet * *obj->GetRotMatrix() * scale;
+}
+
+void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& view)
+{
+    const bool md5 = obj->GetResource().find(".md5") != std::string::npos;
+    if(md5 && (obj->GetFlags() & OBJ_FLAGS_ITEM) && obj->GetWeaponType() != WEAPON_NONE)
+    {
+        // A weapon on the floor: it lies on the side
+        CModelMD5* model = (CModelMD5*)obj->GetMesh();
+        vec3_t min, max;
+        model->GetWeaponBounds(&min, &max);
+        const vec3_t center = 0.5f*(min + max);
+        matrix_t up, scale, side, tocenter;
+        up.SetTranslation(0.0f, 0.5f*WORLD_WEAPON_SCALE*(max.x - min.x), 0.0f);
+        scale.SetScale(WORLD_WEAPON_SCALE);
+        side.SetRotationZ(90.0f);
+        tocenter.SetTranslation(-center.x, -center.y, -center.z);
+        model->RenderWeapon(pass, view * GetModelMatrix(obj) * up * scale * side * tocenter);
+        return;
+    }
+    if(md5)
+    {
+        const blood_t blood = CSettings::GetBlood();
+        md5_state_t* state = (md5_state_t*)obj->GetMeshState();
+        state->headless = (obj->GetFlags() & OBJ_FLAGS_HEADLESS) && blood != BLOOD_NONE;
+        state->woundblood = blood == BLOOD_NORMAL ? 1.0f : 0.3f;
+        if(blood == BLOOD_NONE)
+            state->wounds.clear();
+    }
+    obj->GetMesh()->Render(obj->GetMeshState(), pass, view * GetModelMatrix(obj));
+    DrawWeapon(obj, pass, view);
+}
+
+// The bullets of the server have hit something. Only the client knows where the
+// arms and legs are, so the exact place is found here.
+void CRenderer::AddWounds(CWorld* world, const vec3_t& pos, const wounds_t& wounds)
+{
+    CObj* obj = world->GetObj(wounds.objid);
+    if(!obj || !obj->GetMesh() || (obj->GetFlags() & OBJ_FLAGS_GHOST) ||
+       obj->GetResource().find(".md5") == std::string::npos || CSettings::GetBlood() == BLOOD_NONE)
+        return;
+    if(wounds.headless)
+        m_gibs.AddHead(pos, wounds.dir);
+    const float scale = 1.0f/obj->GetScale();
+    const vec3_t hit = obj->ToLocal(pos)*scale;
+    const vec3_t dir = obj->GetRot().Inverse().Vec3Multiply(wounds.dir);
+    for(int i=0;i<wounds.count;i++)
+    {
+        vec3_t start = hit - dir*0.7f; // the hit box is not exact
+        if(i > 0) // pellets
+            start += vec3_t(CLynx::randf(), CLynx::randf(), CLynx::randf())*0.7f;
+        ((CModelMD5*)obj->GetMesh())->AddWound((md5_state_t*)obj->GetMeshState(), start, dir, i == 0);
+    }
+}
+
+// The weapon in the hand of another player
+bool CRenderer::GetWeaponMatrix(CObj* obj, CModelMD5** model, matrix_t* matrix)
+{
+    if(obj->GetWeaponType() == WEAPON_NONE || (obj->GetFlags() & OBJ_FLAGS_ITEM) || !obj->GetMesh() || obj->GetResource().find(".md5") == std::string::npos)
+        return false;
+    vec3_t hand, grip;
+    *model = (CModelMD5*)m_world->GetResourceManager()->GetModel(CLynx::GetBaseDirModel() +
+                                                                weapon_t::Get(obj->GetWeaponType())->resource);
+    if(!*model || !(*model)->GetGrip(&grip) ||
+       !((CModelMD5*)obj->GetMesh())->GetJoint((const md5_state_t*)obj->GetMeshState(), "handR", &hand))
+        return false;
+
+    matrix_t feet, tohand, scale, togrip;
+    feet.SetTranslation(obj->GetOrigin().x, obj->GetOrigin().y - obj->GetRadius(), obj->GetOrigin().z);
+    tohand.SetTranslation(hand.x, hand.y, hand.z);
+    scale.SetScale(WORLD_WEAPON_SCALE);
+    togrip.SetTranslation(-grip.x, -grip.y, -grip.z);
+    *matrix = feet * *obj->GetRotMatrix() * tohand * scale * togrip;
+    return true;
+}
+
+void CRenderer::DrawWeapon(CObj* obj, const render_pass_t& pass, const matrix_t& view)
+{
+    CModelMD5* model;
+    matrix_t matrix;
+    if(GetWeaponMatrix(obj, &model, &matrix))
+        model->RenderWeapon(pass, view * matrix);
+}
+
+matrix_t CRenderer::PrepareShadowMap(const vec3_t& lightpos,
+                                     const quaternion_t& lightrot,
+                                     CWorld* world, int localctrlid)
 {
     CFrustum frustum;
     vec3_t dir, up, side;
-    matrix_t mviewlight;
-    mviewlight.SetCamTransform(lightpos, lightrot);
+    matrix_t viewlight;
+    viewlight.SetCamTransform(lightpos, lightrot);
 
-    mviewlight.GetVec3Cam(&dir, &up, &side);
+    viewlight.GetVec3Cam(&dir, &up, &side);
     dir = -dir;
     frustum.Setup(lightpos, dir, up, side,
                   RENDERER_FOV, (float)m_width/(float)m_height,
                   PLANE_NEAR,
                   PLANE_FAR);
-    glViewport(0, 0, (int)(m_width * SHADOW_MAP_RATIO),
-                     (int)(m_height * SHADOW_MAP_RATIO));
-    float projection[16];
-    glMatrixMode(GL_PROJECTION);
-    // Shadow mapping with ortho projection can be useful
-    //const float lightDistance = PLANE_FAR*0.1f;
-    //glLoadIdentity();
-    //glOrtho(-35.0f, 35.0f, -35.0f, 35.0f, 0.0f, PLANE_FAR*0.1f); // dimension: light area in m
-    glGetFloatv(GL_PROJECTION_MATRIX, projection);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadMatrixf(mviewlight.pm); // set camera to light pos
 
-    glMatrixMode(GL_TEXTURE);
-    glActiveTexture(GL_TEXTURE7);
-    glLoadMatrixf(g_shadowBias); // to map from -1..1 to 0..1
-    glMultMatrixf(projection);
-    glMultMatrixf(mviewlight.pm);
-    glMatrixMode(GL_MODELVIEW);
+    // Shadow mapping with ortho projection can be useful, too (matrix_t::Ortho)
+    const matrix_t projection = GetProjection(RENDERER_FOV);
+    m_shaderdepth.Bind();
+    m_shaderdepth.SetProjection(projection);
+
+    render_pass_t pass;
+    pass.shader = &m_shaderdepth;
+    pass.shadermd2 = &m_shaderdepth;
 
     // Render to FBO
+    glViewport(0, 0, m_shadowWidth, m_shadowHeight);
     glBindFramebuffer(GL_FRAMEBUFFER, m_fboId);
-    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_BLEND);
-#ifndef DRAW_SHADOWMAP
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-#endif
-    //glCullFace(GL_FRONT);
-    glPolygonOffset( 1.1f, 4.0f );
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glPolygonOffset(1.1f, 4.0f);
     glEnable(GL_POLYGON_OFFSET_FILL);
 
-    DrawScene(frustum, world, localctrlid, true);
+    DrawScene(frustum, world, localctrlid, pass, viewlight, true);
 
     glDisable(GL_POLYGON_OFFSET_FILL);
-
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, m_width, m_height);
-#ifndef DRAW_SHADOWMAP
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-#endif
-    //glCullFace(GL_BACK);
-    glEnable(GL_LIGHTING);
-    glEnable(GL_BLEND);
 
-    UpdatePerspective(); // restore standard projection
+    return g_shadowBias * projection * viewlight; // to map from -1..1 to 0..1
+}
+
+// Shadow map of the flashlight, with the level
+matrix_t CRenderer::PrepareSpotShadowMap(const vec3_t& lightpos, const quaternion_t& lightrot,
+                                         CWorld* world, int localctrlid)
+{
+    matrix_t view, projection;
+    vec3_t dir, up, side;
+    CFrustum frustum;
+    view.SetCamTransform(lightpos, lightrot);
+    view.GetVec3Cam(&dir, &up, &side);
+    dir = -dir;
+    frustum.Setup(lightpos, dir, up, side, SPOT_FOV, 1.0f, SPOT_NEAR, SPOT_RADIUS);
+    projection.Perspective(SPOT_FOV, 1.0f, SPOT_NEAR, SPOT_RADIUS);
+
+    render_pass_t pass;
+    pass.shader = &m_shaderdepth;
+    pass.shadermd2 = &m_shaderdepth;
+    m_shaderdepth.Bind();
+    m_shaderdepth.SetProjection(projection);
+    m_shaderdepth.SetInterp(0.0f);
+
+    glViewport(0, 0, m_shadowWidth, m_shadowHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_fboId);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glPolygonOffset(2.0f, 8.0f);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    world->GetBSP()->RenderDepth(pass, view);
+    DrawScene(frustum, world, localctrlid, pass, view, true);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, m_width, m_height);
+
+    return g_shadowBias * projection * view;
+}
+
+int CRenderer::FindDynLights(const CFrustum& frustum, const vec3_t& campos,
+                             CWorld* world, dynlight_t* lights)
+{
+    if(!m_dynlightsactive)
+        return 0;
+
+    std::vector<dynlight_t> found;
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        CObj* obj = (*iter).second;
+        dynlight_t light;
+        // a rocket is a ghost after the impact, only the smoke is left
+        if((obj->GetFlags() & OBJ_FLAGS_GHOST) || !obj->GetParticleSystem() ||
+           obj->GetParticleSystem()->GetShooter() == m_world->GetLocalObj()->GetID() || // this is m_muzzleflash
+           !obj->GetParticleSystem()->GetLight(obj->GetOrigin(), &light) ||
+           !frustum.TestSphere(light.pos, light.radius))
+            continue;
+        found.push_back(light);
+    }
+
+    if(m_muzzleflash > 0.0f)
+    {
+        vec3_t dir;
+        m_world->GetLocalController()->GetRot().GetVec3(&dir, NULL, NULL);
+        dynlight_t light;
+        light.pos = campos - dir*1.8f - vec3_t(0.0f, 0.2f, 0.0f);
+        light.color = vec3_t(0.65f, 0.45f, 0.24f)*m_muzzleflash;
+        light.radius = 20.0f;
+        found.push_back(light);
+    }
+
+    // The nearest lights first
+    std::sort(found.begin(), found.end(), [&campos](const dynlight_t& a, const dynlight_t& b)
+    {
+        return (a.pos-campos).Abs() - a.radius < (b.pos-campos).Abs() - b.radius;
+    });
+
+    // Two places are always free for rockets, so the lamps don't disappear
+    const int maxlamps = MAX_DYNLIGHTS - 2;
+    if((int)found.size() > MAX_DYNLIGHTS)
+        found.resize(MAX_DYNLIGHTS);
+
+    // Lamps of the level. The last ones are fading out, before they are
+    // replaced by others.
+    std::vector<std::pair<float, const dynlight_t*> > lamps;
+    for(const dynlight_t& lamp : world->GetBSP()->GetLights().lights)
+        if(frustum.TestSphere(lamp.pos, lamp.radius))
+            lamps.push_back(std::make_pair((lamp.pos-campos).Abs() - 0.5f*lamp.radius, &lamp));
+    std::sort(lamps.begin(), lamps.end());
+    const float maxdist = (int)lamps.size() > maxlamps ? lamps[maxlamps].first : 1e6f;
+    for(int i=0;i<std::min((int)lamps.size(), maxlamps) && found.size() < MAX_DYNLIGHTS;i++)
+    {
+        dynlight_t lamp = *lamps[i].second;
+        lamp.color *= std::min((maxdist - lamps[i].first)/6.0f, 1.0f);
+        found.push_back(lamp);
+    }
+
+    // Every lamp keeps its shadow map
+    const int count = (int)found.size();
+    std::vector<bool> used(count, false);
+    bool taken[MAX_DYNLIGHTS] = {};
+    for(int i=0;i<count;i++)
+        for(int j=0;j<count;j++)
+            if(!taken[i] && !used[j] && m_dynshadowstate[i].valid && m_dynshadowstate[i].light.pos == found[j].pos)
+            {
+                lights[i] = found[j];
+                taken[i] = used[j] = true;
+            }
+    for(int i=0,j=0;i<count;i++)
+    {
+        if(taken[i])
+            continue;
+        while(used[j])
+            j++;
+        lights[i] = found[j];
+        used[j] = true;
+    }
+    return count;
+}
+
+void CRenderer::DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
+                                 CWorld* world, int localctrlid)
+{
+    // Orientation of the cube map faces, as defined by OpenGL
+    static const struct { vec3_t dir, up; } faces[6] = {
+        { vec3_t( 1, 0, 0), vec3_t(0,-1, 0) }, { vec3_t(-1, 0, 0), vec3_t(0,-1, 0) },
+        { vec3_t( 0, 1, 0), vec3_t(0, 0, 1) }, { vec3_t( 0,-1, 0), vec3_t(0, 0,-1) },
+        { vec3_t( 0, 0, 1), vec3_t(0,-1, 0) }, { vec3_t( 0, 0,-1), vec3_t(0,-1, 0) } };
+
+    render_pass_t pass;
+    pass.shader = &m_shaderdepth;
+    pass.shadermd2 = &m_shaderdepth;
+
+    matrix_t projection;
+    projection.Perspective(90.0f, 1.0f, DYNLIGHT_NEAR, light.radius);
+    m_shaderdepth.Bind();
+    m_shaderdepth.SetProjection(projection);
+
+    for(int i=0;i<6;i++)
+    {
+        const vec3_t& d = faces[i].dir;
+        const vec3_t& u = faces[i].up;
+        const vec3_t s = d ^ u;
+        const matrix_t view( s.x,  s.y,  s.z, -(s*light.pos),
+                             u.x,  u.y,  u.z, -(u*light.pos),
+                            -d.x, -d.y, -d.z,   d*light.pos,
+                             0.0f, 0.0f, 0.0f,  1.0f);
+
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                               GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, cubemap, 0);
+        glClear(GL_DEPTH_BUFFER_BIT);
+
+        m_shaderdepth.Bind();
+        m_shaderdepth.SetInterp(0.0f); // might be set by a MD2 model
+        world->GetBSP()->RenderDepth(pass, view);
+
+        for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+        {
+            CObj* obj = (*iter).second;
+            const vec3_t diff = obj->GetOrigin() - light.pos;
+            if((obj->GetFlags() & OBJ_FLAGS_GHOST) || !obj->GetMesh() ||
+               obj->GetID() == localctrlid ||
+               obj->GetParticleSystem() || // the rocket is the light source
+               diff.Abs() > light.radius + obj->GetRadius() ||
+               d*diff < -obj->GetRadius()) // behind this face
+                continue;
+
+            DrawObj(obj, pass, view);
+        }
+    }
+}
+
+// The weapon moves with the steps, and goes down for a moment after a jump. This
+// is only for the eye, the bullets are flying to the crosshair.
+void CRenderer::UpdateBob(const float dt)
+{
+    const CObj* player = m_world->GetLocalController();
+    vec3_t vel = player->GetVel();
+    const float fall = -vel.y;
+    vel.y = 0.0f;
+    const bool ground = player->locGetIsOnGround() && m_world->m_hud.health > 0;
+    const float speed = ground ? std::min(vel.Abs()/PLAYER_SPEED, 1.2f) : 0.0f;
+    m_bobstrength += (speed - m_bobstrength)*std::min(9.0f*dt, 1.0f);
+    m_bobphase = fmodf(m_bobphase + speed*PLAYER_SPEED*dt*lynxmath::PI/STEP_LENGTH, 2.0f*lynxmath::PI);
+
+    if(ground && m_bobfall > 10.0f)
+        m_bobdipspeed -= 0.06f*std::min(m_bobfall, 45.0f);
+    m_bobfall = ground ? 0.0f : fall;
+    float left = std::min(dt, 0.1f);
+    while(left > 0.0f) // a damped spring
+    {
+        const float step = std::min(left, 0.01f);
+        m_bobdipspeed += (-180.0f*m_bobdip - 24.0f*m_bobdipspeed)*step;
+        m_bobdip += m_bobdipspeed*step;
+        left -= step;
+    }
+}
+
+matrix_t CRenderer::GetViewModelMatrix() const
+{
+    vec3_t pos = WEAPON_OFFSET - vec3_t(0.0f, 1.5f*m_weaponlower, 0.0f);
+    matrix_t translation, roll;
+    const CClientHUD& hud = m_world->m_hud;
+    if(m_bobactive)
+    {
+        // Left and right with every step, and down when a foot touches the floor
+        const float side = sinf(m_bobphase);
+        const float strength = m_bobstrength*(1.0f - 0.8f*hud.aim);
+        pos += strength*vec3_t(0.045f*side, -0.035f*side*side, 0.02f*side*side);
+        pos.y += m_bobdip*(1.0f - 0.6f*hud.aim);
+        roll.SetRotationZ(-0.9f*strength*side);
+    }
+    translation.SetTranslation(pos.x, pos.y, pos.z);
+    const matrix_t hip = translation * roll;
+    CModelMD5* model;
+    md5_state_t* state;
+    m_world->m_hud.GetModel(&model, &state);
+    const sight_t* sight = sight_t::Get(hud.weapon);
+    if(hud.aim <= 0.0f || !model || !sight)
+        return hip;
+    // The movement of the hip stays, but it is smaller
+    matrix_t calm;
+    calm.SetTranslation(pos.x - WEAPON_OFFSET.x, pos.y - WEAPON_OFFSET.y, pos.z - WEAPON_OFFSET.z);
+    matrix_t offset;
+    offset.SetTranslation(WEAPON_OFFSET.x, WEAPON_OFFSET.y, WEAPON_OFFSET.z);
+    return calm * GetAimMatrix(model, *sight, offset * roll, hud.aim*hud.aim*(3.0f - 2.0f*hud.aim));
+}
+
+matrix_t CRenderer::GetAimMatrix(const CModelMD5* model, const sight_t& sight, const matrix_t& hip, const float aim)
+{
+    matrix_t body;
+    if(!model->GetIdleMatrix("body", &body))
+        return hip;
+    const auto place = [&](const float x, const float z)
+    {
+        const vec3_t local(x*WEAPON_UNITS, 0.0f, z*WEAPON_UNITS);
+        vec3_t pos;
+        body.MultiplyVec3Fast(&pos, &local);
+        return pos;
+    };
+    const vec3_t rear = place(sight.rearx, sight.rearz), front = place(sight.frontx, sight.frontz);
+    const vec3_t up = (place(sight.rearx, sight.rearz + 0.1f) - rear);
+    const vec3_t dir = (front - rear).Normalized();
+    const vec3_t side = (dir ^ up).Normalized();
+    const vec3_t top = side ^ dir;
+    const vec3_t eye = rear - dir*(sight.eye*(rear - front).Abs()/(sight.frontx - sight.rearx));
+
+    // The sights are straight ahead: side is x, top is y and dir is -z
+    const matrix_t turn(side.x, side.y, side.z, 0.0f,
+                        top.x,  top.y,  top.z,  0.0f,
+                        -dir.x, -dir.y, -dir.z, 0.0f,
+                        0.0f,   0.0f,   0.0f,   1.0f);
+    // Halfway, the weapon turns around its trigger and moves on a straight line
+    const vec3_t center = place(0.0f, -0.05f);
+    vec3_t start, end = center - eye;
+    hip.MultiplyVec3Fast(&start, &center);
+    turn.MultiplyVec3Fast(&end, &end);
+    quaternion_t hiprot, aimrot;
+    hiprot.FromMatrix(hip);
+    aimrot.FromMatrix(turn);
+    const vec3_t pos = vec3_t::Lerp(start, end, aim);
+    matrix_t translation, rotation, tocenter;
+    translation.SetTranslation(pos.x, pos.y, pos.z);
+    quaternion_t(hiprot, aimrot, aim).ToMatrix(rotation);
+    tocenter.SetTranslation(-center.x, -center.y, -center.z);
+    return translation * rotation * tocenter;
 }
 
 // gets called every frame to draw the scene
@@ -274,71 +758,220 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     localctrlid = m_world->GetLocalObj()->GetID();
     world = m_world->GetInterpWorld();
 
-    const vec3_t campos = localctrl->GetOrigin();
+    const vec3_t campos = localctrl->GetEyePos();
     const quaternion_t camrot = localctrl->GetRot();
+    m_world->m_hud.UpdateAim(dt);
+    const float fov = m_world->m_hud.GetFOV(); // smaller with a scope
 
     m.SetCamTransform(campos, camrot);
     m.GetVec3Cam(&dir, &up, &side);
     dir = -dir;
     frustum.Setup(campos, dir, up, side,
-                  RENDERER_FOV, (float)m_width/(float)m_height,
+                  fov, (float)m_width/(float)m_height,
                   PLANE_NEAR,
                   PLANE_FAR);
+
+    HideBodies(world, campos, dt);
+    UpdateGhosts(world, dt);
 
     // light floating above the players head
     const vec3_t lightpos0(campos + vec3_t(0,25.0f,0));
     const quaternion_t lightrot0(quaternion_t(vec3_t::xAxis, -90.0f*lynxmath::DEGTORAD));
-    const float lightpos0_4f[4] = {lightpos0.x, lightpos0.y, lightpos0.z, 1};
-    glLightfv(GL_LIGHT0, GL_POSITION, lightpos0_4f);
-    if(m_shaderactive)
+    const level_lights_t& levellights = world->GetBSP()->GetLights();
+    const vec3_t spoteye(0.35f, -0.45f, 0.0f); // the flashlight is at the weapon, so we can see its shadows
+    const matrix_t shadowmatrix = levellights.active ?
+        PrepareSpotShadowMap(campos + side*spoteye.x + up*spoteye.y, camrot, world, localctrlid) :
+        PrepareShadowMap(lightpos0, lightrot0, world, localctrlid); // the player is the light
+
+    // Muzzle flash
+    const CClientHUD& playerhud = m_world->m_hud;
+    if(playerhud.shots != m_lastshots)
     {
-        if(m_useShadows)
+        m_muzzleflash = 1.0f;
+        const port_t* port = port_t::Get(playerhud.weapon);
+        m_ejecttime = port ? port->delay : 0.0f;
+        m_ejectweapon = playerhud.weapon;
+        if(port && port->delay <= 0.0f)
+            EjectCasing(campos, dir, up, side, fov);
+        PROPERTYMAP properties;
+        CParticleSystem::SetPropertyMap(CParticleSystemMuzzle::GetConfigString(dir, 0), properties);
+        m_flash.reset(CParticleSystem::CreateSystem("muzz", properties, m_world->GetResourceManager(), campos));
+
+        const weapon_t* weapon = playerhud.GetWeapon();
+        if(weapon->trail > 0.0f && playerhud.straight) // otherwise only the server knows the way
         {
-            glUseProgram(0); // draw shadowmap with fixed function pipeline
-            PrepareShadowMap(lightpos0,
-                    lightrot0,
-                    world,
-                    localctrlid); // the player is the light
+            // Through thin walls, like CGameObjPlayer::FireBullets
+            bsp_sphere_trace_t trace;
+            trace.start = campos;
+            trace.radius = 0.01f;
+            float wall = weapon->GetWallDepth();
+            vec3_t end, exit, normal;
+            for(;;)
+            {
+                trace.dir = dir*std::max(weapon->maxdist - (trace.start - campos).Abs(), 0.1f);
+                world->GetBSP()->TraceSphere(&trace);
+                end = trace.start + trace.dir*std::min(trace.f, 1.0f);
+                if(trace.f >= 1.0f || trace.sky || !world->GetBSP()->FindExit(end, trace.p.m_n, dir, wall, &exit, &normal))
+                    break;
+                wall -= std::max((exit - end).Abs(), 0.02f*UNITS_PER_METER);
+                trace.start = exit + dir*0.02f;
+            }
+            const vec3_t path = end - campos;
+            PROPERTYMAP trail;
+            CParticleSystem::SetPropertyMap(CParticleSystemTrail::GetConfigString(path, weapon->trail, 0, true), trail);
+            m_trail.reset(CParticleSystem::CreateSystem("trail", trail, m_world->GetResourceManager(), campos + path));
         }
-        glUseProgram(m_program); // activate shader
+    }
+    else if(m_ejecttime > 0.0f)
+    {
+        m_ejecttime -= dt;
+        if(m_ejectweapon != playerhud.weapon || playerhud.health <= 0)
+            m_ejecttime = 0.0f;
+        else if(m_ejecttime <= 0.0f)
+            EjectCasing(campos, dir, up, side, fov);
+    }
+    m_lastshots = playerhud.shots;
+    m_time += dt;
+    UpdateBob(dt);
+
+    // Dynamic lights
+    dynlight_t dynlights[MAX_DYNLIGHTS];
+    const int dynlightcount = world->GetBSP()->IsLoaded() ?
+                              FindDynLights(frustum, campos, world, dynlights) : 0;
+    if(dynlightcount > 0)
+    {
+        glViewport(0, 0, DYNSHADOW_SIZE, DYNSHADOW_SIZE);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_dynfboId);
+        for(int i=0;i<dynlightcount;i++)
+        {
+            bool objects = false;
+            for(iter=world->ObjBegin();iter!=world->ObjEnd() && !objects;++iter)
+            {
+                obj = (*iter).second;
+                objects = obj->GetMesh() && !(obj->GetFlags() & OBJ_FLAGS_GHOST) && obj->GetID() != localctrlid &&
+                          (obj->GetOrigin() - dynlights[i].pos).Abs() <= dynlights[i].radius + obj->GetRadius();
+            }
+            dynshadow_t& state = m_dynshadowstate[i];
+            if(objects || state.objects || !state.valid || state.world != world->GetBSP()->GetTriangleData() ||
+               !(state.light.pos == dynlights[i].pos) || state.light.radius != dynlights[i].radius)
+                DrawDynShadowMap(dynlights[i], m_dynshadow[i], world, localctrlid);
+            state.light = dynlights[i];
+            state.objects = objects;
+            state.valid = true;
+            state.world = world->GetBSP()->GetTriangleData();
+            m.MultiplyVec3Fast(&dynlights[i].pos, &dynlights[i].pos); // the shaders expect eye space
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, m_width, m_height);
     }
 
-    glMatrixMode(GL_MODELVIEW);
-    glLoadMatrixf(m.pm);
+    m_muzzleflash = std::max(0.0f, m_muzzleflash - dt*16.0f);
 
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // Setup the shaders for this frame
+    const matrix_t projection = GetProjection(fov);
+    vec3_t lighteye; // light position in eye space
+    m.MultiplyVec3Fast(&lighteye, &lightpos0);
 
-    glActiveTexture(GL_TEXTURE0); // normal texture channel
+    // The shaders are working in eye space, the shadow matrix expects world space
+    matrix_t viewinverse;
+    m.Inverse(&viewinverse);
 
-    if(m_shaderactive)
+    m_shader.Bind();
+    m_shader.SetProjection(projection);
+    m_shader.SetShadowMatrix(shadowmatrix * viewinverse);
+    m_shader.SetLightPos(lighteye);
+    m_shader.SetSpecular(m_specular);
+    m_shader.SetDynLights(dynlights, dynlightcount, viewinverse);
+    const bool flashlight = playerhud.flashlight && playerhud.health > 0;
+    const vec3_t spotcolor = flashlight ? vec3_t(1.8f, 1.7f, 1.5f) : vec3_t(0.0f, 0.0f, 0.0f);
+    const auto setspot = [&](const CShader& shader) {
+        shader.SetSpotLight(levellights.active, spoteye, spotcolor, SPOT_RADIUS, levellights.ambient);
+    };
+    setspot(m_shader);
+    m_shadermd2.Bind();
+    m_shadermd2.SetShadowMatrix(shadowmatrix * viewinverse);
+    setspot(m_shadermd2);
+    m_shadermd2.SetProjection(projection);
+    m_shadermd2.SetLightPos(lighteye);
+    m_shadermd2.SetSpecular(m_specular);
+    m_shadermd2.SetDynLights(dynlights, dynlightcount, viewinverse);
+
+    render_pass_t pass;
+    pass.shader = &m_shader;
+    pass.shadermd2 = &m_shadermd2;
+    pass.shadersky = &m_shadersky;
+
+    const int fogsteps = m_post.IsActive() && levellights.active && levellights.fogdensity > 0.0f ? m_fogsteps : 0;
+    m_shadersky.Bind();
+    m_shadersky.SetProjection(projection);
+    m_shadersky.SetDynLights(dynlights, 0, viewinverse);
+    m_shadersky.SetFog(vec3_t::origin, 0.0f, 0, 0.0f, m_post.IsActive() ? 1.0f : 0.0f); // mark the sky
+
+    glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SHADOW);
+    glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
+    for(int i=0;i<MAX_DYNLIGHTS;i++)
     {
-        glUniform1i(m_tex, 0); // good old textures: GL_TEXTURE0
-        glUniform1i(m_normalMap, 1); // normal maps are GL_TEXTURE1
-        glUniform1i(m_lightmap, 2); // lightmap
-
-        if(m_useShadows)
-        {
-            glUniform1i(m_shadowMapUniform, 7);
-            glActiveTexture(GL_TEXTURE7); // shadow mapping texture GL_TEXTURE7
-            glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
-            glActiveTexture(GL_TEXTURE0);
-        }
-
-#ifdef DRAW_NORMALS
-        glUseProgram(0); // use fixed pipeline for this debug mode
-#endif
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DYNSHADOW + i);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_dynshadow[i]);
     }
+    glActiveTexture(GL_TEXTURE0);
+
+    if(m_post.IsActive())
+        m_post.Begin();
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
     // Main drawing
-    DrawScene(frustum, world, localctrlid, false);
-
-    if(m_shaderactive)
-        glUseProgram(0); // don't use shader for particles
+    DrawScene(frustum, world, localctrlid, pass, m, false);
+    m_gibs.RenderModels(pass, m, frustum);
+    m_casings.Render(pass, m, frustum);
 
     // Particle Draw
-    glDisable(GL_LIGHTING);
+    CDraw::SetMatrix(projection * m);
+    m_decals.Render(dt, world->GetBSP(), m_world->GetResourceManager());
+    if(m_post.IsActive())
+    {
+        const unsigned int depth = m_post.CopyDepth();
+        std::vector<fuel_t> fuels;
+        for(iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+        {
+            fuel_t fuel;
+            CObj* burning = (*iter).second;
+            if(!burning->GetParticleSystem() || !burning->GetParticleSystem()->GetFuel(burning->GetOrigin(), &fuel))
+                continue;
+            fuel.objid = burning->GetID();
+            fuels.push_back(fuel);
+        }
+        m_puddles.Render(world->GetBSP(), m_post, depth, projection, m, viewinverse, PLANE_NEAR, PLANE_FAR, m_time,
+                         levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels);
+        if(fogsteps > 0 || m_occlusion > 0.0f)
+        {
+            const CShader& fog = m_post.BeginFog(PLANE_NEAR, PLANE_FAR);
+            fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
+            fog.SetFog(levellights.fogcolor, levellights.fogdensity, fogsteps, m_time, m_occlusion);
+            fog.SetDynLights(dynlights, dynlightcount, viewinverse);
+            fog.SetShadowMatrix(shadowmatrix * viewinverse);
+            setspot(fog);
+            m_post.EndFog(PLANE_NEAR, PLANE_FAR);
+        }
+        CDraw::SetSoftDepth(depth, PLANE_NEAR, PLANE_FAR);
+    }
     glDepthMask(false);
+    // End of our own barrel. With zoom, the weapon is not visible
+    vec3_t barrel = campos + dir*2.0f - up*0.5f;
+    {
+        CModelMD5* model;
+        md5_state_t* state;
+        vec3_t muzzle;
+        m_world->m_hud.GetModel(&model, &state);
+        if(playerhud.zoom == 0 && model && model->GetMuzzle(state, &muzzle))
+        {
+            // The same place on the screen, but with the field of view of the world
+            GetViewModelMatrix().MultiplyVec3Fast(&muzzle, &muzzle);
+            const float f = tanf(0.5f*fov*lynxmath::DEGTORAD)/tanf(0.5f*WEAPON_FOV*lynxmath::DEGTORAD);
+            barrel = campos + side*(muzzle.x*f) + up*(muzzle.y*f) - dir*muzzle.z;
+        }
+    }
+    std::vector<std::pair<float, CParticleSystem*> > systems; // distance to the camera
     for(iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
     {
         obj = (*iter).second;
@@ -348,243 +981,438 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             // Animate mesh is done in the particle loop
             // and not in DrawScene, because DrawScene
             // can be called multiple times per frame
-            obj->GetMesh()->Animate(obj->GetMeshState(), dt);
+            obj->Animate(dt);
         }
 
         if(obj->GetID() == localctrlid || !obj->GetParticleSystem())
             continue;
 
-        // Update/animate the particles, depending on dt and the current position.
-        obj->GetParticleSystem()->Update(dt, ticks, obj->GetOrigin());
+        const int shooterid = obj->GetParticleSystem()->GetShooter();
+        if(shooterid == localctrlid)
+        {
+            if(obj->GetParticleSystem()->IsHiddenForShooter())
+                continue; // we have our own flash without the delay of the network
+            obj->GetParticleSystem()->MoveTo(barrel);
+        }
+        CObj* shooter = shooterid && shooterid != localctrlid ? world->GetObj(shooterid) : NULL;
+        CModelMD5* weaponmodel;
+        matrix_t weaponmatrix;
+        vec3_t muzzle;
+        if(shooter && GetWeaponMatrix(shooter, &weaponmodel, &weaponmatrix) && weaponmodel->GetMuzzle(NULL, &muzzle))
+        {
+            vec3_t pos;
+            weaponmatrix.MultiplyVec3Fast(&pos, &muzzle);
+            obj->GetParticleSystem()->MoveTo(pos);
+        }
 
-        // Draw the particles. FIXME: this should use a frustum test
-        obj->GetParticleSystem()->Render(side, up, dir);
+        decal_t decal;
+        if(obj->GetParticleSystem()->TakeDecal(obj->GetOrigin(), &decal))
+            m_decals.Add(world->GetBSP(), decal);
+        wounds_t wounds;
+        if(obj->GetParticleSystem()->TakeWounds(&wounds))
+            AddWounds(world, obj->GetOrigin(), wounds);
+        gibs_t gibs;
+        if(obj->GetParticleSystem()->TakeGibs(&gibs))
+        {
+            m_gibs.Add(obj->GetOrigin(), gibs);
+            m_decals.AddSplatter(world->GetBSP(), obj->GetOrigin(), gibs.dir, 5 + gibs.count);
+        }
+
+        // Update/animate the particles, depending on dt and the current position.
+        // Ghosts (e.g. a rocket after the impact) don't create new particles.
+        obj->GetParticleSystem()->Update(dt, ticks, obj->GetOrigin(),
+                                         !(obj->GetFlags() & OBJ_FLAGS_GHOST));
+        systems.push_back(std::make_pair((obj->GetOrigin()-campos).Abs(), obj->GetParticleSystem()));
     }
+    m_gibs.Move(dt, world->GetBSP(), &m_decals);
+    m_casings.Move(dt, world->GetBSP());
+    m_gibs.Update(dt, ticks, vec3_t::origin, false);
+    systems.push_back(std::make_pair(0.0f, &m_gibs)); // blood trails
+    if(m_flash)
+    {
+        m_flash->MoveTo(barrel);
+        m_flash->Update(dt, ticks, campos, false);
+        if(playerhud.zoom == 0 && playerhud.health > 0)
+            systems.push_back(std::make_pair(0.1f, m_flash.get()));
+    }
+    if(m_trail)
+    {
+        m_trail->MoveTo(barrel);
+        m_trail->Update(dt, ticks, campos, false);
+        systems.push_back(std::make_pair(0.2f, m_trail.get()));
+    }
+    // Draw the particles, the most distant ones first.
+    // FIXME: this should use a frustum test
+    std::sort(systems.rbegin(), systems.rend());
+    for(size_t i=0;i<systems.size();i++)
+        systems[i].second->Render(side, up, campos);
+    CDraw::SetAdditive(false);
+    CDraw::SetSoftDepth(0);
     glDepthMask(true);
-    glColor4f(1,1,1,1);
-    glEnable(GL_LIGHTING);
 
 #ifdef DRAW_NORMALS
     // Draw vertex normals of level geometry (not face normals)
-    if(world && world->GetBSP())
-    {
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_LIGHTING);
-        world->GetBSP()->RenderNormals();
-        glEnable(GL_LIGHTING);
-        glEnable(GL_DEPTH_TEST);
-    }
+    glDisable(GL_DEPTH_TEST);
+    CDraw::SetMatrix(projection * m);
+    world->GetBSP()->RenderNormals();
+    CDraw::FlushLines();
+    glEnable(GL_DEPTH_TEST);
 #endif
 
     // Draw weapon
-    if(m_shaderactive) // use shader for weapon
-        glUseProgram(m_program);
-
     CModelMD5* viewmodel;
     md5_state_t* viewmodelstate;
     m_world->m_hud.GetModel(&viewmodel, &viewmodelstate);
-    glDisable(GL_LIGHTING);
-    if(viewmodel)
+    const CClientHUD& hud = m_world->m_hud;
+    const float lower = (hud.reloading && !hud.HasReloadAnimation()) || hud.health <= 0 ? 1.0f : hud.throwing > 0.0f ? 0.7f : 0.0f; // the animations go on
+    const float lowerstep = (hud.throwing > 0.0f ? 7.0f : 4.0f)*dt;
+    m_weaponlower += std::max(-lowerstep, std::min(lowerstep, lower - m_weaponlower));
+    if(viewmodel && hud.zoom == 0 && m_weaponlower < 1.0f)
     {
         glClear(GL_DEPTH_BUFFER_BIT);
-        glPushMatrix();
-          glLoadIdentity();
-          viewmodel->Render(viewmodelstate);
-          viewmodel->Animate(viewmodelstate, dt);
-        glPopMatrix();
+        matrix_t weaponprojection;
+        weaponprojection.Perspective(WEAPON_FOV, (float)m_width/(float)m_height, PLANE_NEAR_WEAPON, 50.0f);
+        m_shader.Bind();
+        m_shader.SetProjection(weaponprojection);
+        viewmodel->Render(viewmodelstate, pass, GetViewModelMatrix());
+        m_world->m_hud.Animate(dt);
     }
-    glEnable(GL_LIGHTING);
+
+    // Don't leave the shadow map bound, we are going to render to it in the next frame
+    glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SHADOW);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    for(int i=0;i<MAX_DYNLIGHTS;i++)
+    {
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DYNSHADOW + i);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    }
+    glActiveTexture(GL_TEXTURE0);
+
+    if(m_post.IsActive())
+        m_post.End();
 
     // Draw HUD
-    if(m_shaderactive)
-        glUseProgram(0); // no shader for HUD
-
     glDisable(GL_DEPTH_TEST);
-    glDisable(GL_LIGHTING);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, m_width, m_height, 0, 0, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-    glColor4f(1,1,1,1);
-    glBindTexture(GL_TEXTURE_2D, m_crosshair);
+    matrix_t ortho;
+    ortho.Ortho(0.0f, (float)m_width, (float)m_height, 0.0f, 0.0f, 1.0f);
+    CDraw::SetMatrix(ortho);
 
-    // Draw center crosshair
-    glBegin(GL_QUADS);
-        glTexCoord2d(0,1);
-        glVertex3f((m_width-m_crosshair_width)*0.5f, (m_height-m_crosshair_height)*0.5f,0.0f);
-        glTexCoord2d(0,0);
-        glVertex3f((m_width-m_crosshair_width)*0.5f, (m_height+m_crosshair_height)*0.5f,0.0f);
-        glTexCoord2d(1,0);
-        glVertex3f((m_width+m_crosshair_width)*0.5f, (m_height+m_crosshair_height)*0.5f,0.0f);
-        glTexCoord2d(1,1);
-        glVertex3f((m_width+m_crosshair_width)*0.5f, (m_height-m_crosshair_height)*0.5f,0.0f);
-    glEnd();
-
-    // draw HUD text: score, health...
-    char hudtextbuf[64];
-    sprintf(hudtextbuf, "Frags: %i", m_world->m_hud.score);
-    m_font.DrawGL(10.0f, m_height - 30.0f, 0.0f, hudtextbuf);
-    sprintf(hudtextbuf, "%i", m_world->m_hud.health);
-    m_font.DrawGL(10.0f, m_height - 35.0f - (float)m_font.GetHeight(), 0.0f, hudtextbuf);
-
-#ifdef DRAW_SHADOWMAP // draw a small window with the scene from the light POV
-    if(m_shaderactive)
-    {
-        //glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
-        glBindTexture(GL_TEXTURE_2D, g_fboShadowCamColor);
-        const float shadowmap_debug_width = 200.0f;
-        const float shadowmap_debug_height = shadowmap_debug_width*(float)m_height/(float)m_width;
-        glBegin(GL_QUADS);
-            glTexCoord2d(0,1); // upper left
-            glVertex3f(0.0f, 0.0f, 0.0f);
-            glTexCoord2d(0,0); //lower left
-            glVertex3f(0.0f, shadowmap_debug_height, 0.0f);
-            glTexCoord2d(1,0); //lower right
-            glVertex3f(shadowmap_debug_width, shadowmap_debug_height, 0.0f);
-            glTexCoord2d(1,1); // upper right
-            glVertex3f(shadowmap_debug_width, 0.0f, 0.0f);
-        glEnd();
-    }
-#endif
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-    glEnable(GL_LIGHTING);
+    DrawHUD(dt);
     glEnable(GL_DEPTH_TEST);
 }
 
-void CRenderer::UpdatePerspective()
+// Dark background, otherwise nobody can read the text
+static void DrawPanel(const float x, const float y, const float width, const float height,
+                      const vec3_t& color, const float alpha)
 {
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    gluPerspective(RENDERER_FOV,
-                    (float)m_width/(float)m_height,
-                    PLANE_NEAR,
-                    PLANE_FAR);
-    glMatrixMode(GL_MODELVIEW);
+    const draw_vertex_t quad[4] = {
+        { vec3_t(x,         y + height, 0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x + width, y + height, 0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x + width, y,          0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} },
+        { vec3_t(x,         y,          0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, alpha} } };
+    CDraw::AddQuad(quad);
+    CDraw::Flush(0);
 }
 
-static GLuint LoadAndCompileShader(unsigned int type, std::string path)
+void CRenderer::DrawCentered(const float y, const char* text, const float size, const vec3_t& color)
 {
-    unsigned int shader = glCreateShader(type);
-    if(shader < 1)
-        return shader;
-
-    std::string shadersrc = CLynx::ReadCompleteFile(path);
-    if(shadersrc == "")
-    {
-        fprintf(stderr, "Failed to load shader\n");
-        return 0;
-    }
-
-    const char* strarray[] = { shadersrc.c_str(), NULL };
-    glShaderSource(shader, 1, strarray, NULL);
-    glCompileShader(shader);
-
-    int status;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
-    if(status != GL_TRUE)
-    {
-        char logbuffer[1024];
-        int usedlogbuffer;
-        glGetShaderInfoLog(shader, sizeof(logbuffer), &usedlogbuffer, logbuffer);
-        fprintf(stderr, "GL Compile Shader Error: %s\n", logbuffer);
-        return 0;
-    }
-
-    return shader;
+    const float width = m_font.GetWidth(text, size);
+    const float x = 0.5f*(m_width - width);
+    DrawPanel(x - 0.4f*size, y, width + 0.8f*size, size, vec3_t(0.0f, 0.0f, 0.0f), 0.5f);
+    m_font.DrawGL(x, y, size, text, color);
 }
 
-bool CRenderer::InitShader()
+// Color and alpha for the four corners of an icon or a panel
+static void AddColoredRect(const float x, const float y, const float width, const float height, const vec3_t& color,
+                           const float lefttop, const float righttop, const float rightbottom, const float leftbottom)
 {
-    int glerr = 0;
-    int islinked = GL_FALSE;
+    const draw_vertex_t quad[4] = {
+        { vec3_t(x,         y + height, 0.0f), 0.0f, 0.0f, {color.x, color.y, color.z, leftbottom} },
+        { vec3_t(x + width, y + height, 0.0f), 1.0f, 0.0f, {color.x, color.y, color.z, rightbottom} },
+        { vec3_t(x + width, y,          0.0f), 1.0f, 1.0f, {color.x, color.y, color.z, righttop} },
+        { vec3_t(x,         y,          0.0f), 0.0f, 1.0f, {color.x, color.y, color.z, lefttop} } };
+    CDraw::AddQuad(quad);
+}
 
-    fprintf(stderr, "Compiling vertex shader...\n");
-    m_vshader = LoadAndCompileShader(GL_VERTEX_SHADER, CLynx::GetBaseDirFX() + "vshader.txt");
-    if(m_vshader < 1)
-        return false;
-
-    fprintf(stderr, "Compiling fragment shader...\n");
-    m_fshader = LoadAndCompileShader(GL_FRAGMENT_SHADER, CLynx::GetBaseDirFX() + "fshader.txt");
-    if(m_fshader < 1)
-        return false;
-
-    m_program = glCreateProgram();
-
-    glAttachShader(m_program, m_vshader);
-    if((glerr = glGetError()) != 0)
+float CRenderer::DrawIcon(const icon_t icon, const float x, const float y, const float height, const float pulse) const
+{
+    const float width = height*m_iconaspect[icon];
+    const float more = 0.5f*0.55f*pulse; // on every side
+    const float left = x - more*width, top = y - more*height, scale = 1.0f + 2.0f*more;
+    CDraw::AddRect(left, top, scale*width, scale*height);
+    CDraw::Flush(m_icons[icon]);
+    if(pulse > 0.0f)
     {
-        fprintf(stderr, "Failed to attach vertex shader\n");
-        return false;
+        CDraw::SetAdditive(true);
+        AddColoredRect(left, top, scale*width, scale*height, vec3_t(1.0f, 1.0f, 1.0f), pulse, pulse, pulse, pulse);
+        CDraw::Flush(m_icons[icon]);
+        CDraw::SetAdditive(false);
     }
-    glAttachShader(m_program, m_fshader);
-    if((glerr = glGetError()) != 0)
+    return width;
+}
+
+// Large at once, and smaller twice. time: 0..1
+static float GetPulse(const float time)
+{
+    return time <= 0.0f || time >= 1.0f ? 0.0f : (1.0f - time)*fabsf(cosf(2.0f*lynxmath::PI*time));
+}
+
+// Green light at the border of the screen and rising crosses
+void CRenderer::DrawHealing(const float time) const
+{
+    const vec3_t green(0.15f, 0.85f, 0.30f);
+    const float w = (float)m_width, h = (float)m_height;
+    const float a = 0.42f*std::min(1.0f, 10.0f*time)*(1.0f - time)*(1.0f - time);
+    const float bx = 0.20f*w, by = 0.26f*h;
+    AddColoredRect(0.0f, 0.0f, bx, h, green, a, 0.0f, 0.0f, a);
+    AddColoredRect(w - bx, 0.0f, bx, h, green, 0.0f, a, a, 0.0f);
+    AddColoredRect(0.0f, 0.0f, w, by, green, a, a, 0.0f, 0.0f);
+    AddColoredRect(0.0f, h - by, w, by, green, 0.0f, 0.0f, a, a);
+    CDraw::Flush(0);
+
+    const vec3_t white(1.0f, 1.0f, 1.0f);
+    for(int i=0;i<12;i++)
     {
-        fprintf(stderr, "Failed to attach fragment shader\n");
-        return false;
+        const auto random = [i](const float k) { const float x = sinf(12.9898f*(i + 1) + 78.233f*k)*43758.5453f; return x - floorf(x); };
+        const float t = (time - 0.3f*random(1.0f))/0.7f;
+        if(t <= 0.0f || t >= 1.0f)
+            continue;
+        const float size = h*(0.030f + 0.040f*random(2.0f))*(0.7f + 0.3f*t), width = size*m_iconaspect[ICON_HEALTH];
+        const float side = 0.03f + 0.23f*random(3.0f); // not in front of the crosshair
+        const float x = w*(i & 1 ? 1.0f - side : side) + 0.008f*w*sinf(5.0f*t + i) - 0.5f*width;
+        const float y = h*(0.45f + 0.50f*random(4.0f) - 0.22f*t);
+        const float alpha = 0.85f*std::min(1.0f, 6.0f*t)*(1.0f - t);
+        AddColoredRect(x, y, width, size, white, alpha, alpha, alpha, alpha);
+    }
+    CDraw::Flush(m_icons[ICON_HEALTH]);
+}
+
+void CRenderer::DrawScoreboard(const float top, const float size)
+{
+    const std::vector<CScoreboard::entry_t>& entries = m_world->m_scoreboard.m_entries;
+    const CClientHUD& hud = m_world->m_hud;
+    const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.62f, 0.62f, 0.62f), red(1.0f, 0.3f, 0.22f), gold(1.0f, 0.8f, 0.35f);
+    const float line = 1.15f*size, border = 0.6f*size;
+    const float width = std::min(20.0f*size, m_width - 2.0f*border);
+    const float x = 0.5f*(m_width - width), right = x + width - border;
+    char text[64];
+
+    // The numbers are aligned to the right, this is the right side of the columns
+    const float columns[4] = { right - 9.0f*size, right - 6.0f*size, right - 3.0f*size, right };
+    const auto draw = [&](const int column, const float y, const std::string& str, const vec3_t& color)
+    {
+        m_font.DrawGL(columns[column] - m_font.GetWidth(str, size), y, size, str, color);
+    };
+
+    float y = top;
+    DrawPanel(x, y, width, line*(entries.size() + 2) + border, vec3_t(0.0f, 0.0f, 0.0f), 0.72f);
+    DrawPanel(x, y, width, line, vec3_t(0.35f, 0.02f, 0.02f), 0.8f);
+    m_font.DrawGL(x + border, y + 0.07f*size, size, "LYNX", white);
+    if(hud.wavestate != WAVE_OFF && hud.wave > 0)
+    {
+        snprintf(text, sizeof(text), "Wave %i", hud.wave);
+        draw(3, y + 0.07f*size, text, gold);
+    }
+    y += line + 0.15f*size;
+
+    static const char* titles[4] = { "Health", "Frags", "Deaths", "Ping" };
+    m_font.DrawGL(x + border, y, size, "Player", grey);
+    for(int i=0;i<4;i++)
+        draw(i, y, titles[i], grey);
+    y += line;
+
+    const CObj* localobj = m_world->GetLocalObj();
+    for(const CScoreboard::entry_t& entry : entries)
+    {
+        const bool dead = entry.health <= 0;
+        const vec3_t color = dead ? grey : white;
+        if(localobj && (uint32_t)localobj->GetID() == entry.objid) // this is us
+            DrawPanel(x, y, width, line, white, 0.13f);
+        std::string name = entry.name;
+        while(!name.empty() && x + border + m_font.GetWidth(name, size) > columns[0] - 2.5f*size)
+            name.pop_back();
+        m_font.DrawGL(x + border, y, size, name, color);
+        draw(0, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
+        draw(1, y, std::to_string(entry.score), color);
+        draw(2, y, std::to_string(entry.deaths), color);
+        draw(3, y, std::to_string(entry.ping), color);
+        y += line;
+    }
+}
+
+void CRenderer::DrawHUD(const float dt)
+{
+    const CClientHUD& hud = m_world->m_hud;
+    const weapon_t* weapon = hud.GetWeapon();
+    const float cx = 0.5f*m_width, cy = 0.5f*m_height;
+    const float size = std::max(18.0f, floorf(m_height/22.0f)); // of the text
+    const float line = 1.15f*size;
+    char text[64];
+
+    if(hud.zoom > 0)
+        DrawScope();
+    else if(hud.health > 0 && hud.aim < 0.5f) // or use the sights
+    {
+        CDraw::AddRect(((float)m_width-(float)m_crosshair_width)*0.5f,
+                       ((float)m_height-(float)m_crosshair_height)*0.5f,
+                       (float)m_crosshair_width,
+                       (float)m_crosshair_height);
+        CDraw::Flush(m_crosshair);
     }
 
-    glLinkProgram(m_program);
-    glGetProgramiv(m_program, GL_LINK_STATUS, &islinked);
-    if(islinked != GL_TRUE || (glerr = glGetError()) != 0)
+    // Hit marker, red for a hit in the head
+    if(hud.hits != m_lasthits)
     {
-        char logbuffer[1024];
-        int usedlogbuffer;
-        glGetProgramInfoLog(m_program, sizeof(logbuffer), &usedlogbuffer, logbuffer);
-        fprintf(stderr, "GL Program Link Error:\n%s\n", logbuffer);
-        return false;
+        m_hittime = 0.2f;
+        m_hithead = hud.headshots != m_lastheadshots;
+        m_lasthits = hud.hits;
+    }
+    m_lastheadshots = hud.headshots; // a new game starts with 0, this is not a hit
+    if(m_hittime > 0.0f)
+    {
+        m_hittime -= dt;
+        const vec3_t color = m_hithead ? vec3_t(1.0f, 0.1f, 0.1f) : vec3_t(1.0f, 1.0f, 1.0f);
+        for(int i=0;i<4;i++)
+        {
+            const float x = i & 1 ? 1.0f : -1.0f, y = i & 2 ? 1.0f : -1.0f;
+            CDraw::AddLine(vec3_t(cx + 8.0f*x, cy + 8.0f*y, 0.0f), vec3_t(cx + 18.0f*x, cy + 18.0f*y, 0.0f), color);
+        }
+        CDraw::FlushLines();
     }
 
-    glUseProgram(m_program);
-    if((glerr = glGetError()) != 0)
+    // Several kills in a short time. Every new one makes the text larger for a moment
+    if(hud.kills >= 2 && hud.killtime > 0.0f && !hud.showscores && hud.wavestate != WAVE_GAMEOVER)
     {
-        if(glerr == GL_INVALID_VALUE)
-            fprintf(stderr, "%s\n", "Error: No Shader program");
-        else if(glerr == GL_INVALID_OPERATION)
-            fprintf(stderr, "%s\n", "Error: invalid operation");
+        if(hud.kills == 2)
+            snprintf(text, sizeof(text), "Double Kill");
+        else if(hud.kills == 3)
+            snprintf(text, sizeof(text), "Triple Kill");
         else
-            fprintf(stderr, "Failed to use program %i\n", glerr);
-        return false;
+            snprintf(text, sizeof(text), "Multikill x%i", hud.kills);
+        const float age = KILL_TIME - hud.killtime;
+        const float more = std::max(0.0f, 1.0f - age/0.18f), hot = std::min(1.0f, (hud.kills - 2)/5.0f);
+        const float textsize = size*(1.35f + 0.35f*hot + 0.6f*more*more);
+        const vec3_t color = vec3_t::Lerp(vec3_t(1.0f, 0.82f, 0.35f), vec3_t(1.0f, 0.25f, 0.12f), hot);
+        const float textx = cx - 0.5f*m_font.GetWidth(text, textsize), texty = 0.29f*m_height - 0.5f*textsize;
+        const float shadow = 0.06f*textsize;
+        m_font.DrawGL(textx + shadow, texty + shadow, textsize, text, vec3_t(0.0f, 0.0f, 0.0f));
+        m_font.DrawGL(textx, texty, textsize, text, color);
     }
-    m_shadowMapUniform = glGetUniformLocation(m_program, "ShadowMap");
-    m_tex = glGetUniformLocation(m_program, "tex");
-    m_lightmap = glGetUniformLocation(m_program, "lightmap");
-    m_uselightmap = glGetUniformLocation(m_program, "uselightmap");
-    m_normalMap = glGetUniformLocation(m_program, "normalMap");
-    glUniform1i(m_tex, 0); // diffuse texture to channel 0
-    glUniform1i(m_normalMap, 1); // tangent space normal map in channel 1
-    glUniform1i(m_lightmap, 2); // pre-baked shadows to channel 2
-    glUniform1i(m_shadowMapUniform, 7); // shadow space matrix to channel 7
-    glUniform1i(m_uselightmap, 0);
-    glUseProgram(0);
 
-    int isValid;
-    glValidateProgram(m_program);
-    glGetProgramiv(m_program, GL_VALIDATE_STATUS, &isValid);
-    if(isValid != GL_TRUE)
+    // Something was picked up
+    const float healing = 1.0f - hud.healtime/PICKUP_TIME, supplying = 1.0f - hud.supplytime/PICKUP_TIME;
+    if(hud.healtime > 0.0f && hud.health > 0)
+        DrawHealing(healing);
+    const float healpulse = GetPulse(healing), supplypulse = GetPulse(supplying);
+
+    // Everything is near the center, nobody looks at the corners of a wide screen.
+    // Left: score and health
+    const float big = 2.0f*size, border = std::max(0.6f*size, cx - HUD_WIDTH*m_height);
+    const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.85f, 0.85f, 0.85f), red(1.0f, 0.3f, 0.22f);
+    const float bottom = m_height - 0.3f*size;
+    const vec3_t black(0.0f, 0.0f, 0.0f);
+    const float space = 0.4f*size; // around the text
+    snprintf(text, sizeof(text), "Frags %i   Headshots %i", hud.score, hud.headshots);
+    DrawPanel(border - space, bottom - big - size, m_font.GetWidth(text, size) + 2.0f*space, big + 1.3f*size, black, 0.35f);
+    snprintf(text, sizeof(text), "%i", hud.health);
+    const float icon = 0.82f*big; // height
+    const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, healpulse);
+    m_font.DrawGL(border + crosswidth + space, bottom - big, big, text,
+                  vec3_t::Lerp(hud.health <= 25 ? red : white, vec3_t(0.3f, 1.0f, 0.4f), healpulse));
+    snprintf(text, sizeof(text), "Frags %i   Headshots %i", hud.score, hud.headshots);
+    m_font.DrawGL(border, bottom - big - 0.9f*size, size, text, grey);
+
+    // Right: weapon and ammo
+    if(hud.weapon != WEAPON_NONE && hud.health > 0)
     {
-        char logbuffer[1024];
-        int usedlogbuffer;
-        glGetProgramInfoLog(m_program, sizeof(logbuffer), &usedlogbuffer, logbuffer);
-        fprintf(stderr, "GL Program Error:\n%s\n", logbuffer);
-        return false;
+        const float right = m_width - border;
+        const float small = 1.15f*size; // height of the icon for the Molotov cocktails
+        // All parts of the line with the ammo
+        const bool reloading = hud.reloading && !weapon->reloadsingle;
+        const std::string clip = std::to_string(hud.clip);
+        const std::string reserve = hud.reserve >= 0 ? " / " + std::to_string(hud.reserve) : "";
+        const float ammowidth = reloading ? m_font.GetWidth("Reloading", size) : m_font.GetWidth(clip, big) + m_font.GetWidth(reserve, size);
+        const float iconwidth = icon*m_iconaspect[ICON_AMMO] + space;
+        const float width = std::max(std::max(ammowidth + iconwidth, 6.5f*size), m_font.GetWidth(weapon->name, size));
+        DrawPanel(right - width - space, bottom - big - 2.25f*size, width + 2.0f*space, big + 2.55f*size, black, 0.35f);
+        m_font.DrawGL(right - m_font.GetWidth(weapon->name, size), bottom - big - 0.9f*size, size, weapon->name, grey);
+        DrawIcon(ICON_AMMO, right - width, bottom - 0.93f*big, icon, supplypulse);
+        if(reloading)
+            m_font.DrawGL(right - ammowidth, bottom - 1.45f*size, size, "Reloading");
+        else
+        {
+            m_font.DrawGL(right - m_font.GetWidth(reserve, size), bottom - 1.45f*size, size, reserve,
+                          vec3_t::Lerp(grey, vec3_t(1.0f, 0.8f, 0.2f), supplypulse));
+            m_font.DrawGL(right - ammowidth, bottom - big, big, clip, hud.clip == 0 ? red : white);
+        }
+        const std::string molotovs = std::to_string(hud.throwables[THROW_MOLOTOV]);
+        const float x = right - m_font.GetWidth(molotovs, size);
+        m_font.DrawGL(x, bottom - big - 2.0f*size, size, molotovs, hud.throwables[THROW_MOLOTOV] == 0 ? red : white);
+        DrawIcon(ICON_MOLOTOV, x - 0.25f*size - small*m_iconaspect[ICON_MOLOTOV], bottom - big - 2.12f*size, small, supplypulse);
     }
 
-    return true;
+    // Waves
+    const bool scores = hud.showscores || hud.wavestate == WAVE_GAMEOVER;
+    if(scores)
+        DrawScoreboard(hud.wavestate == WAVE_GAMEOVER ? 0.28f*m_height + 3.5f*line : 0.28f*m_height, size);
+    switch(hud.wavestate)
+    {
+    case WAVE_PAUSE:
+        if(hud.wave > 0)
+        {
+            snprintf(text, sizeof(text), "Wave %i survived", hud.wave);
+            DrawCentered(0.12f*m_height, text, size);
+        }
+        snprintf(text, sizeof(text), "Wave %i starts in %i", hud.wave + 1, hud.countdown);
+        DrawCentered(0.12f*m_height + line, text, size);
+        break;
+    case WAVE_FIGHT:
+        snprintf(text, sizeof(text), "Wave %i - %i left", hud.wave, hud.enemies);
+        DrawCentered(12.0f, text, size);
+        if(hud.health <= 0)
+            DrawCentered(12.0f + 1.3f*line, "You are dead. Wait for the next wave", size);
+        break;
+    case WAVE_GAMEOVER:
+        DrawCentered(0.28f*m_height, "GAME OVER", big, red);
+        snprintf(text, sizeof(text), "You have reached wave %i", hud.wave);
+        DrawCentered(0.28f*m_height + big + 0.2f*size, text, size);
+        break;
+    default:
+        break;
+    }
+}
+
+// Everything outside of the scope is black
+void CRenderer::DrawScope() const
+{
+    const int segments = 64;
+    const float cx = 0.5f*m_width, cy = 0.5f*m_height;
+    const float inner = 0.45f*std::min(m_width, m_height);
+    const float outer = (float)(m_width + m_height);
+    draw_vertex_t quad[4] = {};
+    for(int i=0;i<4;i++)
+        quad[i].color[3] = 1.0f;
+    for(int i=0;i<segments;i++)
+    {
+        const float a = 2.0f*lynxmath::PI*i/segments, b = 2.0f*lynxmath::PI*(i+1)/segments;
+        quad[0].pos = vec3_t(cx + inner*cosf(a), cy + inner*sinf(a), 0.0f);
+        quad[1].pos = vec3_t(cx + inner*cosf(b), cy + inner*sinf(b), 0.0f);
+        quad[2].pos = vec3_t(cx + outer*cosf(b), cy + outer*sinf(b), 0.0f);
+        quad[3].pos = vec3_t(cx + outer*cosf(a), cy + outer*sinf(a), 0.0f);
+        CDraw::AddQuad(quad);
+    }
+    CDraw::Flush(0);
+    const vec3_t black(0.0f, 0.0f, 0.0f);
+    CDraw::AddLine(vec3_t(cx - inner, cy, 0.0f), vec3_t(cx + inner, cy, 0.0f), black);
+    CDraw::AddLine(vec3_t(cx, cy - inner, 0.0f), vec3_t(cx, cy + inner, 0.0f), black);
+    CDraw::FlushLines();
 }
 
 bool CRenderer::CreateShadowFBO()
 {
     // fbo + depth buffer
-    int shadowMapWidth = (int)(m_width * SHADOW_MAP_RATIO);
-    int shadowMapHeight = (int)(m_height * SHADOW_MAP_RATIO);
+    m_shadowWidth = 2048;
+    m_shadowHeight = 2048;
 
     GLenum FBOstatus;
 
@@ -594,43 +1422,24 @@ bool CRenderer::CreateShadowFBO()
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
 
     // Remove artifact on the edges of the shadowmap
-    glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP );
-    glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP );
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    // No need to force GL_DEPTH_COMPONENT24, drivers usually give you the max precision if available
-    glTexImage2D( GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, shadowMapWidth, shadowMapHeight, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_BYTE, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, m_shadowWidth, m_shadowHeight, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
 
     glBindTexture(GL_TEXTURE_2D, 0);
-
-#ifdef DRAW_SHADOWMAP
-    glGenTextures(1, &g_fboShadowCamColor);
-    glBindTexture(GL_TEXTURE_2D, g_fboShadowCamColor);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
-    glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP );
-    glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP );
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, shadowMapWidth, shadowMapHeight, 0, GL_RGB, GL_UNSIGNED_BYTE, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-#endif
 
     // create a framebuffer object
     glGenFramebuffers(1, &m_fboId);
     glBindFramebuffer(GL_FRAMEBUFFER, m_fboId);
 
-#ifdef DRAW_SHADOWMAP
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_fboShadowCamColor, 0);
-#else
     // Instruct openGL that we won't bind a color texture with the current FBO
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
-#endif
 
     // attach the texture to FBO depth attachment point
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_depthTextureId, 0);
@@ -640,6 +1449,7 @@ bool CRenderer::CreateShadowFBO()
     if(FBOstatus != GL_FRAMEBUFFER_COMPLETE)
     {
         fprintf(stderr, "GL_FRAMEBUFFER_COMPLETE failed, CANNOT use FBO\n");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return false;
     }
 
@@ -649,114 +1459,36 @@ bool CRenderer::CreateShadowFBO()
     return true;
 }
 
-// Graveyard begins here
-
-#if 0
-void RenderCube() // this is handy sometimes
+bool CRenderer::CreateDynLightFBO()
 {
-    glBegin(GL_QUADS);
-        // Front Face
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Top Left Of The Texture and Quad
-        // Back Face
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Bottom Left Of The Texture and Quad
-        // Top Face
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        // Bottom Face
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        // Right face
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        // Left Face
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-    glEnd();
+    glGenTextures(MAX_DYNLIGHTS, m_dynshadow);
+    for(int i=0;i<MAX_DYNLIGHTS;i++)
+    {
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_dynshadow[i]);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        for(int face=0;face<6;face++)
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_DEPTH_COMPONENT24,
+                         DYNSHADOW_SIZE, DYNSHADOW_SIZE, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+    }
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); // no visible edges between the faces
+
+    glGenFramebuffers(1, &m_dynfboId);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_dynfboId);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                           GL_TEXTURE_CUBE_MAP_POSITIVE_X, m_dynshadow[0], 0);
+    const bool success = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if(!success)
+        fprintf(stderr, "Failed to create the framebuffer for dynamic lights\n");
+
+    return success;
 }
-#endif
-
-#if 0
-void DrawBBox(const vec3_t& min, const vec3_t& max)
-{
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_LIGHTING);
-    glColor3f(1,1,1);
-
-    glBegin(GL_LINE_LOOP);
-        glVertex3fv(min.v);
-        glVertex3f(max.x, min.y, min.z);
-        glVertex3f(max.x, max.y, min.z);
-        glVertex3f(min.x, max.y, min.z);
-    glEnd();
-    glBegin(GL_LINE_LOOP);
-        glVertex3fv(max.v);
-        glVertex3f(max.x, min.y, max.z);
-        glVertex3f(min.x, min.y, max.z);
-        glVertex3f(min.x, max.y, max.z);
-    glEnd();
-    glBegin(GL_LINES);
-        glVertex3f(max.x, max.y, max.z);
-        glVertex3f(max.x, max.y, min.z);
-    glEnd();
-    glBegin(GL_LINES);
-        glVertex3f(min.x, max.y, max.z);
-        glVertex3f(min.x, max.y, min.z);
-    glEnd();
-    glBegin(GL_LINES);
-        glVertex3f(max.x, min.y, max.z);
-        glVertex3f(max.x, min.y, min.z);
-    glEnd();
-    glBegin(GL_LINES);
-        glVertex3f(min.x, min.y, max.z);
-        glVertex3f(min.x, min.y, min.z);
-    glEnd();
-
-    glEnable(GL_TEXTURE_2D);
-    glEnable(GL_LIGHTING);
-}
-#endif
-
-/*
-    glGetFloatv(GL_MODELVIEW_MATRIX, &m.m[0][0]);
- */
-    // DEBUG only. this piece of code draw the depth buffer onscreen
-    // The only problem is: it does not work
-    // glActiveTexture(GL_TEXTURE7);
-    // glBindTexture(GL_TEXTURE_2D, 0);
-    // glActiveTexture(GL_TEXTURE0);
-    // glUseProgram(0);
-    // glClear(GL_DEPTH_BUFFER_BIT);
-    // glDisable(GL_LIGHTING);
-    // glMatrixMode(GL_PROJECTION);
-    // glLoadIdentity();
-    // glOrtho(-m_width/2,m_width/2,-m_height/2,m_height/2,1,20);
-    // glMatrixMode(GL_MODELVIEW);
-    // glLoadIdentity();
-    // glColor4f(1,1,1,1);
-    // glActiveTexture(GL_TEXTURE0);
-    // glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
-    // glEnable(GL_TEXTURE_2D);
-    // glTranslated(0,0,-1);
-    // glBegin(GL_QUADS);
-    // glTexCoord2d(0,0);glVertex3f(0,0,0);
-    // glTexCoord2d(1,0);glVertex3f(m_width/2,0,0);
-    // glTexCoord2d(1,1);glVertex3f(m_width/2,m_height/2,0);
-    // glTexCoord2d(0,1);glVertex3f(0,m_height/2,0);
-    // glEnd();
-    // glEnable(GL_LIGHTING);
-    // UpdatePerspective();
-

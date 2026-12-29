@@ -1,46 +1,74 @@
 #include "ParticleSystemDust.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include "math/mathconst.h"
 
 CParticleSystemDust::CParticleSystemDust(const PROPERTYMAP& properties,
                                          CResourceManager* resman,
                                          const vec3_t& ownerpos)
 {
-    const int particles = 6;
-    m_particles.reserve(particles);
+    vec3_t dir; // away from the wall
+    GetProperty(properties, "dx", &dir.x, 0);
+    GetProperty(properties, "dy", &dir.y, 0);
+    GetProperty(properties, "dz", &dir.z, -1.0f);
+    dir.Normalize();
+    m_dir = dir;
 
-    m_texture = resman->GetTexture(CLynx::GetBaseDirFX() + "dust.tga");
+    const int dust = AddLayer(resman, "smoke.tga", false, 0.2f);
+    const int glow = AddLayer(resman, "glow.tga", true, 0.05f);
 
-    GetProperty(properties, "dx", &m_dir.x, 0);
-    GetProperty(properties, "dy", &m_dir.y, 0);
-    GetProperty(properties, "dz", &m_dir.z, -1.0f);
-
-    if(m_dir.AbsSquared() > 0.1f) // dir might be zero
-        m_dir = m_dir.Normalized() * 12.0f;
-
-    for(int i=0;i<particles;i++)
+    for(int i=0;i<9;i++)
     {
         particle_t p;
-        InitParticle(p, ownerpos);
-        m_particles.push_back(p);
+        p.layer = dust;
+        p.origin = ownerpos + dir*0.1f;
+        p.vel = dir*Random(1.5f, 9.0f) + RandomDir()*1.8f;
+        p.drag = 5.0f;
+        p.gravity = 1.0f;
+        p.startsize = 0.25f;
+        p.endsize = Random(1.2f, 2.4f);
+        p.startcolor = vec3_t(1.25f, 1.18f, 1.05f);
+        p.endcolor = vec3_t(1.0f, 0.95f, 0.88f);
+        p.alpha = Random(0.5f, 0.8f);
+        p.fadein = 0.05f;
+        p.rotation = Random(0.0f, lynxmath::PI*2.0f);
+        p.rotationspeed = Random(-1.5f, 1.5f);
+        AddParticle(p, Random(0.4f, 1.0f));
     }
-}
 
-void CParticleSystemDust::InitParticle(particle_t& p, const vec3_t& ownerpos)
-{
-    p.startalpha = p.alpha = 1.0f;
-    p.color = vec3_t(1,1,1);
-    p.totallifetime = p.lifetime = 0.3f + CLynx::randfabs()*0.3f;
-    p.origin = vec3_t::rand(0.05f,0.05f,0.05f) + ownerpos;
-    p.size = p.startsize = 1.00f;
-    p.vel = (m_dir + vec3_t::rand(1.5f, 5.5f, 1.5f)).Normalized() * 10.0f;
+    for(int i=0;i<16;i++) // sparks
+    {
+        particle_t p;
+        p.layer = glow;
+        p.origin = ownerpos + dir*0.05f;
+        p.vel = (dir + RandomDir()*0.8f)*Random(6.0f, 16.0f);
+        p.drag = 1.5f;
+        p.gravity = 25.0f;
+        p.startsize = p.endsize = Random(0.12f, 0.22f);
+        p.startcolor = vec3_t(5.0f, 3.2f, 1.5f);
+        p.endcolor = vec3_t(2.0f, 0.5f, 0.05f);
+        p.fadein = 0.01f;
+        p.streak = 0.04f;
+        AddParticle(p, Random(0.15f, 0.45f));
+    }
+
+    particle_t flash;
+    flash.layer = glow;
+    flash.origin = ownerpos + dir*0.1f;
+    flash.startsize = flash.endsize = 1.6f;
+    flash.startcolor = flash.endcolor = vec3_t(2.5f, 1.8f, 1.0f);
+    flash.fadein = 0.01f;
+    AddParticle(flash, 0.08f);
 }
 
 CParticleSystemDust::~CParticleSystemDust(void)
 {
+}
+
+bool CParticleSystemDust::GetDecal(decal_t* decal) const
+{
+    decal->type = decal_t::BULLETHOLE;
+    decal->normal = m_dir;
+    decal->size = 0.9f;
+    return true;
 }
 
 std::string CParticleSystemDust::GetConfigString(const vec3_t& dir)

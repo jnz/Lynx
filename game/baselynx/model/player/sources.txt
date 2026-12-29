@@ -1,0 +1,3 @@
+Body: MakeHuman base mesh, CC0 (makehumancommunity.org)
+Textures of the materials: ambientCG.com, CC0
+Clothes, equipment, skeleton, weights and movements: made for Lynx with tools/player

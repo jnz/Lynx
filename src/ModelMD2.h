@@ -42,18 +42,17 @@ public:
     bool    Load(const char *path, CResourceManager* resman, bool loadtexture=true);
     void    Unload();
 
-    void    Render(const model_state_t* state);
-    void    RenderNormals(const model_state_t* state) {}; // not implemented
+    void    Render(const model_state_t* state, const render_pass_t& pass, const matrix_t& modelview);
+    void    RenderNormals(const model_state_t* state, const matrix_t& mvp) {} // not implemented
     void    Animate(model_state_t* state, const float dt) const;
     void    SetAnimation(model_state_t* state, const animation_t animation) const;
+    bool    HasAnimation(const animation_t animation) const { return animation < ANIMATION_COUNT && m_animmap[animation] != 0; } // 0 = stand
     float   GetAnimationTime(const animation_t animation) const;
 
     float   GetSphere() const { return 2.0f; }
 
 private:
     int     GetNextFrameInAnim(const md2_state_t* state, int increment) const;
-
-    void    RenderFixed(const model_state_t* state) const;
 
     md2_frame_t*    m_frames;
     unsigned int    m_framecount;
@@ -72,14 +71,13 @@ private:
     float           m_invfps; // 1/fps
 
     unsigned int    m_tex; // diffuse texture
-    unsigned int    m_normalmap; // tangent space normal mapping
-
-    bool            m_shaderactive; // use shader or fixed pipeline
+    unsigned int    m_texnormal;
 
     // VBO stuff
     bool            AllocVertexBuffer();
     void            DeallocVertexBuffer();
 
+    unsigned int    m_vao;
     unsigned int    m_vbo_vertex;
     unsigned int    m_vboindex;
 
@@ -87,11 +85,6 @@ private:
     // vboindexstart = m_vbo_frame_table[cur_frame].start;
     // vboindexend = m_vbo_frame_table[cur_frame].end;
     std::vector<md2_vbo_start_end_t> m_vbo_frame_table;
-
-    // Shader stuff
-    bool            InitShader();
-    static int      m_program;
-    static int      m_interp; // interp uniform for md2 vertex shader
 
     // Rule of three
     CModelMD2(const CModelMD2&);

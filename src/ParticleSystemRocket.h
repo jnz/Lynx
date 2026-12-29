@@ -8,12 +8,13 @@ public:
     CParticleSystemRocket(const PROPERTYMAP& properties, CResourceManager* resman, const vec3_t& ownerpos);
     ~CParticleSystemRocket(void);
 
+    void Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos, const bool emit);
+    bool GetLight(const vec3_t& ownerpos, dynlight_t* light) const;
+
     static std::string GetConfigString(const vec3_t& dir);
 
-protected:
-    void InitParticle(particle_t& p, const vec3_t& ownerpos); // init a single particle
-    float GetGravity() { return 1.0f; }
-
 private:
-    vec3_t m_dir; // set by property map settings from the server
+    int    m_smoke, m_fire, m_glow; // layers
+    vec3_t m_lastpos;
+    float  m_distance; // since the last smoke particle
 };

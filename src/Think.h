@@ -31,9 +31,10 @@ public:
         m_world = world;
         m_obj = obj;
     }
+    virtual ~CThinkFunc() {}
     uint32_t GetThinktime() { return thinktime; }
     void SetThinktime(uint32_t newtime) { thinktime = newtime; }
-    virtual bool DoThink(uint32_t leveltime) = 0; // bei rückgabe von true wird diese thinkfunc entfernt
+    virtual bool DoThink(uint32_t leveltime) = 0; // bei rÃ¼ckgabe von true wird diese thinkfunc entfernt
 
 protected:
     CWorld* GetWorld() { return m_world; }
@@ -47,14 +48,16 @@ private:
 class CThink
 {
 public:
+    CThink() {}
     ~CThink();
-    void AddFunc(CThinkFunc* func); // neue thinkfunc hinzufügen
-    void RemoveAll(); // alle thinkfuncs löschen
-    void DoThink(uint32_t leveltime); // alle thinkfuncs ausführen
+    void AddFunc(CThinkFunc* func); // neue thinkfunc hinzufÃ¼gen
+    void RemoveAll(); // alle thinkfuncs lÃ¶schen
+    void DoThink(uint32_t leveltime); // alle thinkfuncs ausfÃ¼hren
 private:
     std::list<CThinkFunc*> m_think;
 
     // Rule of three
+    CThink(const CThink&);
     CThink& operator=(const CThink&);
 };
 

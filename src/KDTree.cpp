@@ -6,11 +6,6 @@
 #include "math/mathconst.h"
 #include "BSPBIN.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
 #define KDTREE_EPSILON                 0.01f // Plane offset for point classification (front or back)
 #define KDTREE_MAX_TRIANGLES_PER_LEAF  5     // This is no hard limit, leafs can have more triangles, but at this point we don't go further down the tree.
 #define KDTREE_MAX_RECURSION_DEPTH     35    // Tree depth
@@ -39,10 +34,9 @@ bool CKDTree::LoadLightmapCoordinates(const std::string& lightmappath,
     if(!f)
         return false;
 
-    while(!feof(f))
+    while(fgets(line, sizeof(line), f))
     {
-        fgets(line, sizeof(line), f);
-
+        v = vec3_t::origin;
         if(sscanf(line, "vt %f %f %f", &v.x, &v.y, &v.z) != 3)
         {
             if(sscanf(line, "vt %f %f", &v.x, &v.y) != 2)
@@ -51,11 +45,11 @@ bool CKDTree::LoadLightmapCoordinates(const std::string& lightmappath,
 
         lightcoords.push_back(v);
     }
+    fclose(f);
 
     return true;
 }
 
-#pragma warning(disable: 4244)
 bool CKDTree::Load(const std::string& file,
                    const std::string& lightmap) // reading a wavefront obj file
 {
@@ -87,10 +81,11 @@ bool CKDTree::Load(const std::string& file,
     }
 
     fprintf(stderr, "Reading file...\n");
-    while(!feof(f))
+    while(fgets(line, sizeof(line), f))
     {
-        fgets(line, sizeof(line), f);
         tok = strtok(line, DELIM);
+        if(!tok) // empty line
+            continue;
 
         if(strcmp(tok, "v")==0) // vertex
         {
@@ -121,8 +116,13 @@ bool CKDTree::Load(const std::string& file,
         else if(strcmp(tok, "usemtl")==0)
         {
             tok = strtok(NULL, DELIM);
-            if(strlen(tok) < 1)
+            if(!tok)
                 goto cleanup;
+            if(strlen(tok) >= sizeof(bspbin_texture_t::name))
+            {
+                fprintf(stderr, "Texture path too long: %s\n", tok);
+                goto cleanup;
+            }
             texpath = tok;
             m_estimatedtexturecount++;
         }
@@ -153,6 +153,14 @@ bool CKDTree::Load(const std::string& file,
                 triangle.texcoords[i] = (ti-1);
             }
 
+            // the indices have to be valid before we can use them
+            for(i=0;i<3;i++)
+            {
+                if(triangle.vertices[i] < 0 || triangle.vertices[i] >= (int)m_vertices.size() ||
+                   triangle.texcoords[i] < 0 || triangle.texcoords[i] >= (int)m_texcoords.size())
+                    goto cleanup;
+            }
+
             triangle.GeneratePlane(this);
             m_triangles.push_back(triangle);
         }
@@ -167,7 +175,6 @@ bool CKDTree::Load(const std::string& file,
         if(m_lightmapcoords.size() != m_texcoords.size())
         {
             fprintf(stderr, "Lightmap does not match level geometry\n");
-            assert(0);
             goto cleanup;
         }
     }
@@ -184,11 +191,6 @@ bool CKDTree::Load(const std::string& file,
     m_nodecount = 0;
     m_leafcount = 0;
 
-    // Calculating vertex normals
-    // fprintf(stderr, "Calculating vertex normals... ");
-    // CalculateVertexNormals();
-    // fprintf(stderr, "finished.\n");
-
     fprintf(stderr, "Creating triangle indices\n");
     alltriangles.reserve(m_triangles.size());
     for(i = 0; i < (int)m_triangles.size(); i++)
@@ -196,11 +198,6 @@ bool CKDTree::Load(const std::string& file,
 
     fprintf(stderr, "Starting binary space partitioning...\n");
     m_root = new CKDNode(this, alltriangles, 0); // we begin with the x-axis (=0)
-    if(m_root == NULL)
-    {
-        fprintf(stderr, "KD-Tree: not enough memory for tree\n");
-        goto cleanup;
-    }
 
     fprintf(stderr, "KD-Tree tree generated: %i nodes from %i triangles. Leafs: %i. Depth: %i\n",
                     m_nodecount-m_leafcount, // leafs also count as nodes
@@ -238,43 +235,6 @@ void CKDTree::Unload()
     m_leafcount = 0;
     m_depth = 0;
 }
-
-/*
- *void CKDTree::CalculateVertexNormals()
- *{
- *    const unsigned int vertexcount = m_vertices.size();
- *    const unsigned int trianglecount = m_triangles.size();
- *    std::vector<vec3_t> normals;
- *    vec3_t normal;
- *    unsigned int vindex;
- *    unsigned int tindex;
- *    unsigned int v0, v1, v2; // vertex indices
- *
- *    normals.resize(vertexcount);
- *
- *    for(tindex = 0; tindex < trianglecount; tindex++)
- *    {
- *        v0 = m_triangles[tindex].vertices[0]; // vertex index 0
- *        v1 = m_triangles[tindex].vertices[1]; // vertex index 1
- *        v2 = m_triangles[tindex].vertices[2]; // vertex index 2
- *        const vec3_t& p0 = m_vertices[v0];
- *        const vec3_t& p1 = m_vertices[v1];
- *        const vec3_t& p2 = m_vertices[v2];
- *
- *        normal = (p1-p0)^(p2-p0);
- *
- *        normals[v0] += normal;
- *        normals[v1] += normal;
- *        normals[v2] += normal;
- *    }
- *
- *    m_normals.resize(vertexcount);
- *    for(vindex = 0; vindex < vertexcount; vindex++)
- *    {
- *        m_normals[vindex] = normals[vindex].Normalized();
- *    }
- *}
- */
 
 std::string CKDTree::GetFilename() const
 {
@@ -350,6 +310,7 @@ static void kdbin_calculate_tangent(const std::vector<bspbin_triangle_t>& triang
     const float det = s1*t2 - s2*t1;
     const vec3_t Q1(p1 - p0);
     const vec3_t Q2(p2 - p0);
+    facenormal = Q1^Q2; // valid even without usable texture coordinates
     if(fabsf(det) <= lynxmath::EPSILON)
     {
         fprintf(stderr, "Warning: Unable to compute tangent + bitangent\n");
@@ -364,7 +325,6 @@ static void kdbin_calculate_tangent(const std::vector<bspbin_triangle_t>& triang
     bitangent = vec3_t(idet*(-s2*Q1.x + s1*Q2.x),
                        idet*(-s2*Q1.y + s1*Q2.y),
                        idet*(-s2*Q1.z + s1*Q2.z));
-    facenormal = (p1-p0)^(p2-p0);
 
     assert(tangent.Abs()>0.01f);
     assert(bitangent.Abs()>0.01f);
@@ -373,7 +333,8 @@ static void kdbin_calculate_tangent(const std::vector<bspbin_triangle_t>& triang
 // Calculate the vertex normals and tangents.
 // Lengyel's algorithm for tangents and bitangents is used here
 static void kdbin_create_tangents(std::vector<bspbin_vertex_t>& vertices,
-                                  const std::vector<bspbin_triangle_t>& triangles)
+                                  const std::vector<bspbin_triangle_t>& triangles,
+                                  const std::vector<int>& smoothgroups)
 {
     const unsigned int vertexcount = vertices.size();
     const unsigned int trianglecount = triangles.size();
@@ -398,9 +359,9 @@ static void kdbin_create_tangents(std::vector<bspbin_vertex_t>& vertices,
                                 tangent,
                                 bitangent);
 
-        v0 = triangles[tindex].v[0]; // vertex index 0
-        v1 = triangles[tindex].v[1]; // vertex index 1
-        v2 = triangles[tindex].v[2]; // vertex index 2
+        v0 = smoothgroups[triangles[tindex].v[0]]; // vertex index 0
+        v1 = smoothgroups[triangles[tindex].v[1]]; // vertex index 1
+        v2 = smoothgroups[triangles[tindex].v[2]]; // vertex index 2
 
         normals[v0] += normal;
         normals[v1] += normal;
@@ -415,6 +376,9 @@ static void kdbin_create_tangents(std::vector<bspbin_vertex_t>& vertices,
 
     for(vindex = 0; vindex < vertexcount; vindex++)
     {
+        normals[vindex] = normals[smoothgroups[vindex]];
+        tangents[vindex] = tangents[smoothgroups[vindex]];
+        bitangents[vindex] = bitangents[smoothgroups[vindex]];
         vertices[vindex].n = normals[vindex].Normalized();
         const vec3_t& n = vertices[vindex].n;
         vec3_t t = tangents[vindex];
@@ -488,6 +452,15 @@ static bool kdbin_compare_vertex_and_uv(const bspbin_vertex_t& vA,
     return vA.v.Equals(vB.v, epsilon) &&
            (fabsf(vA.tu-vB.tu) < epsilon) &&
            (fabsf(vA.tv-vB.tv) < epsilon);
+}
+
+// The same for the lightmap. A lightmap contains every triangle of the level,
+// so small differences are important here.
+static bool kdbin_compare_lightmap(const bspbin_vertex_t& vA, const bspbin_vertex_t& vB)
+{
+    const float epsilon = 0.00005f;
+    return fabsf(vA.tlightu-vB.tlightu) < epsilon &&
+           fabsf(vA.tlightv-vB.tlightv) < epsilon;
 }
 
 static int kdbin_getnodes(const CKDTree& tree,
@@ -597,7 +570,6 @@ bool CKDTree::WriteToBinary(const std::string filepath)
     unsigned int i, j;
     int k;
     FILE* f = fopen(filepath.c_str(), "wb");
-    assert(f);
     if(!f)
         return false;
 
@@ -606,6 +578,7 @@ bool CKDTree::WriteToBinary(const std::string filepath)
     std::vector<bspbin_node_t> nodes;
     std::vector<bspbin_triangle_t> triangles;
     std::vector<bspbin_vertex_t> vertices;
+    std::vector<int> smoothgroups; // vertices with the same number share their normal and tangent
     std::vector<bspbin_spawn_t> spawnpoints;
     std::vector<bspbin_leaf_t> leafs;
 
@@ -646,19 +619,24 @@ bool CKDTree::WriteToBinary(const std::string filepath)
             }
 
             // try to reuse vertices for several faces
+            int smooth = -1;
             for(k = vertices.size()-1; k >= 0; k--)
             {
                 if(kdbin_compare_vertex_and_uv(vertices[k],
                                                thisvertex,
                                                lynxmath::EPSILON))
                 {
-                    break;
+                    if(smooth < 0)
+                        smooth = smoothgroups[k];
+                    if(kdbin_compare_lightmap(vertices[k], thisvertex))
+                        break;
                 }
             }
             if((size_t)k >= vertices.size()) // no matching vertex found
             {
                 vertices.push_back(thisvertex);
                 k = vertices.size()-1;
+                smoothgroups.push_back(smooth < 0 ? k : smooth);
             }
             thistriangle.v[j] = k;
         }
@@ -686,7 +664,6 @@ bool CKDTree::WriteToBinary(const std::string filepath)
     for(iter = m_spawnpoints.begin(); iter != m_spawnpoints.end(); iter++)
     {
         bspbin_spawn_t spawn;
-        memset(&spawn, 0, sizeof(spawn));
         spawn.point = iter->origin;
         spawn.rot = iter->rot;
         spawnpoints.push_back(spawn);
@@ -694,11 +671,12 @@ bool CKDTree::WriteToBinary(const std::string filepath)
 
     // Create tangent vectors for each vertex
     fprintf(stderr, "Creating tangent vectors\n");
-    kdbin_create_tangents(vertices, triangles);
+    kdbin_create_tangents(vertices, triangles, smoothgroups);
 
     if(leafs.size() < 1)
     {
         fprintf(stderr, "KD-Tree error: leaf count < 1\n");
+        fclose(f);
         return false;
     }
 
@@ -804,8 +782,7 @@ CKDTree::CKDNode::CKDNode(CKDTree* tree, const std::vector<int>& trianglesIn, co
     if(recursionDepth > KDTREE_MAX_RECURSION_DEPTH)
     {
         fprintf(stderr, "Unable to compile polygon soup. Recursion depth too deep: %i.", recursionDepth);
-        assert(0);
-        exit(0);
+        exit(EXIT_FAILURE);
     }
 
     tree->m_nodecount++; // even if this ends up as a leaf, we count it as a node
@@ -989,8 +966,7 @@ void CKDTree::CKDNode::CalculateSphere(const CKDTree* tree, const std::vector<in
     if(m_sphere > MAX_TRACE_DIST)
     {
         fprintf(stderr, "Level geometry too large. Scale down the level. Max. distance: %f\n", MAX_TRACE_DIST);
-        assert(0);
-        exit(0);
+        exit(EXIT_FAILURE);
     }
 }
 

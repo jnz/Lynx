@@ -1,0 +1,11 @@
+#version 330 core
+
+// Full screen triangle, without any vertex buffer
+
+out vec2 fragtexcoord;
+
+void main()
+{
+    fragtexcoord = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(fragtexcoord * 2.0 - 1.0, 0.0, 1.0);
+}

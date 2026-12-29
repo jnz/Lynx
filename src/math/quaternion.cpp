@@ -119,7 +119,7 @@ quaternion_t quaternion_t::Inverse() const
 
 void quaternion_t::Normalize()
 {
-    const float abssqr = x*x + y*y* + z*z + w*w;
+    const float abssqr = x*x + y*y + z*z + w*w;
     //check if it makes sense to normalize
     if(fabsf(abssqr) > lynxmath::EPSILON &&      // can't normalize 0 quaternion
        fabsf(abssqr - 1.0f) > lynxmath::EPSILON) // already at length 1
@@ -141,7 +141,7 @@ quaternion_t quaternion_t::Normalized() const
 
 bool quaternion_t::IsNormalized() const
 {
-    return (fabsf(x*x + y*y* + z*z + w*w - 1.0f) < lynxmath::EPSILON);
+    return (fabsf(x*x + y*y + z*z + w*w - 1.0f) < lynxmath::EPSILON);
 }
 
 // compute w from x, y, z, assuming a normal quaternion
@@ -163,15 +163,6 @@ quaternion_t quaternion_t::operator *(const quaternion_t &q) const
     const float rz = (x * q.y) - (y * q.x) + (w * q.z) + (z * q.w);
 
     return quaternion_t(rx, ry, rz, rw);
-}
-
-quaternion_t quaternion_t::operator =(const quaternion_t &q)
-{
-    x=q.x;
-    y=q.y;
-    z=q.z;
-    w=q.w;
-    return *this;
 }
 
 bool operator == (const quaternion_t& a, const quaternion_t& b)

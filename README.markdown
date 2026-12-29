@@ -7,7 +7,7 @@ If zombies won't convince you, there are some other features:
 - Multiplayer with robust smooth network latency interpolation
 - Network compression (delta compression and PPM range coder)
 - Multiplatform support (Windows, Mac OS X, Linux)
-- OpenGL 2.0
+- OpenGL 3.3 (core profile)
 - Per-pixel lighting
 - Shadow mapping (dynamic)
 - Light mapping (precalculated)
@@ -22,79 +22,236 @@ If zombies won't convince you, there are some other features:
 ![lynxmd5][1]
 ![lynxmenu][2]
 
+Controls
+========
+
+- W, A, S, D: move, space: jump, mouse: look
+- Left mouse button: fire, right mouse button: aim over
+  the sights (hold it), or zoom with the sniper rifle. This is more precise, but you
+  are a bit slower
+- R: reload, L: flashlight (only in levels with lamps)
+- F: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
+  have two of them, every box with ammo contains another one
+- Tab: scoreboard, Esc: menu
+- 1: pistol, 2: MP5, 3: shotgun, 4: double shotgun, 5: rocket launcher,
+  6: sniper rifle (goes through up to 10 zombies), 7: K98 (up to 4), 8: grenade launcher. You start
+  with pistol and MP5, the others are somewhere in the level. The two rifles have a faint bullet trail. The double
+  shotgun kills up to four zombies in a row, but only at a short distance
+- The pistol is ready at once, aims on its own while you shoot, and is loaded again
+  after 10 seconds in the holster. The left Ctrl key takes the pistol, and the
+  weapon before it if you press it again
+- Mouse wheel: next and previous weapon
+- The grenade launcher has three shots. The grenades explode at the first zombie, or
+  two seconds after the shot. Keep away, they hurt you, too
+- Bullets go through thin walls and lose damage there: K98 up to 45 cm, sniper rifle
+  70 cm, MP5 20 cm, pistol 15 cm, shotguns 10 cm
+- A shot in the leg makes a zombie slow
+- The key next to the 1 (^ or ~): console
+
+*Settings* in the menu changes the keys, mouse, volume, field of view, player
+name, fullscreen mode and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
+*game/game.cfg*.
+
+Type *help* in the console for a list of the commands. The name of a setting
+from *game/game.cfg* shows its value, *volume 50* changes it until the game
+ends. The cheats only work if the host of the game allows them with
+*sv_cheats 1*: *iddqd* (god mode) and *idkfa* (all weapons and ammo). The host
+can also change the gravity then: *sv_gravity 25* is a quarter of the normal
+one (100).
+
+Commands for the console:
+
+- *connect <address>*, *connect <address>:<port>*, *reconnect*, *disconnect*
+- *name <name>*, also in the menu
+- *say <text>*: chat, or press T
+- *kill*: give up, if you are stuck
+- *help*: all commands
+
+If the connection is lost, the game tries to connect again. Points, weapons and
+health are still there, if you are back within five minutes.
+
+Multiplayer server: *sv_password* is the password to join. The players enter it
+with *password <password>* before they connect. With *sv_adminpassword* and
+*admin <password>* a player can use *kick <name>*, *map <level>*, *restart* and
+change the *sv_* settings. The player who hosts a game is always the admin. The
+passwords are not encrypted on the way, so don't use an important one. The port
+is UDP 9999.
+
+The zombies are coming in waves. The settings are in *game/game.cfg*:
+
+- *sv_waves*: 1 = waves, 0 = always the same number of zombies
+- *sv_zombies*: size of the first wave (or the constant number)
+- *volumetricfog*: 0 = off, 1 = fast, 2 = best
+- *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
+- *sv_maxzombies*: max. number of zombies in the level at the same time
+- *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
+  appear in the pause between two waves, where nobody is, and stay until someone
+  takes them. 0 = none, then the end of a wave refills the ammo
+- *sv_healthpacks*: medkits (+50 health), plus one for every second player. They
+  appear like the ammo
+- *sv_weapons*: weapons to find in the pause, plus one for every other player
+- *sv_zombiesizes*: 1 = small and tall zombies. Tall ones have more health
+- *sv_bodies*: number of dead zombies that stay until the pause
+- *weaponbob*: 1 = the weapon moves with your steps, 0 = off
+- *volume*: 0 to 100, the default is 80
+- *showfps*: 1 = frames per second in the upper right corner
+- *netgraph*: 1 = state of the connection: ping, lost packets, traffic, size of
+  the snapshots (red: lost, yellow: late), interpolation and lag compensation
+- *puddles*: 1 = water on the floor with reflections (needs *hdr*), 0 = off
+- *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting
+
+The sounds are made by *tools/sounds.py* from free recordings (CC0), see
+*game/baselynx/sound/sources.txt*. The sources of everything else are in
+*sources.txt*.
+
 Dependencies
 ============
 
-Software
---------
-
-On Linux and Mac OS X, the project is using cmake to generate
-a build environment for the project. On Windows, you can use
-the Visual Studio project files.
-
-- cmake [http://www.cmake.org/](http://www.cmake.org/)
-
-
-External Libraries
-------------------
-
-Download and install the following libraries:
-
-- SDL 1.2.x Development Library: [http://www.libsdl.org/download-1.2.php](http://www.libsdl.org/download-1.2.php)
-- SDL mixer 1.2.x Development Library: [http://www.libsdl.org/projects/SDL_mixer/](http://www.libsdl.org/projects/SDL_mixer/)
-- GLEW Library: [http://glew.sourceforge.net/](http://glew.sourceforge.net/)
+- A C++17 compiler
+- CMake 3.16 or newer: [https://cmake.org/](https://cmake.org/)
+- SDL 3: [https://www.libsdl.org/](https://www.libsdl.org/)
+- SDL_mixer 3: [https://github.com/libsdl-org/SDL_mixer](https://github.com/libsdl-org/SDL_mixer)
+- GLEW: [https://glew.sourceforge.net/](https://glew.sourceforge.net/)
+- A graphics card with OpenGL 3.3
 
 SDL is used for the cross-platform low level access to audio, keyboard, mouse
 and 3D hardware. SDL mixer is a cross-platform audio mixer library.
 GLEW is the OpenGL Extension Wrangler Library and is used to access OpenGL
-extensions.
+extensions. ENet (network) and the image loader from SOIL (textures) are included.
 
-Compile Lynx on Windows
-=======================
+Compile Lynx
+============
 
-Use the Visual Studio 2010 project file
+Linux
+-----
 
-> lynx.sln
+Arch Linux / CachyOS:
 
-And compile the project. Make sure you have the libraries in path.
+    sudo pacman -S git base-devel cmake sdl3 sdl3_mixer glew
 
-Compile Lynx on Linux and Mac OS X
-==================================
+Ubuntu 26.10 or newer:
 
-Download Lynx from Github
+    sudo apt install git g++ cmake libglew-dev libsdl3-dev libsdl3-mixer-dev
 
-> git clone https://github.com/jnz/Lynx.git lynx
+Older versions of Ubuntu don't have all the packages, see below. Then:
 
-> cd lynx
+    git clone https://github.com/jnz/Lynx.git lynx
+    cd lynx
+    cmake -B build
+    cmake --build build -j
 
-Create a build directory in the lynx folder
+### Ubuntu 26.04 and 24.04
 
-> mkdir build
+Ubuntu 26.04 has no package for SDL_mixer 3, Ubuntu 24.04 has none for SDL 3
+either. They have to be compiled once, before Lynx.
 
-> cd build
+Only Ubuntu 26.04:
 
-Run CMake from the build/ folder
+    sudo apt install git g++ cmake libglew-dev libsdl3-dev
 
-> cmake ../
+Only Ubuntu 24.04:
 
-This will create a Makefile
+    sudo apt install git g++ cmake pkg-config libglew-dev libasound2-dev \
+        libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+        libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+        libxkbcommon-dev libwayland-dev libdecor-0-dev libegl-dev libgles-dev \
+        libdrm-dev libgbm-dev libdbus-1-dev libudev-dev
+    git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL.git
+    cmake -S SDL -B SDL/build -DCMAKE_BUILD_TYPE=Release
+    cmake --build SDL/build -j
+    sudo cmake --install SDL/build
 
-> make
+Both (Lynx only needs Ogg Vorbis, so all the other formats are off):
 
-This will create the client executable *lynx3d*
+    git clone --depth 1 -b release-3.2.6 https://github.com/libsdl-org/SDL_mixer.git
+    cmake -S SDL_mixer -B SDL_mixer/build -DCMAKE_BUILD_TYPE=Release \
+        -DSDLMIXER_VENDORED=OFF -DSDLMIXER_FLAC=OFF -DSDLMIXER_MP3=OFF \
+        -DSDLMIXER_MIDI=OFF -DSDLMIXER_MOD=OFF -DSDLMIXER_GME=OFF \
+        -DSDLMIXER_OPUS=OFF -DSDLMIXER_WAVPACK=OFF \
+        -DSDLMIXER_VORBIS_VORBISFILE=OFF
+    cmake --build SDL_mixer/build -j
+    sudo cmake --install SDL_mixer/build
+    sudo ldconfig
 
-> lynx/build/src/lynx3d (game client and server)
+Windows
+-------
 
-And a dedicated server module *lynx3dsv*
+You need [Visual Studio](https://visualstudio.microsoft.com/) with the workload
+*Desktop development with C++* (CMake is included) and
+[Git](https://git-scm.com/). The libraries come from
+[vcpkg](https://vcpkg.io/). Open the *x64 Native Tools Command Prompt* of Visual
+Studio, and install them once:
 
-> lynx/build/src/lynx3dsv (dedicated server)
+    git clone https://github.com/microsoft/vcpkg.git C:\vcpkg
+    C:\vcpkg\bootstrap-vcpkg.bat
+    C:\vcpkg\vcpkg install sdl3 sdl3-mixer glew --triplet x64-windows
 
-Copy these files (lynx3d and lynx3dsv) to the game directory:
+Then compile Lynx:
 
-> lynx/game
+    set CMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+    git clone https://github.com/jnz/Lynx.git lynx
+    cd lynx
+    cmake -B build
+    cmake --build build --config Release
 
-The game folder contains the *baselynx* folder, where all the resources are
-stored.
+The programs and their .dll files are in *build\Release*. Start the game in the
+*game* folder:
+
+    cd game
+    ..\build\Release\lynx3d.exe
+
+The *set* line is only valid for this window. *tools/release.py* needs it, too. If
+CMake doesn't find the libraries, delete the *build* folder and start again with
+this line.
+
+Result
+------
+
+This will create:
+
+- *lynx3d* (game client and server)
+- *lynx3dsv* (dedicated server)
+- *kdcompile* (level compiler)
+
+Run Lynx
+========
+
+The working directory has to be the *game* folder. It contains the config file
+*game.cfg* and the *baselynx* folder, where all the resources are stored.
+
+> cd game
+
+> ../build/lynx3d
+
+> ../build/lynx3dsv 9999 urban/urban.lbsp (dedicated server: port, level)
+
+All the files of *baselynx* can also be in a single archive, as in Quake 3:
+
+> python3 tools/pack.py
+
+This creates *game/baselynx/pak0.pk3*, a zip file with another name. To give the
+game to somebody, this file, *game.cfg* and the program are enough. Every .pk3
+file in *baselynx* is loaded in alphabetical order, the last one counts. Normal
+files in the folders have priority over all of them, so remove *pak0.pk3* or
+keep it, it doesn't matter while you change something. Only files that git knows
+are packed. *--level name* adds another level, *--all* adds everything.
+
+A complete package for other people, with the programs, the libraries and a new
+*pak0.pk3*, is made by
+
+> python3 tools/release.py
+
+It is in the folder *release* then. It works on Linux and Windows, always for the
+system it runs on. Linux: *start.sh* starts the game. The other computer needs a
+distribution that is about as new as this one.
+
+Tests
+=====
+
+> ctest --test-dir build --output-on-failure
+
+Use *-DLYNX_SANITIZE=ON* to build with the address and undefined behavior
+sanitizer (GCC and Clang).
 
 Create a level in Lynx
 ======================
@@ -109,13 +266,84 @@ helper program.  kdcompile reads the .obj file and writes a Lynx compatible
 
 > kdcompile mylevel.obj mylevel.lbsp
 
-If you have a lightmap available, you need to place the same geometry in a
-lightmap.obj file, but with lightmap texture coordinates.
-The lightmap itself is stored in the *lightmap.jpg* texture.
+Lightmaps
+---------
 
-Currently I am using the *gile[s]* radiosity lightmapper
-to create lightmaps.
-Link: [http://www.frecle.net/index.php?show=giles.about](http://www.frecle.net/index.php?show=giles.about)
+A lightmap is optional. It is a picture (*lightmap.jpg*, in the folder of the
+level) with the light on every surface, calculated in advance. If the level has
+a *lights.txt* (see below), the lamps and their shadows are calculated while you
+play, and the lightmap is only the indirect light. Without a lightmap, the
+indirect light is the same everywhere.
+
+Lynx doesn't calculate lightmaps on its own. The ones of *urban* and *urban2* are
+made by *tools/q2bsp2obj.py*, it takes the light that is stored in a Quake 2
+level. *testlvl* has none, only a *lights.txt*.
+
+For a lightmap from another program, kdcompile needs a second .obj file with the
+name *lightmap.obj* in the current folder. It is the same geometry, but with the
+texture coordinates of the lightmap. Both files need the same number of *vt*
+lines in the same order, because the coordinates are matched by their index.
+Many exporters merge equal coordinates, then kdcompile says *Lightmap does not
+match level geometry*.
+
+Materials and lamps
+-------------------
+
+Two optional files in the folder of the level:
+
+*materials.txt* replaces textures with PBR materials from
+*game/baselynx/material* (see the README.txt there). The last number is only
+for lamps:
+
+> texture material scale [brightness]
+
+*lights.txt* contains the lamps with real shadows and the fog. The lightmap is
+then only used as indirect light. A new level only needs this file, no lightmap:
+
+> ambient 0.9
+> fog density r g b
+> light x y z radius r g b
+> glass texture (this surface has no shadow, e.g. a window in the roof)
+
+*ladders.txt* contains the ladders. Every line is a box and the direction from the
+player to the ladder (1 0, -1 0, 0 1 or 0 -1 for x and z). A ladder that can be used
+from both sides needs two lines:
+
+> ladder minx miny minz maxx maxy maxz dirx dirz
+
+Quake 2 levels
+--------------
+
+Surfaces with *sky* in the name of the texture are a window to the sky. If the
+folder of the material has a *sky.jpg* (360° x 180° panorama), it is
+shown there. *tools/sky.py* makes the night sky of the city.
+
+*tools/q2bsp2obj.py* converts a Quake 2 level (.bsp) to the .obj, lightmap,
+lights.txt and ladders.txt files. Start it without arguments to see how it works.
+
+Weapons
+-------
+
+The scripts in *tools/weapons* build all weapons with Blender: arms, shapes, PBR textures and animations. See
+*tools/weapons/HOWTO.md*. The hands (MakeHuman) and the scanned materials
+(ambientCG) are CC0.
+
+A weapon can have *idle*, *fire*, *reload* and *raise*. Only *idle* is necessary.
+*reload* and *raise* are played as fast as the times in *src/Weapon.cpp* demand.
+
+The figure of the players is made by *tools/player/figure.py* and
+*tools/player/animate.py*, the zombies by the scripts in *tools/zombie*.
+
+*tools/gibs.py* writes the pieces of the zombies, *tools/font.py* the font of the
+game. The font is Oswald (SIL Open Font License).
+
+License
+=======
+
+Lynx is free software under the GNU General Public License, version 3, see
+*LICENSE*. This is not valid for the work of other people: libraries, levels,
+scans, sounds and the font have their own licenses, see *sources.txt*. The levels
+*urban* and *urban2* belong to their author, John "Gerbil!" Parish.
 
 [1]: http://www.zwiener.org/pics/lynx3d/lynx_md5.png
 [2]: http://www.zwiener.org/pics/lynx3d/lynx_m.png

@@ -1,13 +1,44 @@
 #include <assert.h>
 #include <string.h>
+#include <math.h>
+#include <algorithm>
+#include "lynx.h"
+#include "math/mathconst.h"
 #include "ClientHUD.h"
+
+#define AIM_TIME            0.16f   // s
+#define AIM_TIME_SIDEARM    (0.001f*(SIDEARM_DRAW_TIME - 10))
+#define AIM_MOUSE           0.8f    // slower than the picture
 
 CClientHUD::CClientHUD(void)
 {
     m_model = NULL;
+    m_startreload = false;
     score = 0;
     health = 0;
-    weapon_animation = ANIMATION_IDLE;
+    weapon = WEAPON_NONE;
+    clip = 0;
+    reserve = 0;
+    reloading = 0;
+    for(uint8_t& count : throwables)
+        count = 0;
+    shots = 0;
+    straight = 0;
+    hits = 0;
+    headshots = 0;
+    healed = supplied = 0;
+    healtime = supplytime = killtime = 0.0f;
+    kills = 0;
+    m_known = false;
+    wavestate = WAVE_OFF;
+    wave = 0;
+    enemies = 0;
+    countdown = 0;
+    zoom = 0;
+    aimkey = false;
+    aim = aimzoom = aimhold = throwing = 0.0f;
+    flashlight = true;
+    showscores = false;
 }
 
 CClientHUD::~CClientHUD(void)
@@ -15,31 +46,145 @@ CClientHUD::~CClientHUD(void)
 
 }
 
+float CClientHUD::GetAimSize() const
+{
+    const sight_t* sight = sight_t::Get(weapon);
+    return sight ? sight->zoom : 1.0f;
+}
+
+float CClientHUD::GetFOV() const
+{
+    static const float fov[ZOOM_LEVELS] = { 0.0f, 35.0f, 14.0f };
+    if(zoom > 0)
+        return fov[zoom];
+    const float size = 9.0f/16.0f*(1.0f + (GetAimSize() - 1.0f)*aimzoom); // of the picture
+    return 2.0f*atanf(tanf(0.5f*GetFOVSetting()*lynxmath::DEGTORAD)*size)*lynxmath::RADTODEG;
+}
+
+int CClientHUD::GetFOVSetting()
+{
+    return std::max(FOV_MIN, std::min(CLynx::cfg.GetVarAsInt("fov", FOV_DEFAULT, true), FOV_MAX));
+}
+
+float CClientHUD::GetMouseScale() const
+{
+    return zoom > 0 ? GetFOV()/90.0f : 1.0f + (AIM_MOUSE*GetAimSize() - 1.0f)*aimzoom;
+}
+
+void CClientHUD::UpdateAim(const float dt)
+{
+    const bool possible = !reloading && health > 0 && sight_t::Get(weapon);
+    const float step = dt/AIM_TIME;
+    const float faster = GetWeapon()->IsSidearm() ? dt/AIM_TIME_SIDEARM : step;
+    aim = std::max(0.0f, std::min(aim + (possible && (aimkey || aimhold > 0.0f) ? faster : -step), 1.0f));
+    aimzoom = std::max(0.0f, std::min(aimzoom + (possible && aimkey ? step : -step), 1.0f));
+    aimhold = std::max(0.0f, aimhold - dt);
+    throwing = std::max(0.0f, throwing - dt);
+    killtime = std::max(0.0f, killtime - dt);
+    healtime = std::max(0.0f, healtime - dt);
+    supplytime = std::max(0.0f, supplytime - dt);
+}
+
 void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* resman)
 {
     if(write)
     {
-        stream->WriteString(weapon);
-        stream->WriteInt16(weapon_animation);
         stream->WriteInt16(score);
         stream->WriteChar(health);
+        stream->WriteBYTE(weapon);
+        stream->WriteBYTE(clip);
+        stream->WriteInt16(reserve);
+        stream->WriteBYTE(reloading);
+        for(const uint8_t count : throwables)
+            stream->WriteBYTE(count);
+        stream->WriteBYTE(shots);
+        stream->WriteBYTE(straight);
+        stream->WriteBYTE(hits);
+        stream->WriteWORD(headshots);
+        stream->WriteBYTE(healed);
+        stream->WriteBYTE(supplied);
+        stream->WriteBYTE(wavestate);
+        stream->WriteBYTE(wave);
+        stream->WriteWORD(enemies);
+        stream->WriteBYTE(countdown);
     }
     else
     {
-        std::string newweapon;
-        animation_t newanimation;
+        const uint8_t oldweapon = weapon;
+        const uint8_t oldshots = shots;
+        const uint8_t oldreloading = reloading;
+        const uint8_t oldclip = clip;
+        const int16_t oldscore = score;
+        const uint8_t oldhealed = healed;
+        const uint8_t oldsupplied = supplied;
 
-        stream->ReadString(&newweapon);
-        stream->ReadInt16(&newanimation);
         stream->ReadInt16(&score);
         stream->ReadChar(&health);
-
-        if(newweapon != weapon || newanimation != weapon_animation)
+        stream->ReadBYTE(&weapon);
+        stream->ReadBYTE(&clip);
+        stream->ReadInt16(&reserve);
+        stream->ReadBYTE(&reloading);
+        for(uint8_t& count : throwables)
         {
-            weapon_animation = newanimation;
-            weapon = newweapon;
-            UpdateModel(resman);
+            const uint8_t oldcount = count;
+            stream->ReadBYTE(&count);
+            if(count + 1 == oldcount && health > 0)
+                throwing = 0.001f*THROW_TIME - 0.15f; // it needs some time to come back
         }
+        stream->ReadBYTE(&shots);
+        stream->ReadBYTE(&straight);
+        stream->ReadBYTE(&hits);
+        stream->ReadWORD(&headshots);
+        stream->ReadBYTE(&healed);
+        stream->ReadBYTE(&supplied);
+        stream->ReadBYTE(&wavestate);
+        stream->ReadBYTE(&wave);
+        stream->ReadWORD(&enemies);
+        stream->ReadBYTE(&countdown);
+
+        if(weapon >= WEAPON_COUNT)
+            weapon = WEAPON_NONE;
+        // After a reconnect, the score of the last game is not a kill
+        if(m_known && score > oldscore)
+        {
+            kills = (killtime > 0.0f ? kills : 0) + score - oldscore;
+            killtime = KILL_TIME;
+        }
+        else if(score < oldscore)
+            killtime = 0.0f;
+        m_known = true;
+        if(healed != oldhealed && health > 0)
+            healtime = PICKUP_TIME;
+        if(supplied != oldsupplied && health > 0)
+            supplytime = PICKUP_TIME;
+        if(weapon != oldweapon)
+            aimhold = 0.0f;
+        else if(shots != oldshots && GetWeapon()->IsSidearm())
+            aimhold = 0.001f*SIDEARM_AIM_TIME;
+        if(weapon != oldweapon)
+            UpdateModel(resman);
+        else if(shots != oldshots && m_model)
+        {
+            // start again, even if the last shot is not finished. After
+            // that, the model goes back to the idle animation.
+            m_model_state.blendtime = 0.04f;
+            m_model->SetAnimation(&m_model_state, ANIMATION_NONE);
+            m_model->SetAnimation(&m_model_state, clip == 0 && m_model->HasAnimation(ANIMATION_FIRE_EMPTY) ? ANIMATION_FIRE_EMPTY : ANIMATION_FIRE);
+        }
+        // Often, this is in the same packet as the last shot
+        if(!reloading)
+            m_startreload = false;
+        else if(!oldreloading || weapon != oldweapon)
+            m_startreload = HasReloadAnimation();
+        else if(GetWeapon()->reloadsingle && clip > oldclip && HasReloadAnimation())
+        {
+            // the next shell
+            m_model_state.blendtime = 0.08f;
+            m_model->SetAnimation(&m_model_state, ANIMATION_NONE);
+            m_model->SetAnimation(&m_model_state, ANIMATION_RELOAD);
+        }
+        if(!GetWeapon()->scope || reloading || health <= 0)
+            zoom = 0;
     }
 }
 
@@ -49,13 +194,41 @@ void CClientHUD::UpdateModel(CResourceManager* resman)
     if(!resman)
         return;
 
-    CModelMD5* resmodel = (CModelMD5*)resman->GetModel(CLynx::GetBaseDirModel() + weapon);
+    m_model = NULL;
+    if(weapon == WEAPON_NONE)
+        return;
+    CModelMD5* resmodel = (CModelMD5*)resman->GetModel(CLynx::GetBaseDirModel() + GetWeapon()->resource);
     if(resmodel)
     {
         m_model = resmodel;
+        m_model_state.skel.clear(); // no smooth change from the old weapon
+        m_model_state.blendtime = 0.15f;
         m_model->SetAnimation(&m_model_state, ANIMATION_NONE); // hackisch
-        m_model->SetAnimation(&m_model_state, weapon_animation);
+        m_model->SetAnimation(&m_model_state,
+                              m_model->HasAnimation(ANIMATION_RAISE) ? ANIMATION_RAISE : ANIMATION_IDLE);
     }
+}
+
+void CClientHUD::Animate(float dt)
+{
+    if(!m_model)
+        return;
+    if(m_startreload && m_model_state.animation == ANIMATION_IDLE)
+    {
+        m_startreload = false;
+        m_model_state.blendtime = 0.15f;
+        m_model->SetAnimation(&m_model_state, clip == 0 && m_model->HasAnimation(ANIMATION_RELOAD_EMPTY) ? ANIMATION_RELOAD_EMPTY : ANIMATION_RELOAD);
+    }
+    m_model->Animate(&m_model_state, dt*GetAnimationSpeed(m_model, m_model_state.animation, GetWeapon()));
+}
+
+float CClientHUD::GetAnimationSpeed(const CModelMD5* model, animation_t animation, const weapon_t* weapon)
+{
+    if(animation == ANIMATION_RELOAD || animation == ANIMATION_RELOAD_EMPTY)
+        return model->GetAnimationTime(animation)*1000.0f/weapon->reloadtime;
+    if(animation == ANIMATION_RAISE)
+        return model->GetAnimationTime(animation)*1000.0f/weapon->raisetime;
+    return 1.0f;
 }
 
 void CClientHUD::GetModel(CModelMD5** model, md5_state_t** state)
@@ -65,4 +238,3 @@ void CClientHUD::GetModel(CModelMD5** model, md5_state_t** state)
     if(state)
         *state = &m_model_state;
 }
-

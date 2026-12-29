@@ -1,16 +1,9 @@
 #include "lynx.h"
-#include <SDL/SDL.h>
-#include <iostream>
+#include "Files.h"
 #include <sstream>
 #include <string>
 #include <stdexcept>
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
-#pragma warning(disable: 4244)
 
 CConfig CLynx::cfg; // global config
 
@@ -25,7 +18,8 @@ std::string CLynx::StripFileExtension(std::string path)
     size_t pos;
 
     pos = path.rfind('.');
-    if(pos == std::string::npos)
+    const size_t slash = path.find_last_of("/\\");
+    if(pos == std::string::npos || (slash != std::string::npos && pos < slash)) // the dot of a directory
         return path;
 
     return path.substr(0, pos);
@@ -97,34 +91,13 @@ std::string CLynx::GetRandNumInStr(const char* str, unsigned int maxnumber)
     char tmpstr[512];
 
     assert(strlen(str) < sizeof(tmpstr)-10);
-    sprintf(tmpstr, str, CLynx::random(1, maxnumber));
+    snprintf(tmpstr, sizeof(tmpstr), str, CLynx::random(1, maxnumber));
     return std::string(tmpstr);
 }
 
 std::string CLynx::ReadCompleteFile(const std::string& path)
 {
-    FILE* f = fopen(path.c_str(), "rb");
-    if(!f)
-        return "";
-
-    fseek(f, 0, SEEK_END);
-    const unsigned int fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char* buff = new char[fsize+5]; // 1 byte for the NULL, and 4 bytes so you can sleep better
-    if(!buff)
-        return "";
-
-    if(fread(buff, fsize, 1, f) != 1) // read error
-    {
-        delete[] buff;
-        return "";
-    }
-    buff[fsize] = 0;
-    std::string shader(buff);
-
-    fclose(f);
-    delete[] buff;
-
-    return shader;
+    std::vector<uint8_t> data;
+    CFiles::Read(path, &data);
+    return std::string(data.begin(), data.end());
 }
-

@@ -1,0 +1,29 @@
+// MD5 models: every vertex follows up to 8 joints. The matrices move it from
+// the bind pose to the current pose.
+#define MAX_JOINTS 128 // same value as in Shader.h
+
+layout(location=7) in uvec4 joints0;
+layout(location=8) in uvec4 joints1;
+layout(location=9) in vec4 weights0;
+layout(location=10) in vec4 weights1;
+
+uniform bool skinned;
+layout(std140) uniform Skeleton
+{
+    vec4 jointrows[3*MAX_JOINTS]; // three rows for each matrix
+};
+
+mat3x4 GetSkinMatrix() // the columns are the rows: use vec4*matrix
+{
+    if(!skinned)
+        return mat3x4(1.0); // no movement
+    mat3x4 m = mat3x4(0.0);
+    for(int i=0;i<4;i++)
+    {
+        int a = 3*int(joints0[i]);
+        int b = 3*int(joints1[i]);
+        m += weights0[i]*mat3x4(jointrows[a], jointrows[a+1], jointrows[a+2]);
+        m += weights1[i]*mat3x4(jointrows[b], jointrows[b+1], jointrows[b+2]);
+    }
+    return m;
+}

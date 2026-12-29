@@ -12,6 +12,8 @@ struct menu_engine_callback_t
     bool (*menu_func_host) (const char *levelname, const int svport, const bool join_as_client);
     bool (*menu_func_join) (const char *svaddr, const int port);
     void (*menu_func_quit) ();
+    bool (*menu_func_ingame) (); // is there a game behind the menu?
+    void (*menu_func_fullscreen) (const bool fullscreen);
 };
 
 // every menu item has a func (function) value from here
@@ -25,19 +27,29 @@ typedef enum
     MENU_FUNC_QUIT,
     MENU_FUNC_START_SERVER_AND_CLIENT,
     MENU_FUNC_CONNECT,
-    MENU_FUNC_MAIN
+    MENU_FUNC_MAIN,
+    MENU_FUNC_SETTINGS,
+    MENU_FUNC_KEYS,
+    MENU_FUNC_BIND, // change the key of an action
+    MENU_FUNC_RESETKEYS,
+    MENU_FUNC_CHANGE // the same as the right key
 } menu_function_t;
 
 // how should the menu item behave?
 // if the menu_item is a button, you can only press enter on it.
 // if it is a text field, you can enter something
+// if it is a choice, left and right select one of the options
 typedef enum
 {
     MENU_BUTTON,
-    MENU_TEXT_FIELD
+    MENU_TEXT_FIELD,
+    MENU_CHOICE,
+    MENU_LABEL, // a button without a bitmap: only the text
+    MENU_SETTING // text on the left side, the value of the config variable "fieldid" on the right side
 } menu_item_type_t;
 
 #define MENU_MAX_TEXT_LEN     64
+#define DEFAULT_LEVEL         (CLynx::cfg.GetVarAsStr("level", "testlvl/level1.lbsp", true))
 
 // OpenGL texture + dimension
 struct menu_bitmap_t
@@ -82,6 +94,27 @@ struct menu_item_t
                        textoffset_y(_textoffset_y),
                        fieldid(_fieldid) { readonly = false; }
 
+    // constructor for text without a bitmap, see MENU_LABEL and MENU_SETTING
+    menu_item_t(menu_item_type_t _type,
+                menu_function_t _func,
+                float _x,
+                float _y,
+                float _height,
+                const std::string _text,
+                const std::string _fieldid = "",
+                int _action = 0) :
+                       bitmap(),
+                       type(_type),
+                       func(_func),
+                       x(_x),
+                       y(_y),
+                       text(_text),
+                       textoffset_x(0.0f),
+                       textoffset_y(0.0f),
+                       fieldid(_fieldid),
+                       readonly(false),
+                       action(_action) { bitmap.height = _height; }
+
     menu_bitmap_t bitmap;
     menu_item_type_t type;
     menu_function_t func;
@@ -92,6 +125,7 @@ struct menu_item_t
     float textoffset_y; // draw inner text with this offset. 10 px or something is reasonable
     std::string fieldid; // unique identifier for this field
     bool readonly; // allow text input
+    int action = 0; // action_t for MENU_FUNC_BIND
 };
 
 // every menu has items (something the user can interact with)
@@ -116,6 +150,8 @@ public:
                        menu_engine_callback_t callback);
 
     void          Unload();
+    void          Resize(const unsigned int physical_width,
+                         const unsigned int physical_height);
 
     void          Toggle() { m_visible = !m_visible; }
     bool          IsVisible() const { return m_visible; }
@@ -126,22 +162,38 @@ public:
 
     void          DisplayMain();
     void          DisplayError(const std::string errormsg);
+    bool          IsError() const; // is the error visible?
     void          DisplayLoadingScreen();
 
     void          KeyDown();
     void          KeyUp();
+    void          KeyLeft() { ChangeOption(-1); }
+    void          KeyRight() { ChangeOption(1); }
     void          KeyEnter();
     void          KeyEsc();
-    void          KeyAscii(unsigned char val, bool shift, bool ctrl);
+    void          TextInput(const char* text) /* UTF-8 */;
     void          KeyBackspace();
+
+    // The next key or mouse button is for the selected action
+    bool          IsWaitingForKey() const { return m_visible && m_waitkey; }
+    void          SetKey(const int key); // see CSettings
 
 protected:
     void          RenderGL() const;
+    void          ChangeOption(const int step);
+    void          PlaySound(const std::string& name) const; // from sound/menu
+    void          FindLevels(); // all the levels in the level folder
 
     void          DrawMenu() const;
+    void          DrawLabel(const menu_item_t& item) const;
     void          DrawFontVirtual(std::string text,
                                   float x,
-                                  float y) const;
+                                  float y,
+                                  const float size,
+                                  const vec3_t& color = vec3_t(1.0f, 1.0f, 1.0f),
+                                  const bool shadow = true) const;
+    void          OpenMenu(const int menu, const int cursor = 0);
+    std::string   GetSettingText(const menu_item_t& item) const;
     void          DrawRectVirtual(const menu_bitmap_t& bitmap,
                                   const float x,
                                   const float y) const; // aligned on a virtual screen (800x600)
@@ -179,6 +231,9 @@ private:
     menu_bitmap_t     m_menu_bullet;
 
     std::vector<menu_t> m_menus;
+    std::vector<std::string> m_levels; // e.g. "urban/urban.lbsp"
+    int               m_level; // the selected one
+    bool              m_waitkey;
 
     // animation
     float             m_animation; // time for animations

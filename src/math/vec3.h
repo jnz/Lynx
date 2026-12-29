@@ -2,10 +2,6 @@
 
 #include "mathconst.h"
 #include <assert.h>
-#if defined(WIN32) && defined(_DEBUG)
-#include <float.h>
-#define isnan(x)  (_isnan(x))
-#endif
 
 struct vec3_t
 {
@@ -19,12 +15,9 @@ struct vec3_t
 
     float Abs(void) const;        // absolute value of vector/length
     float AbsSquared(void) const; // absolute value squared
-    float AbsFast(void) const;    // absolute value of vector with fast sqrt
 
     void Normalize(void);
-    void NormalizeFast(void);
     vec3_t Normalized(void) const;
-    vec3_t NormalizedFast(void) const;
     bool IsNormalized() const;
     void SetLength(float length);
     void MaxLength(float length); // if vector length (Abs) is larger than length, set to length
@@ -84,11 +77,6 @@ LYNX_INLINE float vec3_t::Abs(void) const
     return lynxmath::Sqrt(x*x+y*y+z*z);
 }
 
-LYNX_INLINE float vec3_t::AbsFast(void) const
-{
-    return lynxmath::SqrtFast(x*x+y*y+z*z);
-}
-
 LYNX_INLINE float vec3_t::AbsSquared(void) const
 {
     return x*x+y*y+z*z;
@@ -97,43 +85,25 @@ LYNX_INLINE float vec3_t::AbsSquared(void) const
 LYNX_INLINE void vec3_t::Normalize(void)
 {
     const float abssqr = x*x+y*y+z*z;
+    if(abssqr <= 0.0f) // a null vector has no direction, leave it as it is
+        return;
 
-    assert(!IsNullEpsilon());
-    //if(abssqr > lynxmath::EPSILON)
-    //{
-        const float ilength = lynxmath::InvSqrt(abssqr);
-        x *= ilength;
-        y *= ilength;
-        z *= ilength;
-    //}
-}
-
-LYNX_INLINE void vec3_t::NormalizeFast(void)
-{
-    const float abssqr = x*x+y*y+z*z;
-
-    assert(abssqr > lynxmath::EPSILON);
-    //if(abssqr > lynxmath::EPSILON)
-    //{
-        const float ilength = lynxmath::InvSqrtFast(abssqr);
-        x *= ilength;
-        y *= ilength;
-        z *= ilength;
-    //}
+    const float ilength = lynxmath::InvSqrt(abssqr);
+    x *= ilength;
+    y *= ilength;
+    z *= ilength;
 }
 
 LYNX_INLINE void vec3_t::SetLength(float scalelen)
 {
     const float length = Abs();
+    if(length <= 0.0f)
+        return;
 
-    assert(length > lynxmath::EPSILON);
-    //if(length > lynxmath::EPSILON)
-    //{
-        const float ilength = scalelen/length;
-        x *= ilength;
-        y *= ilength;
-        z *= ilength;
-    //}
+    const float ilength = scalelen/length;
+    x *= ilength;
+    y *= ilength;
+    z *= ilength;
 }
 
 // if vector length (Abs) is larger than length, set to length
@@ -152,19 +122,9 @@ LYNX_INLINE void vec3_t::MaxLength(float length)
 
 LYNX_INLINE vec3_t vec3_t::Normalized(void) const
 {
-    const float len = Abs();
-    assert(len > lynxmath::EPSILON);
-    //if(len < lynxmath::EPSILON)
-        //return vec3_t(0.0f, 0.0f, 0.0f);
-    const float ilen = 1.0f/len;
-    return vec3_t(x*ilen, y*ilen, z*ilen);
-}
-
-LYNX_INLINE vec3_t vec3_t::NormalizedFast(void) const
-{
-    const float ilen = 1.0f/AbsFast();
-    assert(!isnan(ilen));
-    return vec3_t(x*ilen, y*ilen, z*ilen);
+    vec3_t v(*this);
+    v.Normalize();
+    return v;
 }
 
 LYNX_INLINE bool vec3_t::IsNormalized() const

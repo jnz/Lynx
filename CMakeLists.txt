@@ -1,10 +1,164 @@
-project(lynx3d)
+cmake_minimum_required(VERSION 3.16)
+project(lynx3d VERSION 0.3 LANGUAGES C CXX)
 
-# States that CMake required version must be >= 2.6
-cmake_minimum_required(VERSION 2.6)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
 
-set(CMAKE_BUILD_TYPE DEBUG)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_subdirectory(src)
-add_subdirectory(kdcompile)
+option(LYNX_SANITIZE "Build with address and undefined behavior sanitizer" OFF)
+if(LYNX_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
 
+set(OpenGL_GL_PREFERENCE GLVND)
+find_package(OpenGL REQUIRED)
+find_package(GLEW REQUIRED)
+find_package(SDL3 REQUIRED CONFIG)
+find_package(SDL3_mixer REQUIRED CONFIG)
+
+# ---------------------------------------------------------------------------
+# Third party code
+
+# Only the image loader of SOIL, the OpenGL part doesn't work with a core profile
+add_library(soil STATIC soil/src/stb_image_aug.c)
+target_include_directories(soil SYSTEM PUBLIC soil/src)
+
+add_library(enet STATIC
+    enet/callbacks.c
+    enet/compress.c
+    enet/host.c
+    enet/list.c
+    enet/packet.c
+    enet/peer.c
+    enet/protocol.c
+    enet/unix.c
+    enet/win32.c)
+target_include_directories(enet SYSTEM PUBLIC enet/include)
+if(WIN32)
+    target_link_libraries(enet PUBLIC ws2_32 winmm)
+else()
+    target_compile_definitions(enet PRIVATE
+        HAS_FCNTL=1 HAS_POLL=1 HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1
+        HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
+endif()
+
+# ---------------------------------------------------------------------------
+# Lynx
+
+add_library(lynxflags INTERFACE)
+if(MSVC)
+    target_compile_options(lynxflags INTERFACE /W3 /utf-8 /wd4244 /wd4305)
+    target_compile_definitions(lynxflags INTERFACE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+    target_compile_options(lynxflags INTERFACE -Wall -Wextra -Wno-unused-parameter)
+endif()
+
+# Basic stuff without any dependencies
+add_library(lynxbase STATIC
+    src/Config.cpp
+    src/Files.cpp
+    src/lynx.cpp
+    src/math/matrix.cpp
+    src/math/plane.cpp
+    src/math/quaternion.cpp
+    src/math/vec3.cpp)
+target_include_directories(lynxbase PUBLIC src)
+target_link_libraries(lynxbase PUBLIC lynxflags)
+
+# Everything that client and server have in common
+add_library(lynxcore STATIC
+    src/BSPLevel.cpp
+    src/ClientHUD.cpp
+    src/Settings.cpp
+    src/ClientInfo.cpp
+    src/Decals.cpp
+    src/Draw.cpp
+    src/Frustum.cpp
+    src/GameLogic.cpp
+    src/GameObj.cpp
+    src/GameObjPlayer.cpp
+    src/GameObjProjectile.cpp
+    src/GameObjRocket.cpp
+    src/GameObjThrown.cpp
+    src/GameObjZombie.cpp
+    src/GameZombie.cpp
+    src/Casings.cpp
+    src/Gibs.cpp
+    src/Puddles.cpp
+    src/LagCompensation.cpp
+    src/lynxsys.cpp
+    src/Model.cpp
+    src/ModelMD2.cpp
+    src/ModelMD5.cpp
+    src/MoveCheck.cpp
+    src/NavGrid.cpp
+    src/NetMsg.cpp
+    src/Obj.cpp
+    src/ParticleSystem.cpp
+    src/ParticleSystemBlood.cpp
+    src/ParticleSystemDust.cpp
+    src/ParticleSystemExplosion.cpp
+    src/ParticleSystemFire.cpp
+    src/ParticleSystemGlow.cpp
+    src/ParticleSystemMuzzle.cpp
+    src/ParticleSystemTrail.cpp
+    src/ParticleSystemRetro.cpp
+    src/ParticleSystemRocket.cpp
+    src/PostProcess.cpp
+    src/ResourceManager.cpp
+    src/Scoreboard.cpp
+    src/Server.cpp
+    src/Shader.cpp
+    src/Sound.cpp
+    src/Stream.cpp
+    src/Think.cpp
+    src/Weapon.cpp
+    src/World.cpp)
+target_link_libraries(lynxcore PUBLIC
+    lynxbase enet soil
+    GLEW::GLEW OpenGL::GL
+    SDL3::SDL3 SDL3_mixer::SDL3_mixer)
+
+# Game client (and server)
+add_executable(lynx3d
+    src/Client.cpp
+    src/Console.cpp
+    src/Font.cpp
+    src/main.cpp
+    src/Menu.cpp
+    src/Mixer.cpp
+    src/NetGraph.cpp
+    src/NetStats.cpp
+    src/Renderer.cpp
+    src/WorldClient.cpp)
+target_link_libraries(lynx3d PRIVATE lynxcore)
+
+# Dedicated server
+add_executable(lynx3dsv src/mainsv.cpp)
+target_link_libraries(lynx3dsv PRIVATE lynxcore)
+
+# Level compiler
+add_executable(kdcompile kdcompile/kdcompile.cpp src/KDTree.cpp)
+target_link_libraries(kdcompile PRIVATE lynxbase)
+
+# "cmake --build build --target run" starts the game in the right folder
+add_custom_target(run
+    COMMAND lynx3d
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game
+    USES_TERMINAL)
+
+# ---------------------------------------------------------------------------
+# Tests
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/NetStats.cpp src/WorldClient.cpp)
+    target_link_libraries(lynxtest PRIVATE lynxcore)
+    add_test(NAME lynxtest COMMAND lynxtest
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game)
+endif()

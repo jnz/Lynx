@@ -1,0 +1,39 @@
+#version 330 core
+
+// Menu, HUD, font and particles
+
+uniform sampler2D tex;
+uniform sampler2D scenedepth;
+uniform vec2 softplanes; // near and far plane, x = 0: soft particles are off
+uniform float softdistance; // in [m], fade out particles that are closer to the level
+
+uniform int modulate; // 1: the background gets multiplied by 2*color, so 0.5 is no change
+
+in vec2 fragtexcoord;
+in vec4 fragvertexcolor;
+
+out vec4 fragcolor;
+
+float EyeDepth(float depth)
+{
+    float n = softplanes.x, f = softplanes.y;
+    return 2.0*n*f / (f + n - (depth*2.0 - 1.0)*(f - n));
+}
+
+void main()
+{
+    fragcolor = texture(tex, fragtexcoord) * fragvertexcolor;
+    if(modulate > 0)
+    {
+        fragcolor = vec4(mix(vec3(0.5), fragcolor.rgb, fragcolor.a), 1.0);
+        return;
+    }
+    if(softplanes.x > 0.0)
+    {
+        // No hard edge where a particle touches the level, and
+        // no particle directly in front of the eye
+        float z = EyeDepth(gl_FragCoord.z);
+        float scene = EyeDepth(texelFetch(scenedepth, ivec2(gl_FragCoord.xy), 0).r);
+        fragcolor.a *= clamp((scene - z)/softdistance, 0.0, 1.0) * clamp((z - 0.1)/(softdistance*2.5), 0.0, 1.0);
+    }
+}

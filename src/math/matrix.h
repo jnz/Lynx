@@ -53,6 +53,7 @@ public:
     void SetZeroMatrix();
     void SetIdentity();
     void SetTranslation(float dx, float dy, float dz);
+    void SetScale(float scale);
 
     void SetRotationX(float wx);
     void SetRotationY(float wy);
@@ -74,10 +75,6 @@ public:
 
     void MultiplyVec3(vec3_t *pDest, const vec3_t* pV) const; // pDest = M * pV. pV kann pDest sein
     void MultiplyVec3Fast(vec3_t *pDest, const vec3_t* pV) const; // w Komponente in Homogenen Koordinaten wird als 1 angenommen
-
-#ifdef _DEBUG
-    void Print();
-#endif
 };
 
 void MatrixMultiply(matrix_t *pDest, const matrix_t *pMx1, const matrix_t *pMx2);

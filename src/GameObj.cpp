@@ -1,14 +1,14 @@
 #include "GameObj.h"
 #include <math.h> // atan2
+#include <algorithm>
 #include "ParticleSystemBlood.h"
 #include "ParticleSystemDust.h"
 #include "ParticleSystemExplosion.h"
+#include "ParticleSystemMuzzle.h"
+#include "ParticleSystemTrail.h"
+#include "ParticleSystemRetro.h"
 #include "ParticleSystemRocket.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include "Gibs.h"
 
 CGameObj::CGameObj(CWorld* world) : CObj(world)
 {
@@ -45,22 +45,57 @@ void CGameObj::Respawn(const vec3_t& location, const quaternion_t& rotation)
     SetHealth(GAME_OBJ_BASE_HEALTH);
 }
 
-void CGameObj::SpawnParticleBlood(const vec3_t& location, const vec3_t& dir, const float size)
+void CGameObj::SpawnParticleBlood(const vec3_t& location, const vec3_t& dir, const float size,
+                                  const int victim, const int bullets, const bool headless)
 {
     static const uint32_t BLOOD_LIFETIME = 1000; // ms
 
     CGameObj* blood = new CGameObj(GetWorld());
     blood->SetRadius(0.0f);
     blood->SetOrigin(location);
-    blood->SetParticleSystem("blood|" + CParticleSystemBlood::GetConfigString(dir, size));
+    blood->SetParticleSystem("blood|" + CParticleSystemBlood::GetConfigString(dir, size, victim, bullets, headless));
     blood->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + BLOOD_LIFETIME, GetWorld(), blood));
     blood->AddFlags(OBJ_FLAGS_NOGRAVITY);
     GetWorld()->AddObj(blood);
 }
 
+void CGameObj::SpawnParticleRetroBlood(const vec3_t& location, const vec3_t& dir)
+{
+    static const uint32_t RETRO_LIFETIME = 1700; // ms
+    static const float RETRO_LENGTH = 14.0f; // m
+
+    bsp_sphere_trace_t trace; // don't go through the wall
+    trace.start = location;
+    trace.dir = dir.Normalized()*RETRO_LENGTH;
+    trace.radius = 0.01f;
+    GetWorld()->GetBSP()->TraceSphere(&trace);
+
+    CGameObj* blood = new CGameObj(GetWorld());
+    blood->SetRadius(0.0f);
+    blood->SetOrigin(location);
+    blood->SetParticleSystem("retro|" + CParticleSystemRetro::GetConfigString(dir.Normalized(), RETRO_LENGTH*std::min(trace.f, 1.0f)));
+    blood->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + RETRO_LIFETIME, GetWorld(), blood));
+    blood->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    GetWorld()->AddObj(blood);
+}
+
+void CGameObj::SpawnGibs(const vec3_t& location, const vec3_t& dir, const int count, const float speed)
+{
+    static const uint32_t GIBS_LIFETIME = 500; // ms, the client only needs to see it once
+
+    CGameObj* gibs = new CGameObj(GetWorld());
+    gibs->SetRadius(0.0f);
+    gibs->SetOrigin(location);
+    gibs->SetParticleSystem("gibs|" + CParticleSystemGibs::GetConfigString(dir.Normalized(), count, speed));
+    gibs->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + GIBS_LIFETIME, GetWorld(), gibs));
+    gibs->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    GetWorld()->AddObj(gibs);
+    CreateSoundObj(location, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("gib%i.ogg", 3), 200);
+}
+
 void CGameObj::SpawnParticleDust(const vec3_t& location, const vec3_t& dir)
 {
-    static const uint32_t DUST_LIFETIME = 600; // ms
+    static const uint32_t DUST_LIFETIME = 1100; // ms
 
     CGameObj* dust = new CGameObj(GetWorld());
     dust->SetRadius(0.0f);
@@ -84,9 +119,35 @@ void CGameObj::SpawnParticleRocket(const vec3_t& location, const vec3_t& dir)
     GetWorld()->AddObj(rockettrail);
 }
 
+void CGameObj::SpawnParticleMuzzle(const vec3_t& location, const vec3_t& dir, const int shooter)
+{
+    static const uint32_t MUZZLE_LIFETIME = 300; // ms
+
+    CGameObj* muzzle = new CGameObj(GetWorld());
+    muzzle->SetRadius(0.0f);
+    muzzle->SetOrigin(location);
+    muzzle->SetParticleSystem("muzz|" + CParticleSystemMuzzle::GetConfigString(dir, shooter));
+    muzzle->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + MUZZLE_LIFETIME, GetWorld(), muzzle));
+    muzzle->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    GetWorld()->AddObj(muzzle);
+}
+
+void CGameObj::SpawnParticleTrail(const vec3_t& start, const vec3_t& end, const float strength, const int shooter, const bool exact)
+{
+    static const uint32_t TRAIL_LIFETIME = 1500; // ms
+
+    CGameObj* trail = new CGameObj(GetWorld());
+    trail->SetRadius(0.0f);
+    trail->SetOrigin(end);
+    trail->SetParticleSystem("trail|" + CParticleSystemTrail::GetConfigString(end - start, strength, shooter, exact));
+    trail->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + TRAIL_LIFETIME, GetWorld(), trail));
+    trail->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    GetWorld()->AddObj(trail);
+}
+
 void CGameObj::SpawnParticleExplosion(const vec3_t& location, const float size)
 {
-    static const uint32_t EXPL_LIFETIME = 800; // ms
+    static const uint32_t EXPL_LIFETIME = 2000; // ms, as long as the smoke
 
     CGameObj* explosion = new CGameObj(GetWorld());
     explosion->SetRadius(0.0f);
@@ -105,7 +166,8 @@ int CGameObj::CreateSoundObj(const vec3_t& location, const std::string& soundpat
     sound->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + lifetime, GetWorld(), sound));
     sound->AddFlags(OBJ_FLAGS_GHOST | OBJ_FLAGS_NOGRAVITY);
     sound->SetResource(soundpath);
-    GetWorld()->AddObj(sound, true);
+    // Don't add it directly: we could be in the middle of a loop over all objects
+    GetWorld()->AddObj(sound);
     return sound->GetID();
 }
 

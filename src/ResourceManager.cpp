@@ -1,19 +1,15 @@
+#include <algorithm>
+#include <math.h>
 #include "lynx.h"
-#include <SDL/SDL.h>
-#include "GL/glew.h"
-#define NO_SDL_GLEXT
-#include <SDL/SDL_opengl.h>
+#include <GL/glew.h>
 #include <stdio.h>
-#include "../soil/src/SOIL.h"
+#include <vector>
+#include "stb_image_aug.h"
 #include "ResourceManager.h"
 #include "World.h"
 #include "ModelMD2.h"
 #include "ModelMD5.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include "Files.h"
 
 CResourceManager::CResourceManager(CWorld* world)
 {
@@ -44,10 +40,6 @@ bool CResourceManager::IsServer() const
 
 void CResourceManager::Precache(const std::string filename, const resource_type_t type)
 {
-    // only print the path for the client
-    if(!IsServer())
-        fprintf(stderr, "Precache: %s\n", filename.c_str());
-
     switch(type)
     {
         case LYNX_RESOURCE_TYPE_TEXTURE:
@@ -124,6 +116,211 @@ bool CResourceManager::GetTextureDimension(const std::string texname,
     }
 }
 
+// Free the result with stbi_image_free
+static uint8_t* LoadPixels(const std::string& path, int* width, int* height, int* channels, const int wanted)
+{
+    const CFile file(path);
+    if(!file.IsOpen() || file.GetSize() == 0 || file.GetSize() > INT_MAX)
+        return NULL;
+    return stbi_load_from_memory(file.GetData(), (int)file.GetSize(), width, height, channels, wanted);
+}
+
+// Upload a RGB or RGBA image, bottom row first
+static unsigned int CreateTexture(const uint8_t* image, const int width, const int height, const int channels)
+{
+    unsigned int tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // the rows are not aligned
+    glTexImage2D(GL_TEXTURE_2D, 0,
+                 (channels == 4) ? GL_RGBA8 : GL_RGB8,
+                 width, height, 0,
+                 (channels == 4) ? GL_RGBA : GL_RGB,
+                 GL_UNSIGNED_BYTE, image);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    if(GLEW_EXT_texture_filter_anisotropic) // sharp textures at a flat angle
+    {
+        float maxanisotropy = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxanisotropy);
+        const float anisotropy = (float)CLynx::cfg.GetVarAsInt("anisotropy", 16);
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+                        std::max(1.0f, std::min(anisotropy, maxanisotropy)));
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    return tex;
+}
+
+// Average of the pixels in a square with the size 2*radius+1. The image is tiled.
+static void BoxBlur(std::vector<float>& image, const int width, const int height, const int radius)
+{
+    std::vector<float> tmp(image.size());
+    const float scale = 1.0f/(2*radius + 1);
+    for(int y=0;y<height;y++)
+    {
+        const float* src = &image[y*width];
+        float sum = 0.0f;
+        for(int i=-radius;i<=radius;i++)
+            sum += src[(i + radius*width) % width];
+        for(int x=0;x<width;x++)
+        {
+            tmp[y*width + x] = sum*scale;
+            sum += src[(x + radius + 1) % width] - src[(x - radius + radius*width) % width];
+        }
+    }
+    for(int x=0;x<width;x++)
+    {
+        float sum = 0.0f;
+        for(int i=-radius;i<=radius;i++)
+            sum += tmp[((i + radius*height) % height)*width + x];
+        for(int y=0;y<height;y++)
+        {
+            image[y*width + x] = sum*scale;
+            sum += tmp[((y + radius + 1) % height)*width + x] -
+                   tmp[((y - radius + radius*height) % height)*width + x];
+        }
+    }
+}
+
+// Linear interpolation between the pixels of a tiled image
+static float SampleTiled(const std::vector<float>& image, const int width, const int height,
+                         const float x, const float y)
+{
+    const int x0 = (int)x % width, x1 = (x0 + 1) % width;
+    const int y0 = (int)y % height, y1 = (y0 + 1) % height;
+    const float fx = x - floorf(x), fy = y - floorf(y);
+    return (image[y0*width + x0]*(1.0f-fx) + image[y0*width + x1]*fx)*(1.0f-fy) +
+           (image[y1*width + x0]*(1.0f-fx) + image[y1*width + x1]*fx)*fy;
+}
+
+unsigned int CResourceManager::GetGeneratedNormalMap(const std::string texname, const float strength,
+                                                     const bool adddetail)
+{
+    if(IsServer() || !CLynx::cfg.GetVarAsInt("normalmaps", 1))
+        return 0;
+
+    const std::string key = texname + "|normal";
+    std::map<std::string, texture_t>::const_iterator iter = m_texmap.find(key);
+    if(iter != m_texmap.end())
+        return iter->second.id;
+
+    int width, height, channels;
+    uint8_t* data = LoadPixels(texname, &width, &height, &channels, 3);
+    if(!data)
+        return 0;
+
+    std::vector<float> bright(width*height);
+    for(int y=0;y<height;y++) // OpenGL expects the bottom row first
+    {
+        const uint8_t* src = data + (height-1-y)*width*3;
+        for(int x=0;x<width;x++, src+=3)
+            bright[y*width + x] = (0.30f*src[0] + 0.59f*src[1] + 0.11f*src[2]) / 255.0f;
+    }
+    stbi_image_free(data);
+
+    // The slope is the sum of small details and of larger shapes
+    static const struct { int step; float weight; } scales[] = { {1, 1.0f}, {3, 2.0f}, {7, 2.5f} };
+    std::vector<float> dx(width*height), dy(width*height);
+    for(const auto& scale : scales)
+    {
+        const int d = scale.step;
+        std::vector<float> h(bright);
+        BoxBlur(h, width, height, d);
+        for(int y=0;y<height;y++)
+        {
+            const float* row = &h[y*width];
+            const float* above = &h[((y + d) % height)*width];
+            const float* below = &h[((y - d + d*height) % height)*width];
+            for(int x=0;x<width;x++)
+            {
+                dx[y*width + x] += scale.weight*(row[(x + d) % width] - row[(x - d + d*width) % width]);
+                dy[y*width + x] += scale.weight*(above[x] - below[x]);
+            }
+        }
+    }
+
+    // In a small texture the slopes are far apart
+    const float scale = strength * std::min(1.0f, std::max(width, height)/512.0f);
+    float average = 0.0f;
+    for(int i=0;i<width*height;i++)
+    {
+        dx[i] *= scale;
+        dy[i] *= scale;
+        average += fabsf(dx[i]) + fabsf(dy[i]);
+    }
+    average /= width*height;
+
+    const float detail = 1.0f - average/0.25f; // <= 0: the texture has enough structure
+    int dw, dh;
+    uint8_t* standard = NULL;
+    if(adddetail && detail > 0.0f)
+        standard = LoadPixels(CLynx::GetBaseDirTexture() + "normal.jpg", &dw, &dh, &channels, 3);
+    if(standard)
+    {
+        // The result needs the resolution of the larger image
+        const int w = std::max(width, dw), h = std::max(height, dh);
+        std::vector<float> newdx(w*h), newdy(w*h);
+        for(int y=0;y<h;y++)
+        {
+            for(int x=0;x<w;x++)
+            {
+                const uint8_t* n = &standard[((dh - 1 - y*dh/h)*dw + x*dw/w)*3];
+                const float nz = std::max(n[2] - 127.5f, 20.0f);
+                newdx[y*w + x] = SampleTiled(dx, width, height, (float)x*width/w, (float)y*height/h) -
+                                 detail*(n[0] - 127.5f)/nz;
+                newdy[y*w + x] = SampleTiled(dy, width, height, (float)x*width/w, (float)y*height/h) -
+                                 detail*(n[1] - 127.5f)/nz;
+            }
+        }
+        stbi_image_free(standard);
+        dx.swap(newdx);
+        dy.swap(newdy);
+        width = w;
+        height = h;
+    }
+
+    std::vector<uint8_t> image(width*height*3);
+    for(int i=0;i<width*height;i++)
+    {
+        const vec3_t n = vec3_t(-dx[i], -dy[i], 1.0f).Normalized();
+        image[i*3 + 0] = (uint8_t)(n.x*127.0f + 128.0f);
+        image[i*3 + 1] = (uint8_t)(n.y*127.0f + 128.0f);
+        image[i*3 + 2] = (uint8_t)(n.z*127.0f + 128.0f);
+    }
+
+    texture_t t;
+    t.path = key;
+    t.width = width;
+    t.height = height;
+    t.id = CreateTexture(&image[0], width, height, 3);
+    m_texmap[key] = t;
+    return t.id;
+}
+
+unsigned int CResourceManager::GetFlatNormalMap()
+{
+    if(IsServer())
+        return 0;
+
+    const std::string key = "|flatnormal";
+    std::map<std::string, texture_t>::const_iterator iter = m_texmap.find(key);
+    if(iter != m_texmap.end())
+        return iter->second.id;
+
+    const uint8_t image[3] = { 128, 128, 255 };
+    texture_t t;
+    t.path = key;
+    t.width = t.height = 1;
+    t.id = CreateTexture(image, 1, 1, 3);
+    m_texmap[key] = t;
+    return t.id;
+}
+
 void CResourceManager::UnloadAllTextures()
 {
     std::map<std::string, texture_t>::iterator iter;
@@ -198,7 +395,16 @@ CSound* CResourceManager::GetSound(const std::string sndname, const bool silent)
     if(iter == m_soundmap.end())
     {
         sound = new CSound();
-        if(sound->Load((char*)sndname.c_str()))
+        // Own recordings that are not part of the repository, see sources.txt
+        const std::string dir = CLynx::GetBaseDirSound();
+        std::string path = sndname;
+        if(sndname.compare(0, dir.length(), dir) == 0)
+        {
+            const std::string own = dir + "private/" + sndname.substr(dir.length());
+            if(CFiles::Exists(own))
+                path = own;
+        }
+        if(sound->Load(path))
         {
             if(!silent)
                 fprintf(stderr, "Loaded sound: %s\n", sndname.c_str());
@@ -233,209 +439,55 @@ unsigned int CResourceManager::LoadTexture(const std::string path,
                                            unsigned int* pheight,
                                            const bool noerrormsg)
 {
-    unsigned int width;
-    unsigned int height;
+    int width = 0;
+    int height = 0;
+    int channels = 0;
 
-    unsigned int tex = SOIL_load_OGL_texture(
-        path.c_str(),
-        SOIL_LOAD_AUTO,
-        SOIL_CREATE_NEW_ID,
-          SOIL_FLAG_MIPMAPS |
-          SOIL_FLAG_INVERT_Y |
-          SOIL_FLAG_NTSC_SAFE_RGB |
-          SOIL_FLAG_COMPRESS_TO_DXT |
-          SOIL_FLAG_TEXTURE_REPEATS,
-        &width,
-        &height
-    );
+    if(pwidth)
+        *pwidth = 0;
+    if(pheight)
+        *pheight = 0;
+
+    uint8_t* data = LoadPixels(path, &width, &height, &channels, 0);
+    if(data && channels < 3) // grayscale image
+    {
+        const int rgbchannels = (channels == 2) ? 4 : 3;
+        stbi_image_free(data);
+        data = LoadPixels(path, &width, &height, &channels, rgbchannels);
+        channels = rgbchannels;
+    }
+    if(!data)
+    {
+        if(!noerrormsg)
+            fprintf(stderr, "Failed to load texture: %s (%s)\n",
+                    path.c_str(),
+                    CFiles::Exists(path) ? stbi_failure_reason() : "file not found");
+        return 0;
+    }
+
+    // OpenGL expects the bottom row first.
+    // The colors are scaled from 0..255 to 16..235. SOIL did this in the
+    // past, so without it the game would look different (more contrast).
+    const int stride = width*channels;
+    std::vector<uint8_t> image(stride*height);
+    for(int y=0;y<height;y++)
+    {
+        const uint8_t* src = data + (height-1-y)*stride;
+        uint8_t* dst = &image[y*stride];
+        for(int x=0;x<stride;x++)
+        {
+            const bool alpha = (channels == 4) && (x%4 == 3);
+            dst[x] = alpha ? src[x] : (uint8_t)(15.501f + src[x]*219.998f/255.0f);
+        }
+    }
+    stbi_image_free(data);
+
+    const unsigned int tex = CreateTexture(&image[0], width, height, channels);
+
     if(pwidth)
         *pwidth = width;
     if(pheight)
         *pheight = height;
 
-    if(tex == 0 && !noerrormsg)
-    {
-        fprintf(stderr, "Failed to load texture: %s (%s)\n",
-                path.c_str(),
-                SOIL_last_result());
-    }
-
     return tex;
 }
-
-#if 0
-unsigned int CResourceManager::LoadTGA(std::string path)
-{
-    GLubyte* imageData;
-    GLuint bpp;
-    GLuint width;
-    GLuint height;
-    GLubyte TGAheader[12]={0,0,'x',0,0,0,0,0,0,0,0,0};
-    GLubyte TGAcompare[12];
-    GLubyte header[6];
-    GLuint bytesPerPixel;
-    GLuint imageSize;
-    GLuint temp;
-    GLuint type;
-    GLuint rle;
-    GLuint texture;
-
-    FILE *f = fopen(path.c_str(), "rb");
-    if(!f)
-    {
-        fprintf(stderr, "Could not open texture file: %s\n", path.c_str());
-        //assert(0);
-        return 0;
-    }
-
-    if(fread(TGAcompare, 1, sizeof(TGAcompare), f) != sizeof(TGAcompare))
-    {
-        fprintf(stderr, "Invalid TGA header: %s\n", path.c_str());
-        fclose(f);
-        return 0;
-    }
-
-    if(memcmp(TGAheader, TGAcompare, sizeof(TGAheader)))
-    {
-        if(TGAcompare[2] != 2 && TGAcompare[2] != 10)
-        {
-            fprintf(stderr, "Invalid TGA header: %s\n", path.c_str());
-            fclose(f);
-            return 0;
-        }
-
-        if(TGAcompare[2] == 10)
-            rle = 1;
-        else
-            rle = 0;
-    }
-    else
-    {
-        fprintf(stderr, "Invalid TGA header: %s\n", path.c_str());
-        fclose(f);
-        return 0;
-    }
-
-    if(fread(header, 1, sizeof(header), f) != sizeof(header))
-    {
-        printf("Invalid header size\n");
-        fclose(f);
-        return 0;
-    }
-
-    width = header[1] * 256 + header[0];
-    height = header[3] * 256 + header[2];
-
-    if(width <=0 || height <=0 || (header[4] != 24 && header[4] != 32))
-    {
-        printf("Invalid TGA file\n");
-        fclose(f);
-        return 0;
-    }
-
-    bpp = header[4];
-    bytesPerPixel = bpp / 8;
-    imageSize = width * height * bytesPerPixel;
-
-    imageData = new GLubyte[imageSize];
-    if(!imageData)
-    {
-        fprintf(stderr, "Not enough memory to load texture: %i bytes req.\n", imageSize);
-        fclose(f);
-        return 0;
-    }
-
-    if(!rle)
-    {
-        if(fread(imageData, 1, imageSize, f) != imageSize)
-        {
-            delete[] imageData;
-            fclose(f);
-            return 0;
-        }
-    }
-    else
-    {
-        // rle loader code
-        int read;
-        int count; // how many bytes are left in the packet
-        int i=0, j;
-        GLubyte pixel[4];
-
-        while((unsigned int)i < imageSize)
-        {
-            read = fgetc(f);
-            if(read == -1)
-            {
-                fclose(f);
-                delete[] imageData;
-                return 0;
-            }
-
-            count = (read & 0x7F) + 1;
-            if(read & 0x80)
-            {
-                if(fread(pixel, 1, bytesPerPixel, f) != bytesPerPixel)
-                {
-                    fclose(f);
-                    delete[] imageData;
-                    return 0;
-                }
-
-                for(j=0;j<count;j++)
-                {
-                    memcpy(imageData + i, pixel, bytesPerPixel);
-                    i += bytesPerPixel;
-                }
-            }
-            else
-            {
-                if(fread(imageData + i, 1, count * bytesPerPixel, f) != count * bytesPerPixel)
-                {
-                    fclose(f);
-                    delete[] imageData;
-                    return 0;
-                }
-
-                i += count * bytesPerPixel;
-            }
-        }
-    }
-
-    fclose(f);
-
-    for(int i=0;i<int(imageSize);i+=bytesPerPixel)
-    {
-        temp = imageData[i];
-        imageData[i] = imageData[i + 2];
-        imageData[i + 2] = temp;
-    }
-
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    //glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    //glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-    if(bpp == 32)
-        type = GL_RGBA;
-    else if(bpp == 24)
-        type = GL_RGB;
-
-    //glTexImage2D(GL_TEXTURE_2D, 0, type, width, height, 0, type, GL_UNSIGNED_BYTE, imageData);
-    if(gluBuild2DMipmaps(GL_TEXTURE_2D, type == GL_RGBA ? 4 : 3, width, height, type, GL_UNSIGNED_BYTE, imageData)!=0)
-    {
-        fprintf(stderr, "gluBuild2DMipmaps failed on %ix%i. glGetError=%i\n", width, height, glGetError());
-        assert(0);
-        texture = 0;
-    }
-
-    delete[] imageData;
-
-    fprintf(stderr, "Loaded texture: %s\n", path.c_str());
-    return texture;
-}
-#endif

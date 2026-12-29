@@ -1,0 +1,22 @@
+#version 330 core
+
+// Bloom: scale up by two with a small blur, gets added to the next level
+
+uniform sampler2D tex;
+uniform vec2 texelsize; // of the source texture
+
+in vec2 fragtexcoord;
+out vec4 fragcolor;
+
+vec3 Sample(float x, float y)
+{
+    return texture(tex, fragtexcoord + vec2(x, y)*texelsize).rgb;
+}
+
+void main()
+{
+    vec3 sum = 4.0*Sample(0.0, 0.0);
+    sum += 2.0*(Sample(-1.0, 0.0) + Sample(1.0, 0.0) + Sample(0.0, -1.0) + Sample(0.0, 1.0));
+    sum += Sample(-1.0, -1.0) + Sample(1.0, -1.0) + Sample(-1.0, 1.0) + Sample(1.0, 1.0);
+    fragcolor = vec4(sum / 16.0, 1.0);
+}

@@ -1,34 +1,98 @@
+#include <algorithm>
 #include "GameObjZombie.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include "NavGrid.h"
+#include "GameLogic.h"
+#include "GameObjPlayer.h"
+#include "ParticleSystemFire.h"
 
 struct monster_t
 {
     int basehealth;
+    int damage; // per hit
+    float speed;
     std::string modelpath;
+    // Hit box in [m], measured from the visible model
+    float width; // left to right
+    float height;
+    float front; // from the center
+    float back;
+    // Head: width, lower and upper end, front and back
+    float headwidth, headbottom, headtop, headfront, headback;
 };
 
 static const monster_t g_monster_table[] =
 {
-    {200, "pinky/pinky.md5mesh"},
-    {100, "Mancubus/fatso.md2"},
-    {40,  "SSDude/ss-soldier.md2"},
-    {50,  "Demon/demon.md2"},
-    {70,  "Revenant/revenant.md2"},
-    {80,  "Archvile/archvile.md2"},
-    {90,  "imp/Imp.md2"}
+    // They share the skeleton, see tools/zombie
+    {60,  12, 10.0f, "zombie/zombie.md5mesh",  1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {60,  12, 10.0f, "zombie/pale.md5mesh",    1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {130, 18, 7.5f,  "zombie/fat.md5mesh",     2.0f, 3.9f, 1.5f, 1.0f,  1.1f, 2.9f, 4.0f, 1.4f, 0.2f},
+    {40,  10, 12.5f, "zombie/burnt.md5mesh",   1.5f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {50,  9,  10.0f, "zombie/armless.md5mesh", 1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    // On hands and feet: hard to hit, but the head is in front. A bit higher than it looks, because it rears up
+    {75,  10, 11.5f, "crawler/crawler.md5mesh", 2.0f, 2.2f, 1.2f, 1.0f, 0.9f, 0.9f, 2.2f, 1.4f, -0.4f}
 };
+#define MIN_SCALE           0.85f   // 1.45 m
+#define MAX_SCALE           1.17f   // 2 m, this is as high as a door
+#define LEG_HEIGHT          0.40f   // part of the hit box
+#define GIB_HEALTH          -40     // a body with less health is torn apart
+#define GIB_HEALTH_EXPLOSION -10
+#define BURN_TIME           3000    // ms, after it has left the fire
+#define BURN_BODY_TIME      2500    // a dead body
+#define BURN_INTERVAL       300
+#define BURN_DAMAGE         8       // per interval
+#define PUSH_ALIVE          0.65f   // part of the speed of a dead one
+#define STAGGER_TIME        180     // ms
+#define GIB_SPEED           16.0f   // of a body that is torn apart, explosion
+#define ATTACK_DELAY        500     // ms until the first hit. Gives the player a chance to escape
+#define ATTACK_INTERVAL     1000    // ms between two hits
+
 static const int g_monster_table_size = sizeof(g_monster_table)/sizeof(g_monster_table[0]);
 
-CGameObjZombie::CGameObjZombie(CWorld* world) : CGameObj(world)
+CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(world)
 {
-    int monsterindex = rand()%g_monster_table_size;
+    // sv_monster: only monsters with this name, e.g. "zombie". For tests
+    const std::string only = CLynx::cfg.GetVarAsStr("sv_monster", "");
+    std::vector<int> candidates;
+    for(int i=0;i<g_monster_table_size;i++)
+        if(g_monster_table[i].basehealth <= maxhealth &&
+           g_monster_table[i].modelpath.find(only) != std::string::npos)
+            candidates.push_back(i);
+    const int monsterindex = candidates.empty() ? 0 : candidates[rand()%candidates.size()];
 
     SetResource(CLynx::GetBaseDirModel() + g_monster_table[monsterindex].modelpath);
-    SetHealth(g_monster_table[monsterindex].basehealth);
+    const monster_t& monster = g_monster_table[monsterindex];
+    // Nobody is like the others. The average of two numbers: very small and very tall ones are rare
+    if(CLynx::cfg.GetVarAsInt("sv_zombiesizes", 1))
+        SetScale(MIN_SCALE + (MAX_SCALE - MIN_SCALE)*0.5f*(CLynx::randfabs() + CLynx::randfabs()));
+    const float scale = GetScale();
+    SetHitBox(scale*vec3_t(-0.5f*monster.width, 0.0f, -monster.front),
+              scale*vec3_t(0.5f*monster.width, monster.height, monster.back));
+    SetHeadBox(scale*vec3_t(-0.5f*monster.headwidth, monster.headbottom, -monster.headfront),
+               scale*vec3_t(0.5f*monster.headwidth, monster.headtop, monster.headback));
+    SetRadius(2.0f); // same size as the player: no safe place behind a small door
+    m_basehealth = (int)(monster.basehealth*scale*sqrtf(scale) + 0.5f); // 78 % to 127 %
+    m_legdamage = 0;
+    m_bullets = 0;
+    m_headshot = false;
+    m_splatter = 1.0f;
+    m_push = 0.0f;
+    m_staggerend = 0;
+    m_nav = NULL;
+    m_jumping = false;
+    m_jumptime = 0;
+    m_jumpmax = 0;
+    m_blockedtime = 0;
+    m_speed = monster.speed*(1.5f - 0.5f*scale); // the small ones are a bit faster
+    m_replace = true;
+    m_lastmoved = GetWorld()->GetLeveltime();
+    SetHealth(m_basehealth);
+    m_damage = g_monster_table[monsterindex].damage;
+    m_nextattack = 0;
+    m_deathtime = 0;
+    m_sinktime = 0;
+    m_burnend = 0;
+    m_nextburn = 0;
+    m_burnowner = 0;
     SetAnimation(ANIMATION_IDLE);
     m_think.AddFunc(new CThinkFuncZombie(GetWorld()->GetLeveltime() + 50, GetWorld(), this));
     currenttarget = -1;
@@ -42,6 +106,36 @@ CGameObjZombie::~CGameObjZombie(void)
 void CGameObjZombie::Respawn(const vec3_t& location, const quaternion_t& rotation)
 {
     CGameObj::Respawn(location, rotation);
+    SetHealth(m_basehealth);
+    m_legdamage = 0;
+    GetWorld()->FindFreePosition(this);
+}
+
+bool CGameObjZombie::IsLeg(const vec3_t& hitpoint) const
+{
+    const float height = (ToLocal(hitpoint).y - m_hitboxmin.y)/(m_hitboxmax.y - m_hitboxmin.y);
+    return height < LEG_HEIGHT;
+}
+
+void CGameObjZombie::DealBulletDamage(int damage,
+                                      const vec3_t& hitpoint,
+                                      const vec3_t& dir,
+                                      CGameObj* dealer,
+                                      bool& killed_me,
+                                      const int bullets,
+                                      const bool headshot,
+                                      const float push,
+                                      const float splatter)
+{
+    m_push = push;
+    m_splatter = splatter;
+    m_bullets = bullets;
+    m_headshot = headshot;
+    DealDamage(damage, hitpoint, dir, dealer, killed_me);
+    m_bullets = 0;
+    m_headshot = false;
+    m_push = 0.0f;
+    m_splatter = 1.0f;
 }
 
 void CGameObjZombie::DealDamage(int damage,
@@ -50,47 +144,200 @@ void CGameObjZombie::DealDamage(int damage,
                                 CGameObj* dealer,
                                 bool& killed_me)
 {
-    if(GetFlags() & OBJ_FLAGS_ELASTIC) // we use this flag to remember that this zombie is dead
+    killed_me = false;
+    if(GetFlags() & OBJ_FLAGS_BODY) // already dead
         return;
 
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
 
+    const bool fire = dealer == this; // see UpdateFire. No blood, and it does not stop
+    if(!killed_me && fire)
+        return;
     if(!killed_me)
     {
-        SetVel(dir*5.0f);
-        SpawnParticleBlood(hitpoint, dir, 4.0f);
-        if(CLynx::randfabs() < 0.70f)
+        if(m_push > 0.0f && !m_jumping)
+        {
+            const vec3_t flat(dir.x, 0.0f, dir.z);
+            if(flat.AbsSquared() > 0.0001f)
+                SetVel(flat.Normalized()*(PUSH_ALIVE*m_push) + vec3_t(0.0f, GetVel().y, 0.0f));
+            m_staggerend = GetWorld()->GetLeveltime() + STAGGER_TIME;
+        }
+        else
+            SetVel(dir*5.0f);
+        SpawnParticleBlood(hitpoint, dir, 4.0f*m_splatter, GetID(), m_bullets);
+        CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("flesh%i.ogg", 3), 180);
+        if(CLynx::randfabs() < 0.40f)
         {
             CreateSoundObj(GetOrigin(),
-                      CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("monsterhit%i.ogg", 3),
+                      CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombiehit%i.ogg", 5),
                       180);
         }
         return;
     }
 
-    SpawnParticleBlood(hitpoint, dir, 9.0f); // big splatter effect for death scene
-    if(dealer)
+    const bool explosion = dealer && dealer->GetType() == GAME_OBJ_TYPE_PROJECTILE;
+    // A single bullet in the head takes the head, and not the rest of the body
+    const bool headonly = m_headshot && m_bullets == 1;
+    const bool small = m_splatter < 1.0f; // only a hole
+    if(!headonly && !small && GetHealth() <= (explosion ? GIB_HEALTH_EXPLOSION : GIB_HEALTH)) // that was too much
     {
-        SetRot(TurnTo(dealer->GetOrigin()));
+        // One message is enough, the client creates the blood, too
+        // The pieces fly with the body, that fades out on the client (CRenderer::UpdateGhosts)
+        const float speed = explosion ? GIB_SPEED : m_push;
+        SpawnGibs(GetOrigin(), dir, 7 + m_basehealth/30 + std::min(-GetHealth()/50, 6), speed);
+        AddFlags(OBJ_FLAGS_GHOST); // there is nothing left of the body
+        SetVel(dir.AbsSquared() > 0.0001f ? dir.Normalized()*speed : vec3_t::origin);
     }
-    SetVel(dir.Normalized()*35.0f + vec3_t(0, 20.0f, 0)); // kick zombie back and a bit up
-    AddFlags(OBJ_FLAGS_ELASTIC); // abuse this flag to mark zombie as dead
+    else if(!fire)
+    {
+        SpawnParticleBlood(hitpoint, dir, 9.0f*m_splatter, GetID(), m_bullets, m_headshot && !small); // big splatter effect for death scene
+        if(m_headshot && !small)
+        {
+            AddFlags(OBJ_FLAGS_HEADLESS);
+            CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("gib%i.ogg", 3), 200);
+        }
+    }
+    AddFlags(OBJ_FLAGS_BODY);
+    m_deathtime = GetWorld()->GetLeveltime();
     m_think.RemoveAll();
     m_think.AddFunc(new CThinkFuncRespawnZombie(
                     GetWorld()->GetLeveltime() + 500, // respawn time
                     GetWorld(),
                     this));
+
+    // A hit from behind: on the face. From the front it can happen, too
+    vec3_t push(dir.x, 0.0f, dir.z);
+    push = push.AbsSquared() > 0.0001f ? push.Normalized() : vec3_t::origin;
+    vec3_t back;
+    GetRot().GetVec3(&back, NULL, NULL);
+    const bool front = push*back < -0.2f || (!explosion && m_push <= 0.0f && CLynx::randfabs() < 0.25f);
+    const animation_t animation = front ? ANIMATION_DEATH_FRONT : ANIMATION_DEATH;
+    if(!(GetFlags() & OBJ_FLAGS_GHOST))
+    {
+        SetAnimation(animation);
+        const float force = explosion ? 26.0f : (front && push*back > 0.0f ? 3.0f : std::max(9.0f, m_push));
+        SetVel(push*force + vec3_t(0.0f, explosion ? 16.0f : 3.0f, 0.0f));
+    }
     if(CLynx::randfabs() < 0.88f) // 88% change of sound playing
     {
-        CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + "monsterdie.ogg", 250);
+        CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombiedie%i.ogg", 4), 250);
     }
+}
+
+void CGameObjZombie::Ignite(const int owner)
+{
+    if(GetHealth() <= 0)
+        return;
+    const uint32_t now = GetWorld()->GetLeveltime();
+    if(!IsBurning())
+    {
+        const float height = m_hitboxmax.y - m_hitboxmin.y;
+        SetParticleSystem("fire|" + CParticleSystemFire::GetConfigString(0.75f*height, 0.9f));
+        m_nextburn = now;
+    }
+    m_burnend = now + BURN_TIME;
+    m_burnowner = owner;
+}
+
+void CGameObjZombie::UpdateFire(const uint32_t leveltime)
+{
+    if(!IsBurning())
+        return;
+    if(leveltime >= m_burnend)
+    {
+        m_burnend = 0;
+        SetParticleSystem("");
+        return;
+    }
+    if(GetHealth() <= 0 || leveltime < m_nextburn)
+        return;
+    m_nextburn = leveltime + BURN_INTERVAL;
+    bool killed = false;
+    DealDamage(BURN_DAMAGE, GetOrigin(), vec3_t::origin, this, killed);
+    if(killed)
+    {
+        m_burnend = leveltime + BURN_BODY_TIME;
+        CGameObjPlayer::AddScore(GetWorld(), m_burnowner, 1);
+    }
+}
+
+void CGameObjZombie::SpawnReplacement()
+{
+    const bspbin_spawn_t point = GetWorld()->GetBSP()->GetRandomSpawnPoint();
+    CGameObjZombie* zombie = new CGameObjZombie(GetWorld());
+    zombie->Respawn(point.point, point.rot*quaternion_t(vec3_t::yAxis, CLynx::randf()*lynxmath::PI));
+    GetWorld()->AddObj(zombie);
+}
+
+void CGameObjZombie::Attack(CGameObj* target, uint32_t leveltime)
+{
+    if(m_nextattack == 0)
+        m_nextattack = leveltime + ATTACK_DELAY;
+    if(leveltime < m_nextattack || !GetWorld()->IsVisible(GetOrigin(), target->GetOrigin()))
+        return;
+    m_nextattack = leveltime + ATTACK_INTERVAL;
+
+    CreateSoundObj(GetOrigin(),
+              CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombieattack%i.ogg", 4),
+              250);
+
+    bool killed = false;
+    const vec3_t dir = (target->GetOrigin() - GetOrigin()).Normalized();
+    target->DealDamage(m_damage, target->GetOrigin(), dir, this, killed);
+    if(killed)
+        StopAttack(); // the target is respawning somewhere else
+}
+
+vec3_t CGameObjZombie::GetSeparation()
+{
+    std::vector<int> objtypes;
+    objtypes.push_back(GAME_OBJ_TYPE_PLAYER);
+    objtypes.push_back(GAME_OBJ_TYPE_ZOMBIE);
+    const std::vector<CObj*> objlist =
+        GetWorld()->GetNearObjByTypeList(GetOrigin(), 2.0f*GetBodyRadius(), GetID(), objtypes);
+
+    vec3_t push;
+    for(size_t i=0;i<objlist.size();i++)
+    {
+        const CGameObj* obj = (const CGameObj*)objlist[i];
+        if(obj->GetHealth() <= 0)
+            continue;
+
+        vec3_t diff = GetOrigin() - obj->GetOrigin();
+        diff.y = 0.0f;
+        const float dist = diff.Abs();
+        const float mindist = GetBodyRadius() + obj->GetBodyRadius();
+        if(dist >= mindist)
+            continue;
+        if(dist < 0.05f) // exactly the same place: everyone needs a different direction
+            diff = vec3_t(sinf(GetID()*2.4f), 0.0f, cosf(GetID()*2.4f));
+        push += diff.Normalized() * (2.0f + 6.0f*(1.0f - dist/mindist));
+    }
+    push.MaxLength(8.0f);
+    return push;
 }
 
 void CGameObjZombie::FindVictim()
 {
     CObj* victim;
     const std::vector<CObj*> objlist =
-        GetWorld()->GetNearObj(GetOrigin(), 50.0f, GetID(), GAME_OBJ_TYPE_PLAYER);
+        GetWorld()->GetNearObj(GetOrigin(), m_nav ? 1e6f : 50.0f, GetID(), GAME_OBJ_TYPE_PLAYER);
+    if(m_nav && objlist.size() > 0) // a horde: always the nearest player
+    {
+        const vec3_t pos = GetOrigin();
+        victim = *std::min_element(objlist.begin(), objlist.end(), [&pos](const CObj* a, const CObj* b) {
+            return (a->GetOrigin()-pos).AbsSquared() < (b->GetOrigin()-pos).AbsSquared();
+        });
+        const bool isnew = currenttarget != victim->GetID();
+        currenttarget = victim->GetID();
+        if(isnew && CLynx::randfabs() < 0.15f)
+        {
+            CreateSoundObj(GetOrigin(),
+                      CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombiestartle%i.ogg", 4),
+                      250);
+        }
+        return;
+    }
     if(objlist.size() > 0)
     {
         int randid = rand()%(objlist.size());
@@ -99,25 +346,155 @@ void CGameObjZombie::FindVictim()
         if(CLynx::randfabs() < 0.8f) // 80% change of sound playing
         {
             CreateSoundObj(GetOrigin(),
-                      CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("monsterstartle%i.ogg", 3),
+                      CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombiestartle%i.ogg", 4),
                       250);
         }
     }
 }
 
+void CGameObjZombie::ChangeVictim()
+{
+    if(m_nav)
+        FindVictim();
+}
+
+vec3_t CGameObjZombie::GetWayTo(const CGameObj* target)
+{
+    const vec3_t goal = target->GetOrigin();
+    CNavGrid::step_t next;
+
+    // It is not safe to stay on a ladder
+    const ladder_t* ladder = GetWorld()->GetBSP()->FindLadder(goal, target->GetRadius(), LADDER_DIST);
+    const float ladderdist = (vec3_t(goal.x, 0.0f, goal.z) - vec3_t(GetOrigin().x, 0.0f, GetOrigin().z)).Abs();
+    bsp_sphere_trace_t floor; // someone who stands behind the ladder is not on it
+    floor.start = goal;
+    floor.dir = vec3_t(0.0f, -1.0f, 0.0f);
+    floor.radius = target->GetRadius()*0.95f;
+    floor.f = 1.0f;
+    if(ladder)
+        GetWorld()->GetBSP()->TraceSphere(&floor);
+    if(ladder && floor.f >= 1.0f && goal.y - GetOrigin().y > 4.0f && ladderdist < 8.0f)
+    {
+        if(ladderdist < 1.5f && GetWorld()->IsVisible(GetOrigin(), goal))
+        {
+            next.jump = next.ladder = true;
+            next.takeoff = next.pos = next.landing = goal;
+            next.pos.y = goal.y - 3.0f;
+            StartJump(next);
+        }
+        return goal;
+    }
+    if(!m_nav || !m_nav->GetNext(GetOrigin(), &next))
+        return goal;
+    const vec3_t diff = goal - GetOrigin();
+    if(diff.AbsSquared() < 12.0f*12.0f && fabsf(diff.y) < 2.0f && GetWorld()->IsVisible(GetOrigin(), goal))
+        return goal;
+    if(!next.jump || next.pos.y < GetOrigin().y)
+    {
+        // An edge can be a bit too high to walk over it: jump
+        const uint32_t leveltime = GetWorld()->GetLeveltime();
+        if((GetOrigin() - m_blockedpos).AbsSquared() > 0.5f*0.5f)
+        {
+            m_blockedpos = GetOrigin();
+            m_blockedtime = leveltime;
+        }
+        else if(leveltime - m_blockedtime > 700 && locGetIsOnGround() && next.pos.y > GetOrigin().y + 0.5f)
+        {
+            m_blockedtime = leveltime;
+            next.takeoff = GetOrigin();
+            next.landing = next.pos;
+            StartJump(next);
+        }
+        return next.pos;
+    }
+
+    const vec3_t way = next.takeoff - GetOrigin();
+    if(locGetIsOnGround() && way.x*way.x + way.z*way.z < 1.0f)
+    {
+        StartJump(next);
+    }
+    return next.takeoff;
+}
+
+void CGameObjZombie::StartJump(const CNavGrid::step_t& next)
+{
+    m_jumping = true;
+    m_jump = next;
+    m_jumptime = GetWorld()->GetLeveltime();
+    const float height = next.pos.y - GetOrigin().y + 2.0f;
+    m_jumpmax = 3000 + (next.ladder ? (uint32_t)(1000.0f*height/CLIMB_SPEED) : 0);
+    SetVel(vec3_t(0.0f, next.ladder ? CLIMB_SPEED :
+                  std::min(sqrtf(2.0f*GetWorld()->GetGravity()*height), CWorld::MaxVelocity()), 0.0f));
+}
+
+bool CGameObjZombie::UpdateJump(const uint32_t leveltime)
+{
+    const uint32_t airtime = leveltime - m_jumptime;
+    if(!m_jumping || airtime > m_jumpmax || (airtime > 100 && locGetIsOnGround()))
+    {
+        m_jumping = false;
+        return false;
+    }
+    // Straight up, over the edge, and then into the room. It doesn't matter
+    // where the monster is looking at.
+    vec3_t dir = m_jump.takeoff - GetOrigin();
+    float speed = 4.0f;
+    float up = m_jump.ladder ? CLIMB_SPEED : GetVel().y;
+    if(GetOrigin().y > m_jump.pos.y - (m_jump.ladder ? 0.1f : 0.5f))
+    {
+        if(m_jump.ladder)
+            up = 1.0f; // don't fall before we are over the edge
+        dir = m_jump.pos - GetOrigin();
+        if(dir.x*dir.x + dir.z*dir.z < 1.0f)
+        {
+            m_jump.pos = m_jump.landing;
+            if(m_jump.ladder)
+            {
+                m_jumping = false;
+                return false;
+            }
+        }
+        speed = std::max(GetSpeed(), 14.0f);
+    }
+    dir.y = 0.0f;
+    if(dir.AbsSquared() > 0.1f)
+        dir.SetLength(speed);
+    SetVel(vec3_t(dir.x, up, dir.z));
+    return true;
+}
+
+bool CGameObjZombie::IsHelpless(const uint32_t leveltime)
+{
+    if((GetOrigin() - m_lastpos).AbsSquared() > 2.0f*2.0f || m_nextattack != 0)
+    {
+        m_lastpos = GetOrigin();
+        m_lastmoved = leveltime;
+    }
+    return leveltime - m_lastmoved > 5000;
+}
+
+void CGameObjZombie::Sink()
+{
+    if(IsSinking())
+        return;
+    m_sinktime = GetWorld()->GetLeveltime() + BODY_SINK_TIME;
+    AddFlags(OBJ_FLAGS_SINK);
+}
+
 bool CThinkFuncRespawnZombie::DoThink(uint32_t leveltime)
 {
-    quaternion_t zombierot(vec3_t::yAxis, CLynx::randf()*lynxmath::PI);
-    GetWorld()->DelObj(GetObj()->GetID()); // delete old zombie
-
-    bspbin_spawn_t point = GetWorld()->GetBSP()->GetRandomSpawnPoint();
-
-    // add a new zombie to the world
-    CGameObjZombie* zombie = new CGameObjZombie(GetWorld());
-    zombie->Respawn(point.point, point.rot*zombierot);
-    GetWorld()->AddObj(zombie);
-
-    return true;
+    CGameObjZombie* old = (CGameObjZombie*)GetObj();
+    const bool body = !(old->GetFlags() & OBJ_FLAGS_GHOST);
+    const bool replace = old->GetReplace();
+    const bool done = !body || (old->IsSinking() && leveltime >= old->GetSinkTime());
+    old->SetReplace(false);
+    if(done)
+        GetWorld()->DelObj(old->GetID());
+    else
+        SetThinktime(leveltime + 100);
+    if(replace)
+        old->SpawnReplacement();
+    return done;
 }
 
 bool CThinkFuncZombie::DoThink(uint32_t leveltime)
@@ -128,35 +505,74 @@ bool CThinkFuncZombie::DoThink(uint32_t leveltime)
 
     int currenttarget = zombie->currenttarget;
     CGameObj* target = (CGameObj*)GetWorld()->GetObj(currenttarget);
-    if(target == NULL)
+    if(target == NULL || target->GetHealth() <= 0)
     {
+        zombie->StopAttack();
         zombie->FindVictim();
         SetThinktime(leveltime + 400 + rand()%400);
         zombie->SetVel(vec3_t::origin);
         return false;
     }
 
+    if(zombie->IsStaggered(leveltime))
+    {
+        SetThinktime(leveltime + 30);
+        return false;
+    }
+
+    if(zombie->UpdateJump(leveltime))
+    {
+        SetThinktime(leveltime + 30);
+        return false;
+    }
+
+    if(rand()%30 == 0)
+        zombie->ChangeVictim(); // maybe someone else is nearer now
+
     vec3_t dir = target->GetOrigin() - GetObj()->GetOrigin();
 
     SetThinktime(leveltime + 50+rand()%100);
-    quaternion_t qTo = zombie->TurnTo(target->GetOrigin());
+    const bool inrange = dir.AbsSquared() <= 42.0f;
+    quaternion_t qTo = zombie->TurnTo(inrange ? target->GetOrigin() : zombie->GetWayTo(target));
     quaternion_t qFrom = zombie->GetRot();
 
     zombie->SetRot(quaternion_t(qFrom, qTo, 0.5f));
 
-    if(dir.AbsSquared() > 42.0f)
+    if(!inrange)
     {
         zombie->GetRot().GetVec3(&dir, NULL, NULL);
 
-        vec3_t targetvel = dir*-10.0f;
+        vec3_t targetvel = dir*-zombie->GetSpeed() + zombie->GetSeparation();
         targetvel.y = zombie->GetVel().y; // preserve gravity
         zombie->SetVel(targetvel);
         zombie->SetAnimation(ANIMATION_RUN);
+        zombie->StopAttack();
     }
     else
     {
-        zombie->SetVel(vec3_t::origin);
+        vec3_t vel = zombie->GetSeparation();
+        vel.y = zombie->GetVel().y; // preserve gravity
+        const CBSPLevel* bsp = GetWorld()->GetBSP();
+        if(!zombie->locGetIsOnGround() && bsp->FindLadder(target->GetOrigin(), target->GetRadius(), LADDER_DIST) &&
+           bsp->FindLadder(zombie->GetOrigin(), zombie->GetRadius(), 1.5f))
+        {
+            // Both are on a ladder: hold it with the next think (this is against the gravity)
+            vel = vec3_t(0.0f, 0.5f*GetWorld()->GetGravity()*0.03f, 0.0f);
+            SetThinktime(leveltime + 30);
+        }
+        else if(!zombie->locGetIsOnGround())
+        {
+            // E.g. at the end of a ladder or a jump: the victim must not push us
+            // back over the edge
+            dir.y = 0.0f;
+            if(dir.AbsSquared() > 1.0f)
+                dir.SetLength(zombie->GetSpeed());
+            vel = vec3_t(dir.x, vel.y, dir.z);
+            SetThinktime(leveltime + 30);
+        }
+        zombie->SetVel(vel);
         zombie->SetAnimation(ANIMATION_ATTACK);
+        zombie->Attack(target, leveltime);
     }
 
     return false;

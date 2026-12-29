@@ -6,11 +6,6 @@
 #include <stdexcept>
 #include <string.h>
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
 CConfig::CConfig(void)
 {
 
@@ -39,10 +34,8 @@ bool CConfig::AddFile(const std::string& file)
     if(!f)
         return false;
 
-    while(!feof(f))
+    while(fgets(buff, sizeof(buff), f))
     {
-        fgets(buff, sizeof(buff), f);
-
         // remove comments
         // gcc will optimize the strlen
         for(unsigned int i=0;i<strlen(buff);i++)
@@ -68,15 +61,17 @@ bool CConfig::AddLine(const std::string& line)
     char val[1024]; // value
 
     // scan for two tokens, the second one in quotes "%s"
-    if(sscanf(line.c_str(), "%s \"%[^\"]\"", var, val) == 2)
+    if(sscanf(line.c_str(), "%1023s \"%1023[^\"]\"", var, val) == 2)
     {
         AddVar(std::string(var), std::string(val));
         return true;
     }
 
     // scan for two tokens without quotes
-    if(sscanf(line.c_str(), "%s %s", var, val) == 2)
+    if(sscanf(line.c_str(), "%1023s %1023s", var, val) == 2)
     {
+        if(strcmp(val, "\"\"") == 0) // empty
+            val[0] = 0;
         AddVar(std::string(var), std::string(val));
         return true;
     }
@@ -92,6 +87,14 @@ bool CConfig::AddLine(const std::string& line)
     }
 
     return false;
+}
+
+std::vector<std::string> CConfig::FindVars(const std::string& prefix) const
+{
+    std::vector<std::string> names;
+    for(auto iter = m_var.lower_bound(prefix);iter != m_var.end() && iter->first.compare(0, prefix.size(), prefix) == 0;++iter)
+        names.push_back(iter->first);
+    return names;
 }
 
 cvar_t* CConfig::AddVarFloat(const std::string& name, const float value)

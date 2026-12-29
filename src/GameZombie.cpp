@@ -1,17 +1,52 @@
 #include <assert.h>
+#include <algorithm>
 #include <stdio.h>
 #include "GameZombie.h"
 #include "GameObjZombie.h"
-#include "GameObjRocket.h"
+#include "GameObjProjectile.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#define MAX_ZOMBIES         500
+#define MAX_BODIES          60      // dead zombies in the level, the oldest is removed first
+#define BODY_MIN_TIME       1500    // ms, it has to fall down first
+#define BODY_TIME           60000   // ms, without waves. Otherwise they stay until the pause
+#define BODY_PAUSE_DELAY    4000    // ms since the start of the pause
+#define BODY_PAUSE_INTERVAL 250     // then one after another
+#define MAX_ZOMBIE_SPEED    18.0f   // the player has a chance to run away
+#define WAVE_FIRST_PAUSE    15000   // ms, enough time to find something
+#define WAVE_PAUSE_TIME     25000
+#define WAVE_GAMEOVER_TIME  7000
+#define WAVE_SPAWN_INTERVAL 400     // ms between two zombies
+#define SPAWN_MIN_DIST      25.0f   // length of the way to the next player in m
+#define SPAWN_MAX_DIST      120.0f
+#define ITEM_MIN_DIST       15.0f   // length of the way to the next player in m
+#define ITEM_MAX_DIST       90.0f   // if possible. Nobody finds a box at the other end of a large level
+#define ITEM_DIST           25.0f   // between two items
+#define ITEM_MIN_ITEM_DIST  5.0f    // if there is not enough space
+#define ITEM_LOST_DIST      130.0f  // everybody has left: put it somewhere else
+#define ITEM_TRIES          4       // one per second, then a hidden place is not necessary any more
+#define SESSION_TIME        300000  // ms, a player with a lost connection can come back
+#define SESSION_WAIT        60000   // ms, the game waits for the last player
+#define ADMIN_TRIES         3
+#define INPUT_TIMEOUT       250     // ms without a packet, until the fire key gets released
 
 CGameZombie::CGameZombie(CWorld* world, CServer* server) : CGameLogic(world, server)
 {
-
+    m_wavestate = WAVE_OFF;
+    m_wave = 0;
+    m_tospawn = 0;
+    m_statetime = 0;
+    m_nextspawn = 0;
+    m_nextnav = 0;
+    m_nexthelp = 0;
+    m_oldtime = 0;
+    m_nextsink = 0;
+    m_restock = false;
+    for(int i=0;i<ITEM_COUNT;i++)
+    {
+        m_nextitem[i] = 0;
+        m_newitems[i] = 0;
+        m_itemtries[i] = 0;
+    }
 }
 
 CGameZombie::~CGameZombie(void)
@@ -22,7 +57,7 @@ CGameZombie::~CGameZombie(void)
 // Precache functions
 struct gamezombie_precache_t
 {
-    char* path; // path to resource
+    const char* path; // path to resource
     resource_type_t type; // see ResourceManager.h
 };
 
@@ -30,39 +65,133 @@ struct gamezombie_precache_t
 static const gamezombie_precache_t g_game_zombie_precache[] =
 {
     // be aware, that Linux is case-sensitive
-    {(char*)"rocket/rocketlauncher.md5mesh" , LYNX_RESOURCE_TYPE_MD5}   ,
-    {(char*)"gun/gun.md5mesh"               , LYNX_RESOURCE_TYPE_MD5}   ,
-    {(char*)"marine/marine.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
-    {(char*)"pinky/pinky.md5mesh"           , LYNX_RESOURCE_TYPE_MD5}   ,
-    {(char*)"rocket/projectile.md5mesh"     , LYNX_RESOURCE_TYPE_MD5}   ,
-    {(char*)"Mancubus/fatso.md2"            , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"SSDude/ss-soldier.md2"         , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"Demon/demon.md2"               , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"Revenant/revenant.md2"         , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"Archvile/archvile.md2"         , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"imp/Imp.md2"                   , LYNX_RESOURCE_TYPE_MD2}   ,
-    {(char*)"rifle.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterhit1.ogg"               , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterhit2.ogg"               , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterhit3.ogg"               , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterdie.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterstartle1.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterstartle2.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterstartle3.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterattack1.ogg"            , LYNX_RESOURCE_TYPE_SOUND} ,
-    {(char*)"monsterattack2.ogg"            , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"launcher/launcher.md5mesh"      , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"pistol/pistol.md5mesh"          , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"shotgun/shotgun.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"double/double.md5mesh"          , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"sniper/sniper.md5mesh"          , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"k98/k98.md5mesh"                , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"grenadelauncher/grenadelauncher.md5mesh", LYNX_RESOURCE_TYPE_MD5},
+    {"mp5/mp5.md5mesh"               , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo/ammo.md5mesh"             , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"medkit/medkit.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"player/player.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"crawler/crawler.md5mesh"       , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"zombie/zombie.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"zombie/pale.md5mesh"            , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"zombie/fat.md5mesh"             , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"zombie/burnt.md5mesh"           , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"zombie/armless.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"rocket/rocket.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"grenade/grenade.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"molotov/molotov.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"weapon/pistol.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/pistol_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/pistol_in.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/pistol_slide.ogg"        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/mp5.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/mp5_out.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/mp5_in.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/mp5_cock.ogg"            , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/mp5_slap.ogg"            , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/shotgun.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/shotgun_in.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/double.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/double_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/double_in.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/rocket.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/rocket_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/rocket_in.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/sniper.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/sniper_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/sniper_in.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/k98.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/k98_out.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/k98_in.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/grenade.ogg"            , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/grenade_out.ogg"        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/grenade_in.ogg"         , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"weapon/grenade_close.ogg"      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"impact1.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"impact2.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"impact3.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"impact4.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"explosion1.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"explosion2.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"throw.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"bounce1.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"bounce2.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"molotov.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"fire.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"gib1.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"gib2.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"gib3.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"flesh1.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"flesh2.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"flesh3.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiehit1.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiehit2.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiehit3.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiehit4.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiehit5.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiedie1.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiedie2.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiedie3.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiedie4.ogg"                 , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieattack1.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieattack2.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieattack3.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieattack4.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiestartle1.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiestartle2.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiestartle3.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombiestartle4.ogg"             , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle1.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle2.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle3.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle4.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle5.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle6.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle7.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zombieidle8.ogg"                , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step1.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step2.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step3.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step4.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step5.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"step6.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"pain1.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"pain2.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"pain3.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"pain4.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"death.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"land.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"ammo.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"medkit.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"draw.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"zoom.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"hit.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"headshot.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"wave.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"survived.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"gameover.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
 
-    {(char*)"normal.jpg"                    , LYNX_RESOURCE_TYPE_TEXTURE}
+    {"normal.jpg"                    , LYNX_RESOURCE_TYPE_TEXTURE}
 };
 static const int g_game_zombie_precache_count = sizeof(g_game_zombie_precache) / sizeof(g_game_zombie_precache[0]);
 
 void CGameZombie::Precache(CResourceManager* resman)
 {
+    std::string names;
     for(int i=0;i<g_game_zombie_precache_count;i++)
     {
+        const std::string path = g_game_zombie_precache[i].path;
+        names += (i > 0 ? ", " : "") + path.substr(path.rfind('/') + 1);
         resman->Precache(g_game_zombie_precache[i].path,
                          g_game_zombie_precache[i].type);
     }
+    if(!resman->IsServer())
+        fprintf(stderr, "Precache: %s\n", names.c_str());
 }
 
 bool CGameZombie::InitGame(const char* level)
@@ -83,15 +212,28 @@ bool CGameZombie::InitGame(const char* level)
         return false;
     }
 
-    // Spawn some zombies
-    const int zombocount = 3; // this is zombo.count
+    if(CLynx::cfg.GetVarAsInt("sv_waves", 1))
+    {
+        m_nav.Build(GetWorld(), 2.0f);
+        GetWorld()->RemoveSpawnPoints(m_nav.FindClosedSpawnPoints(GetWorld()));
+        const std::vector<bool> area = m_nav.FindPlayerArea(GetWorld());
+        m_itemnodes.clear();
+        for(int i=0;i<(int)area.size();i++)
+            if(area[i])
+                m_itemnodes.push_back(i);
+        fprintf(stderr, "Path finding: %i nodes, %i for players\n", m_nav.GetNodeCount(), (int)m_itemnodes.size());
+        StartPause(WAVE_FIRST_PAUSE);
+        return true;
+    }
+
+    // Always the same number of zombies
+    const int zombocount = std::max(0, std::min(CLynx::cfg.GetVarAsInt("sv_zombies", 10), MAX_ZOMBIES)); // this is zombo.count
     for(int i=0;i<zombocount;i++)
     {
         bspbin_spawn_t point = GetWorld()->GetBSP()->GetRandomSpawnPoint();
         CGameObjZombie* zombie = new CGameObjZombie(GetWorld());
 
-        zombie->SetOrigin(point.point);
-        zombie->SetRot(point.rot);
+        zombie->Respawn(point.point, point.rot);
         GetWorld()->AddObj(zombie);
     }
 
@@ -107,21 +249,44 @@ void CGameZombie::Notify(EventNewClientConnected e)
     player->SetClientID(this, e.client->GetID()); // let's do this early
 
     player->SetOrigin(spawn);
-    player->SetResource(CLynx::GetBaseDirModel() + "marine/marine.md5mesh");
+    player->SetResource(CLynx::GetBaseDirModel() + "player/player.md5mesh");
     player->SetRadius(2.0f);
+    player->SetHitBox(vec3_t(-0.8f, 0.0f, -0.9f), vec3_t(0.8f, 4.1f, 0.6f));
+    player->SetHeadBox(vec3_t(-0.4f, 3.3f, -0.9f), vec3_t(0.4f, 4.1f, 0.2f));
     player->SetAnimation(ANIMATION_IDLE);
 
     GetWorld()->AddObj(player, true); // set this argument to true, so that we are directly in the next serialize message
+    e.client->movecheck.Reset(player->GetOrigin(), GetWorld()->GetLeveltime());
     e.client->m_obj = player->GetID(); // Link this object with the client
 
     player->InitHUD();
-    player->ActivateRocket(); // give this man a gun
+    player->ActivateWeapon(WEAPON_MP5); // give this man a gun
+
+    const auto iter = m_sessions.find(e.client->clientid);
+    if(e.client->clientid.empty() || iter == m_sessions.end())
+        return;
+    session_t session = (*iter).second;
+    m_sessions.erase(iter);
+    if(GetWorld()->GetLeveltime() - session.time > SESSION_TIME)
+        return;
+    e.client->hud.score = session.score;
+    e.client->hud.headshots = session.headshots;
+    e.client->deaths = session.deaths;
+    // A lost connection is not a way to come back to life
+    const bool samewave = m_wavestate != WAVE_OFF && m_wavestate != WAVE_PAUSE && session.wave == m_wave;
+    if(session.player.health > 0 || samewave)
+        player->SetState(session.player);
 }
 
 void CGameZombie::Notify(EventClientDisconnected e)
 {
     CGameObjPlayer* player = (CGameObjPlayer*)GetWorld()->GetObj(e.client->m_obj);
+    if(!player)
+        return;
     assert(player->GetType() == GAME_OBJ_TYPE_PLAYER);
+    if(!e.client->clientid.empty())
+        m_sessions[e.client->clientid] = { GetWorld()->GetLeveltime(), m_wave, player->GetState(),
+                                           e.client->hud.score, e.client->hud.headshots, e.client->deaths };
     player->SetClientID(this, -1);
     GetWorld()->DelObj(e.client->m_obj);
     e.client->m_obj = 0;
@@ -139,62 +304,91 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
     OBJITER iter;
     CClientInfo* client;
     bool thinktick;
-    static uint32_t oldtime = 0;
 
-    if(ticks - oldtime > THINK_INTERVAL)
+    UpdateWaves();
+    // Low gravity is a cheat, 100 = normal
+    const int gravity = CLynx::cfg.GetVarAsInt("sv_gravity", 100);
+    const float factor = CLynx::cfg.GetVarAsInt("sv_cheats", 0) ? 0.01f*std::max(5, std::min(gravity, 400)) : 1.0f;
+    GetWorld()->SetGravity(factor*CWorld::DefaultGravity());
+
+    if(ticks - m_oldtime > THINK_INTERVAL)
     {
         thinktick = true;
-        oldtime = ticks;
+        m_oldtime = ticks;
     }
     else
     {
         thinktick = false;
     }
 
+    std::vector<CGameObjZombie*> bodies;
     for(iter = GetWorld()->ObjBegin();iter!=GetWorld()->ObjEnd();iter++)
     {
         obj = (CGameObj*)(*iter).second;
 
+        if(obj->GetFlags() & OBJ_FLAGS_BODY)
+        {
+            if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && !(obj->GetFlags() & OBJ_FLAGS_GHOST))
+                bodies.push_back((CGameObjZombie*)obj);
+            if(obj->locGetIsOnGround()) // it does not slide through the level
+                obj->SetVel(obj->GetVel()*std::max(0.0f, 1.0f - 5.0f*dt));
+        }
+
         if(thinktick)
             obj->m_think.DoThink(GetWorld()->GetLeveltime());
+        if(thinktick && obj->GetType() == GAME_OBJ_TYPE_ZOMBIE)
+            ((CGameObjZombie*)obj)->UpdateFire(GetWorld()->GetLeveltime());
 
+        const vec3_t oldorigin = obj->GetOrigin();
         GetWorld()->ObjMove(obj, dt);
         if(obj->GetOrigin().y < -500.0f)
         {
             fprintf(stderr, "GameZombie: obj in free fall (on ground: %s) obj id: %i res: %s\n",
                     obj->locGetIsOnGround() ? "true" : "false",
                     obj->GetID(), obj->GetResource().c_str());
-            // Somehow the object is in free fall,
-            // now we just select a random spawn point and place the object with
+            // Somehow the object is in free fall. A monster is lost: in a wave,
+            // nobody has to search for it. Without waves there is a new one.
+            if(obj->GetType() != GAME_OBJ_TYPE_PLAYER)
+            {
+                if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && ((CGameObjZombie*)obj)->GetReplace())
+                {
+                    ((CGameObjZombie*)obj)->SetReplace(false);
+                    ((CGameObjZombie*)obj)->SpawnReplacement();
+                }
+                GetWorld()->DelObj(obj->GetID());
+                continue;
+            }
+            // Now we just select a random spawn point and place the player with
             // zero velocity there.
             bspbin_spawn_t point = GetWorld()->GetBSP()->GetRandomSpawnPoint();
-            obj->Respawn(point.point, point.rot);
-            return;
+            if(((CGameObjPlayer*)obj)->IsDead())
+                ((CGameObjPlayer*)obj)->Teleport(point.point); // stays dead
+            else
+                obj->Respawn(point.point, point.rot);
+            continue;
         }
 
         if(obj->GetType() == GAME_OBJ_TYPE_PLAYER)
         {
             // set player animation to run, if horizontal speed is > 0
+            const bool pistol = obj->GetWeaponType() == WEAPON_PISTOL;
             if((obj->GetVel().x*obj->GetVel().x + obj->GetVel().z*obj->GetVel().z) > 0.25f)
-                obj->SetAnimation(ANIMATION_RUN);
+                obj->SetAnimation(pistol ? ANIMATION_RUN_PISTOL : ANIMATION_RUN);
             else
-                obj->SetAnimation(ANIMATION_IDLE);
+                obj->SetAnimation(pistol ? ANIMATION_IDLE_PISTOL : ANIMATION_IDLE);
 
             client = ((CGameObjPlayer*)obj)->GetClient();
             if(client) // safety check: maybe the object is associated with an invalid client id
             {
                 ProcessClientCmds((CGameObjPlayer*)obj, client);
                 ClientMouse(obj, client->lat, client->lon);
-
-                // Calculate real view direction of the player.
-                // This is not the same as the player obj rotation quaternion,
-                // as the player can look up and down
-                const quaternion_t qlat(vec3_t::xAxis, client->lat*lynxmath::DEGTORAD);
-                const quaternion_t qlon(vec3_t::yAxis, client->lon*lynxmath::DEGTORAD);
-                ((CGameObjPlayer*)obj)->SetLookDir(qlon*qlat);
+                std::vector<std::string> commands;
+                commands.swap(client->commands);
+                for(const std::string& line : commands)
+                    ProcessCommand((CGameObjPlayer*)obj, client, line);
             }
         }
-        else if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && thinktick) // this if-condition branch applies a force to every other zombie.
+        else if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && thinktick && obj->GetHealth() > 0) // this if-condition branch applies a force to every other zombie.
         {   // FIXME: O(n^2) complexity - bad?
             OBJITER iter2;
             CGameObj* obj2;
@@ -212,10 +406,10 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
                 const float savey = obj2->GetVel().y;
                 const float force = 175.0f; // not really a force, where f = ma
                 vec3_t diff(obj2->GetOrigin() - obj->GetOrigin());
-                float difflen = diff.AbsFast();
+                float difflen = diff.Abs();
                 if(difflen > (obj2->GetRadius()+obj->GetRadius()))
                     continue;
-                difflen = lynxmath::SqrtFast(difflen); // sqrtfast is ok here
+                difflen = lynxmath::Sqrt(difflen);
                 if(difflen < 0.75f)
                     difflen = 0.75f;
                 diff.y = 0.0f;
@@ -227,68 +421,727 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
                 obj2->SetVel(diff);
             }
         }
-        else if(obj->GetType() == GAME_OBJ_TYPE_ROCKET &&
+        else if(obj->GetType() == GAME_OBJ_TYPE_PROJECTILE &&
                 !(obj->GetFlags()&OBJ_FLAGS_GHOST))
         {
-            // rockets are ghosts for a few seconds after the impact, to fade
-            // out the rocket trail. ignore them as ghost objects.
+            // Projectiles are ghosts for a few seconds after the impact, to fade
+            // out the particles. ignore them as ghost objects.
 
             // FIXME: is this really something the game logic has to
             // take care of every frame? there should be an event callback
             // similar to the level geometry collision callback.
 
-            // Check if the rocket is near a player or a monster.
-            // if yes, explode and deal damage
-            std::vector<int> objtypes;
-            objtypes.push_back(GAME_OBJ_TYPE_PLAYER);
-            objtypes.push_back(GAME_OBJ_TYPE_ZOMBIE);
-            const std::vector<CObj*> nearobjlist =
-                GetWorld()->GetNearObjByTypeList(obj->GetOrigin(),
-                                                 obj->GetRadius(),
-                                                 obj->GetID(),
-                                                 objtypes);
-            if(nearobjlist.size() > 0) // we have hit something
+            // Check if there was a player or a monster on the way.
+            CGameObjProjectile* projectile = (CGameObjProjectile*)obj;
+            const vec3_t path = obj->GetOrigin() - oldorigin;
+            world_obj_trace_t trace;
+            trace.start = oldorigin;
+            trace.dir = path;
+            trace.radius = obj->GetRadius();
+            trace.excludeobj_id = obj->GetID();
+            // A player can be as fast as the own rocket (jump). It still hurts
+            // if it explodes nearby.
+            const std::vector<int> owner(1, projectile->GetOwner());
+            trace.excludelist = &owner;
+            if(GetWorld()->TraceObj(&trace, path.Abs()) && trace.hitobj &&
+               (trace.hitobj->GetType() == GAME_OBJ_TYPE_PLAYER ||
+                trace.hitobj->GetType() == GAME_OBJ_TYPE_ZOMBIE)) // we have hit something
             {
-                // as a rocket is dealing splash damage, we need to include
-                // objects in a larger radius
-                const float splashradius = ((CGameObjRocket*)obj)->GetSplashDamageRadius();
-                const std::vector<CObj*> splashobjlist =
-                    GetWorld()->GetNearObjByTypeList(obj->GetOrigin(),
-                                                     splashradius,
-                                                     obj->GetID(),
-                                                     objtypes);
-                assert(nearobjlist.size() > 0);
-                ((CGameObjRocket*)obj)->DealDamageToNearbyObjs(splashobjlist);
-                ((CGameObjRocket*)obj)->DestroyRocket(obj->GetOrigin());
+                projectile->OnHitObj(trace.hitpoint, (CGameObj*)trace.hitobj);
+            }
+            if(!(obj->GetFlags()&OBJ_FLAGS_GHOST))
+                projectile->Fly(dt);
+        }
+    }
+
+    UpdateBodies(bodies);
+}
+
+// The dead stay where they are, until there is a pause to clean up
+void CGameZombie::UpdateBodies(std::vector<CGameObjZombie*>& bodies)
+{
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const int maxbodies = std::max(0, std::min(CLynx::cfg.GetVarAsInt("sv_bodies", MAX_BODIES), MAX_ZOMBIES));
+    bodies.erase(std::remove_if(bodies.begin(), bodies.end(),
+                                [](const CGameObjZombie* body) { return body->IsSinking(); }), bodies.end());
+    std::stable_sort(bodies.begin(), bodies.end(), [](const CGameObjZombie* a, const CGameObjZombie* b) {
+        return a->GetDeathTime() < b->GetDeathTime(); });
+    for(int i=0;i<(int)bodies.size();i++) // the oldest first
+    {
+        const uint32_t age = now - bodies[i]->GetDeathTime();
+        if(age < BODY_MIN_TIME)
+            break;
+        if((int)bodies.size() - i > maxbodies || (m_wavestate == WAVE_OFF && age > BODY_TIME))
+            bodies[i]->Sink();
+        else if(m_wavestate == WAVE_PAUSE && now >= m_nextsink)
+        {
+            bodies[i]->Sink();
+            m_nextsink = now + BODY_PAUSE_INTERVAL;
+        }
+        else
+            break;
+    }
+}
+
+void CGameZombie::ProcessCommand(CGameObjPlayer* player, CClientInfo* client, const std::string& line)
+{
+    if(client->disconnected)
+        return;
+    const size_t space = line.find(' ');
+    const std::string cmd = line.substr(0, space);
+    std::string value = space == std::string::npos ? "" : line.substr(space + 1);
+    value.erase(0, value.find_first_not_of(' '));
+    value.erase(value.find_last_not_of(' ') + 1);
+
+    if(cmd == "iddqd" || cmd == "idkfa" || cmd == "respawn")
+        ProcessCheat(player, client, cmd);
+    else if(cmd == "say")
+    {
+        if(value != "")
+            GetServer()->Print(NULL, client->name + ": " + value);
+    }
+    else if(cmd == "name")
+    {
+        if(!CServer::IsValidName(value))
+        {
+            GetServer()->Print(client, "Invalid name");
+            return;
+        }
+        const std::string name = GetServer()->GetUniqueName(client, value);
+        if(name == client->name)
+            return;
+        GetServer()->Print(NULL, client->name + " is now " + name);
+        client->name = name;
+    }
+    else if(cmd == "kill")
+    {
+        if(player->IsDead())
+            return;
+        player->Kill();
+        GetServer()->Print(NULL, client->name + " has given up");
+    }
+    else if(cmd == "admin")
+        CheckAdminPassword(client, value);
+    else if(cmd == "kick" || cmd == "map" || cmd == "restart" || cmd == "set")
+    {
+        if(client->admin)
+            ProcessAdminCommand(client, cmd, value);
+        else
+            GetServer()->Print(client, "Only for the admin. Use: admin <password>");
+    }
+    else
+        GetServer()->Print(client, "Unknown command: " + cmd);
+}
+
+void CGameZombie::CheckAdminPassword(CClientInfo* client, const std::string& password)
+{
+    const std::string adminpassword = CLynx::cfg.GetVarAsStr("sv_adminpassword", "");
+    if(client->admin)
+        GetServer()->Print(client, "You are the admin");
+    else if(adminpassword == "")
+        GetServer()->Print(client, "This server has no admin password");
+    else if(password == adminpassword)
+    {
+        client->admin = true;
+        client->admintries = 0;
+        fprintf(stderr, "SV: %s is the admin\n", client->name.c_str());
+        GetServer()->Print(client, "You are the admin: kick, map, restart, sv_...");
+    }
+    else
+    {
+        fprintf(stderr, "SV: Wrong admin password from %s (%s)\n", client->name.c_str(), client->GetHostname().c_str());
+        GetServer()->Print(client, "Wrong password");
+        if(++client->admintries >= ADMIN_TRIES)
+            GetServer()->Kick(client);
+    }
+}
+
+void CGameZombie::ProcessAdminCommand(CClientInfo* client, const std::string& cmd, const std::string& value)
+{
+    if(cmd == "restart")
+    {
+        RestartGame();
+        GetServer()->Print(NULL, "The game starts again");
+    }
+    else if(cmd == "map")
+    {
+        std::string list;
+        for(const std::string& level : CBSPLevel::FindLevels())
+        {
+            const std::string name = CBSPLevel::GetLevelName(level);
+            if(value == name || value == level)
+            {
+                m_nextlevel = level;
+                GetServer()->Print(NULL, "Next level: " + name);
+                return;
+            }
+            list += " " + name;
+        }
+        GetServer()->Print(client, "Levels:" + list);
+    }
+    else if(cmd == "kick")
+    {
+        // The beginning of the name is enough, if there is only one player
+        CClientInfo* found = NULL;
+        int count = 0;
+        for(CLIENTITER iter=GetServer()->GetClientBegin();iter!=GetServer()->GetClientEnd();iter++)
+        {
+            CClientInfo* other = (*iter).second;
+            if(value == "" || !other->got_challenge || other->disconnected || other->name.compare(0, value.size(), value) != 0)
+                continue;
+            found = other;
+            count++;
+            if(other->name == value)
+            {
+                count = 1;
+                break;
             }
         }
+        if(count != 1)
+        {
+            GetServer()->Print(client, count == 0 ? "No player with this name" : "More than one player with this name");
+            return;
+        }
+        GetServer()->Print(NULL, found->name + " was kicked");
+        GetServer()->Kick(found);
+    }
+    else // set <variable> <value>
+    {
+        const size_t space = value.find(' ');
+        const std::string name = value.substr(0, space);
+        const cvar_t* cvar = CLynx::cfg.GetVar(name, "", false);
+        if(name.compare(0, 3, "sv_") != 0 || !cvar)
+        {
+            GetServer()->Print(client, "Unknown setting: " + name);
+            return;
+        }
+        const bool secret = name.find("password") != std::string::npos;
+        if(space != std::string::npos)
+        {
+            std::string newvalue = value.substr(space + 1);
+            newvalue.erase(std::remove(newvalue.begin(), newvalue.end(), '"'), newvalue.end());
+            CLynx::cfg.AddLine(name + " \"" + newvalue + "\"");
+        }
+        GetServer()->Print(client, secret ? name + " is secret" : name + " is \"" + cvar->string + "\"");
+    }
+}
+
+void CGameZombie::RestartGame()
+{
+    m_sessions.clear();
+    RemoveObjects(GAME_OBJ_TYPE_ITEM);
+    if(m_wavestate != WAVE_OFF)
+        RemoveObjects(GAME_OBJ_TYPE_ZOMBIE);
+    for(OBJITER iter=GetWorld()->ObjBegin();iter!=GetWorld()->ObjEnd();iter++)
+    {
+        if((*iter).second->GetType() != GAME_OBJ_TYPE_PLAYER)
+            continue;
+        CGameObjPlayer* player = (CGameObjPlayer*)(*iter).second;
+        player->Respawn();
+        if(player->GetClient())
+        {
+            player->GetClient()->hud.score = 0;
+            player->GetClient()->hud.headshots = 0;
+            player->GetClient()->deaths = 0;
+        }
+    }
+    m_wave = 0;
+    if(m_wavestate != WAVE_OFF)
+        StartPause(WAVE_FIRST_PAUSE);
+}
+
+void CGameZombie::ProcessCheat(CGameObjPlayer* player, CClientInfo* client, const std::string& cmd)
+{
+    if(!CLynx::cfg.GetVarAsInt("sv_cheats", 0))
+    {
+        GetServer()->Print(client, "Cheats are off. The host can use: sv_cheats 1");
+        return;
+    }
+    if(cmd == "respawn")
+    {
+        const bspbin_spawn_t point = GetWorld()->GetBSP()->GetRandomSpawnPoint();
+        player->Respawn(point.point, point.rot);
+        return;
+    }
+    if(player->IsDead())
+    {
+        GetServer()->Print(client, "Too late, you are dead");
+        return;
+    }
+    // Everyone should know
+    if(cmd == "iddqd")
+    {
+        player->SetGodMode(!player->GetGodMode());
+        if(player->GetGodMode())
+            player->SetHealth(GAME_OBJ_BASE_HEALTH);
+        GetServer()->Print(NULL, client->name + (player->GetGodMode() ? ": god mode on" : ": god mode off"));
+    }
+    else
+    {
+        player->GiveAllWeapons();
+        GetServer()->Print(NULL, client->name + ": all weapons and ammo");
     }
 }
 
 void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* client)
 {
-    bool bFire = false;
+    const uint32_t now = GetWorld()->GetLeveltime();
 
-    std::vector<std::string>::iterator iter;
-    for(iter = client->clcmdlist.begin();iter != client->clcmdlist.end();iter++)
+    if(client->inputs.empty())
     {
-        if((*iter) == "+fire")
-        {
-            bFire = true;
-        }
-        else if((*iter) == "w_rocket")
-        {
-            clientobj->ActivateRocket();
-        }
-        else if((*iter) == "w_gun")
-        {
-            clientobj->ActivateGun();
-        }
-
+        // There is not a packet for every frame. The player is still pressing
+        // the same keys, and the world on the screen goes on.
+        const uint32_t age = now - client->inputtime;
+        if(age > INPUT_TIMEOUT)
+            client->firing = false;
+        if(client->inputrendertime != 0)
+            client->rendertime = client->inputrendertime + age;
+        clientobj->CmdFire(client->firing);
+        return;
     }
 
-    clientobj->CmdFire(bFire);
+    for(size_t i=0;i<client->inputs.size();i++)
+    {
+        const client_input_t& input = client->inputs[i];
+        bool bFire = false;
+        bool bZoom = false;
+        bool bClick = false;
+        bool bThrow[THROW_COUNT] = {};
 
-    client->clcmdlist.clear();
+        // Calculate real view direction of the player.
+        // This is not the same as the player obj rotation quaternion,
+        // as the player can look up and down.
+        // This has to be done before the shot.
+        client->lat = input.lat;
+        client->lon = input.lon;
+        client->rendertime = input.rendertime;
+        client->inputrendertime = input.rendertime;
+        client->inputtime = now;
+        const quaternion_t qlat(vec3_t::xAxis, input.lat*lynxmath::DEGTORAD);
+        const quaternion_t qlon(vec3_t::yAxis, input.lon*lynxmath::DEGTORAD);
+        clientobj->SetLookDir(qlon*qlat);
+
+        for(size_t j=0;j<input.cmds.size();j++)
+        {
+            const std::string& cmd = input.cmds[j];
+            if(cmd == "+fire")
+                bFire = true;
+            else if(cmd == "+click")
+                bClick = true;
+            else if(cmd == "+zoom")
+                bZoom = true;
+            else if(cmd == "reload")
+                clientobj->CmdReload();
+            else if(cmd == CMD_SIDEARM)
+                clientobj->SwitchSidearm();
+            else if(cmd == CMD_NEXTWEAPON)
+                clientobj->SwitchWeapon(1);
+            else if(cmd == CMD_PREVWEAPON)
+                clientobj->SwitchWeapon(-1);
+            else
+            {
+                for(int k=0;k<THROW_COUNT;k++)
+                    bThrow[k] |= cmd == throwable_t::Get(k)->cmd;
+                for(int k=WEAPON_NONE+1;k<WEAPON_COUNT;k++)
+                    if(cmd == weapon_t::Get(k)->cmd)
+                        clientobj->ActivateWeapon((weapon_type_t)k);
+            }
+        }
+        clientobj->CmdZoom(bZoom);
+        clientobj->CmdFire(bFire, bClick);
+        for(int k=0;k<THROW_COUNT;k++)
+            clientobj->CmdThrow((throw_type_t)k, bThrow[k]);
+        client->firing = bFire;
+    }
+    client->inputs.clear();
 }
 
+// Zombie waves ---------------------------------------------------------------
+
+int CGameZombie::GetWaveSize(const int firstwave, const int wave)
+{
+    return std::max(1, std::min((int)(firstwave*(1.0f + 0.4f*(wave-1))), MAX_ZOMBIES));
+}
+
+void CGameZombie::StartPause(const uint32_t duration)
+{
+    m_wavestate = WAVE_PAUSE;
+    m_restock = true;
+    m_nextsink = GetWorld()->GetLeveltime() + BODY_PAUSE_DELAY;
+    m_statetime = GetWorld()->GetLeveltime() + duration;
+    m_tospawn = 0;
+}
+
+void CGameZombie::RemoveObjects(const int type)
+{
+    for(OBJITER iter=GetWorld()->ObjBegin();iter!=GetWorld()->ObjEnd();iter++)
+        if((*iter).second->GetType() == type)
+            GetWorld()->DelObj((*iter).first);
+}
+
+void CGameZombie::UpdateWaves()
+{
+    if(m_wavestate == WAVE_OFF)
+        return;
+
+    const uint32_t now = GetWorld()->GetLeveltime();
+    std::vector<CGameObjPlayer*> players, alive;
+    std::vector<CGameObjZombie*> zombies;
+    for(OBJITER iter=GetWorld()->ObjBegin();iter!=GetWorld()->ObjEnd();iter++)
+    {
+        CGameObj* obj = (CGameObj*)(*iter).second;
+        if(obj->GetType() == GAME_OBJ_TYPE_PLAYER)
+        {
+            players.push_back((CGameObjPlayer*)obj);
+            if(obj->GetHealth() > 0)
+                alive.push_back((CGameObjPlayer*)obj);
+        }
+        else if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && obj->GetHealth() > 0)
+            zombies.push_back((CGameObjZombie*)obj);
+    }
+
+    if(players.empty()) // nobody is here, wait for the first player
+    {
+        // Somebody is maybe back in a moment
+        for(const auto& iter : m_sessions)
+            if(now - iter.second.time < SESSION_WAIT)
+                return;
+        m_sessions.clear();
+        if(!zombies.empty())
+            RemoveObjects(GAME_OBJ_TYPE_ZOMBIE);
+        RemoveObjects(GAME_OBJ_TYPE_ITEM);
+        m_wave = 0;
+        StartPause(WAVE_FIRST_PAUSE);
+        return;
+    }
+
+    if(now >= m_nextnav)
+    {
+        std::vector<vec3_t> goals;
+        for(const CGameObjPlayer* player : alive)
+            goals.push_back(player->GetOrigin());
+        m_nav.Update(goals);
+        m_nextnav = now + 300;
+    }
+
+    switch(m_wavestate)
+    {
+    case WAVE_PAUSE:
+        if(now < m_statetime)
+            break;
+        m_wavestate = WAVE_FIGHT;
+        m_wave++;
+        m_tospawn = GetWaveSize(std::max(1, CLynx::cfg.GetVarAsInt("sv_zombies", 10)), m_wave);
+        m_nextspawn = now;
+        break;
+    case WAVE_FIGHT:
+        if(alive.empty())
+        {
+            m_wavestate = WAVE_GAMEOVER;
+            m_statetime = now + WAVE_GAMEOVER_TIME;
+            m_tospawn = 0;
+        }
+        else if(m_tospawn > 0)
+        {
+            const int maxzombies = std::max(1, std::min(CLynx::cfg.GetVarAsInt("sv_maxzombies", 100), MAX_ZOMBIES));
+            if(now >= m_nextspawn && (int)zombies.size() < maxzombies)
+            {
+                SpawnZombie(alive);
+                m_tospawn--;
+                m_nextspawn = now + WAVE_SPAWN_INTERVAL;
+            }
+        }
+        else if(zombies.empty()) // well done
+        {
+            for(CGameObjPlayer* player : players)
+            {
+                if(player->IsDead())
+                    player->Respawn();
+                player->SetHealth(GAME_OBJ_BASE_HEALTH);
+                if(CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4) < 1) // or search for it
+                    player->RefillAmmo();
+            }
+            StartPause(WAVE_PAUSE_TIME);
+        }
+        break;
+    case WAVE_GAMEOVER:
+        if(now < m_statetime)
+            break;
+        RestartGame();
+        break;
+    default:
+        break;
+    }
+
+    UpdateItems(alive, (int)players.size());
+
+    // Nobody wants to search for the last zombie: if it does not find a way to
+    // the players, it gets another place.
+    if(now >= m_nexthelp)
+    {
+        m_nexthelp = now + 1000;
+        for(CGameObjZombie* zombie : zombies)
+        {
+            if(!zombie->IsHelpless(now) || alive.empty())
+                continue;
+            bool visible = false;
+            for(const CGameObjPlayer* player : alive)
+                visible |= (player->GetOrigin() - zombie->GetOrigin()).AbsSquared() < 15.0f*15.0f &&
+                           GetWorld()->IsVisible(player->GetOrigin(), zombie->GetOrigin());
+            vec3_t pos;
+            if(!visible && FindSpawnPos(alive, &pos))
+            {
+                zombie->SetOrigin(pos);
+                zombie->SetVel(vec3_t::origin);
+            }
+        }
+    }
+
+    for(CGameObjPlayer* player : players)
+    {
+        CClientInfo* client = player->GetClient();
+        if(!client)
+            continue;
+        client->hud.wavestate = (uint8_t)m_wavestate;
+        client->hud.wave = (uint8_t)std::min(m_wave, 255);
+        client->hud.enemies = (uint16_t)(zombies.size() + m_tospawn);
+        client->hud.countdown = m_wavestate == WAVE_PAUSE && m_statetime > now ?
+                                (uint8_t)((m_statetime - now + 999)/1000) : 0;
+    }
+}
+
+void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const int players)
+{
+    if(alive.empty())
+        return;
+    const uint32_t now = GetWorld()->GetLeveltime();
+    std::vector<CObj*> items;
+    for(OBJITER iter=GetWorld()->ObjBegin();iter!=GetWorld()->ObjEnd();iter++)
+        if((*iter).second->GetType() == GAME_OBJ_TYPE_ITEM)
+            items.push_back((*iter).second);
+
+    const bool pause = m_wavestate == WAVE_PAUSE;
+    for(auto iter=items.begin();iter!=items.end();)
+    {
+        CGameObjItem* item = (CGameObjItem*)*iter;
+        const item_type_t type = item->GetItemType();
+        const weapon_type_t weapon = (weapon_type_t)item->GetWeaponType();
+        CGameObjPlayer* owner = NULL;
+        bool lost = pause;
+        for(CGameObjPlayer* player : alive)
+        {
+            lost &= (player->GetOrigin() - item->GetOrigin()).AbsSquared() > ITEM_LOST_DIST*ITEM_LOST_DIST;
+            if(owner || !item->IsTouching(player))
+                continue;
+            const bool isnew = type == ITEM_WEAPON && !player->HasWeapon(weapon);
+            if(!(type == ITEM_AMMO ? player->GiveAmmo() : type == ITEM_HEALTH ? player->GiveHealth() : player->GiveWeapon(weapon)))
+                continue;
+            owner = player;
+            if(isnew)
+            {
+                if(pause) // not in the middle of a fight
+                    player->ActivateWeapon(weapon);
+                if(player->GetClient())
+                    GetServer()->Print(player->GetClient(), std::string("You have found a weapon: ") + weapon_t::Get(weapon)->name);
+            }
+        }
+        if(!owner && !lost)
+        {
+            iter++;
+            continue;
+        }
+        if(owner)
+            owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : "ammo.ogg"), 200);
+        else
+            m_newitems[type]++;
+        GetWorld()->DelObj(item->GetID());
+        iter = items.erase(iter);
+    }
+
+    if(!pause)
+        return;
+    if(m_restock)
+        Restock(alive, items, players);
+    m_restock = false;
+    for(int i=0;i<ITEM_COUNT;i++)
+    {
+        if(m_newitems[i] < 1 || now < m_nextitem[i])
+            continue;
+        const weapon_type_t weapon = i == ITEM_WEAPON ? GetRandomWeapon(alive, items) : WEAPON_NONE;
+        vec3_t pos;
+        if(!FindItemPos(alive, items, m_itemtries[i] >= ITEM_TRIES, &pos))
+        {
+            m_itemtries[i]++; // the players are everywhere, or the level is only one room
+            m_nextitem[i] = now + 1000;
+            continue;
+        }
+        m_itemtries[i] = 0;
+        m_newitems[i]--;
+        CGameObjItem* item = new CGameObjItem(GetWorld(), (item_type_t)i, weapon);
+        item->SetOrigin(pos);
+        item->SetRot(quaternion_t(vec3_t::yAxis, CLynx::randf()*lynxmath::PI));
+        GetWorld()->AddObj(item);
+        items.push_back(item);
+    }
+}
+
+void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector<CObj*>& items, const int players)
+{
+    // Weapons that nobody wanted make room for others, if nobody is looking
+    for(auto iter=items.begin();iter!=items.end();)
+    {
+        const vec3_t pos = (*iter)->GetOrigin();
+        const bool seen = std::any_of(alive.begin(), alive.end(), [&](const CGameObjPlayer* player)
+            { return GetWorld()->IsVisible(player->GetEyePos(), pos); });
+        if(((CGameObjItem*)*iter)->GetItemType() != ITEM_WEAPON || seen)
+        {
+            iter++;
+            continue;
+        }
+        GetWorld()->DelObj((*iter)->GetID());
+        iter = items.erase(iter);
+    }
+
+    // More players need more
+    const int ammoboxes = CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4);
+    const int healthpacks = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2);
+    const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
+    const int limit[ITEM_COUNT] = { ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0,
+                                    healthpacks > 0 ? healthpacks + players/2 : 0,
+                                    weapons > 0 ? weapons + players - 1 : 0 };
+    for(int i=0;i<ITEM_COUNT;i++)
+    {
+        const int count = (int)std::count_if(items.begin(), items.end(), [&](const CObj* item)
+        {
+            if(((const CGameObjItem*)item)->GetItemType() != i)
+                return false;
+            const int weapon = item->GetWeaponType(); // something that everybody has does not count
+            return i != ITEM_WEAPON || std::any_of(alive.begin(), alive.end(),
+                                                   [weapon](const CGameObjPlayer* player) { return !player->HasWeapon(weapon); });
+        });
+        m_newitems[i] = std::max(std::min(limit[i], 50) - count, 0);
+        m_itemtries[i] = 0;
+        m_nextitem[i] = 0;
+    }
+}
+
+// Something that a player doesn't have, and that is not already there
+weapon_type_t CGameZombie::GetRandomWeapon(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const
+{
+    int best = -1;
+    std::vector<weapon_type_t> candidates;
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+    {
+        if(i == WEAPON_PISTOL || i == WEAPON_MP5) // everyone starts with them
+            continue;
+        const bool wanted = std::any_of(alive.begin(), alive.end(), [i](const CGameObjPlayer* player) { return !player->HasWeapon(i); });
+        const bool there = std::any_of(items.begin(), items.end(), [i](const CObj* item) { return item->GetWeaponType() == i; });
+        const int value = (wanted ? 1 : 0) + (there ? 0 : 2);
+        if(value > best)
+            candidates.clear();
+        best = std::max(best, value);
+        if(value == best)
+            candidates.push_back((weapon_type_t)i);
+    }
+    return candidates[rand()%candidates.size()];
+}
+
+bool CGameZombie::FindItemPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, const bool behind, vec3_t* pos) const
+{
+    if(m_itemnodes.empty())
+        return false;
+
+    for(int i=0;i<100;i++)
+    {
+        const int node = m_itemnodes[((unsigned int)rand()*32768u + rand()) % m_itemnodes.size()];
+        const float way = m_nav.GetNodeDistance(node);
+        if(way < ITEM_MIN_DIST || (i < 80 && way > ITEM_MAX_DIST))
+            continue;
+
+        bsp_sphere_trace_t trace; // put it on the floor
+        trace.start = m_nav.GetNodePos(node);
+        trace.dir = vec3_t(0.0f, -4.0f, 0.0f);
+        trace.radius = CGameObjItem::Radius();
+        GetWorldConst()->GetBSP()->TraceSphere(&trace);
+        if(trace.f >= 1.0f || trace.p.m_n.y < 0.9f)
+            continue;
+        const vec3_t place = trace.start + trace.dir*trace.f;
+
+        bool good = std::any_of(players.begin(), players.end(), [&](const CGameObjPlayer* player) // or it is lost again
+            { return (player->GetOrigin() - place).AbsSquared() < 0.8f*0.8f*ITEM_LOST_DIST*ITEM_LOST_DIST; });
+        for(size_t j=0;j<players.size() && good;j++)
+        {
+            const vec3_t eye = players[j]->GetEyePos();
+            vec3_t dir;
+            players[j]->GetLookDir().GetVec3(&dir, NULL, NULL);
+            good = (eye - place).AbsSquared() > ITEM_MIN_DIST*ITEM_MIN_DIST &&
+                   ((behind && dir*(place - eye) < 0.0f) ||
+                    (!GetWorldConst()->IsVisible(eye, place) &&
+                     !GetWorldConst()->IsVisible(eye, place + vec3_t(0.0f, 0.8f, 0.0f))));
+        }
+        const float itemdist = i < 50 ? ITEM_DIST : ITEM_MIN_ITEM_DIST; // not next to each other, if possible
+        for(size_t j=0;j<items.size() && good;j++)
+            good = (items[j]->GetOrigin() - place).AbsSquared() > itemdist*itemdist;
+        if(!good)
+            continue;
+        *pos = place;
+        return true;
+    }
+    return false;
+}
+
+bool CGameZombie::FindSpawnPos(const std::vector<CGameObjPlayer*>& players, vec3_t* pos) const
+{
+    if(m_nav.GetNodeCount() < 1)
+        return false;
+
+    // The first try has to be perfect, then we get less picky
+    for(int i=0;i<200;i++)
+    {
+        const int node = (int)(((unsigned int)rand()*32768u + rand()) % m_nav.GetNodeCount());
+        const float dist = m_nav.GetNodeDistance(node);
+        if(dist < SPAWN_MIN_DIST || (i < 100 && dist > SPAWN_MAX_DIST))
+            continue;
+        const vec3_t nodepos = m_nav.GetNodePos(node);
+        bool visible = false;
+        for(size_t j=0;j<players.size() && !visible;j++)
+        {
+            // head and feet
+            const vec3_t eye = players[j]->GetEyePos();
+            visible = GetWorldConst()->IsVisible(eye, nodepos + vec3_t(0.0f, 1.8f, 0.0f)) ||
+                      GetWorldConst()->IsVisible(eye, nodepos - vec3_t(0.0f, 1.5f, 0.0f));
+        }
+        if(visible && (i < 150 || dist < 2.0f*SPAWN_MIN_DIST))
+            continue;
+        *pos = nodepos;
+        return true;
+    }
+    return false;
+}
+
+// A horde is not an army: some of them can hardly walk, and a few are running.
+// There are more and more runners.
+float CGameZombie::GetRandomPace(const int wave, const float kind, const float random)
+{
+    const float runners = std::min(0.04f + 0.02f*wave, 0.24f);
+    if(kind < runners)
+        return 1.35f + 0.25f*random;
+    if(kind > 0.75f)
+        return 0.5f + 0.2f*random;
+    return 0.8f + 0.35f*random;
+}
+
+void CGameZombie::SpawnZombie(const std::vector<CGameObjPlayer*>& players)
+{
+    // The first waves are easier
+    CGameObjZombie* zombie = new CGameObjZombie(GetWorld(), 40 + 30*m_wave);
+    vec3_t pos;
+    if(!FindSpawnPos(players, &pos))
+        pos = GetWorld()->GetBSP()->GetRandomSpawnPoint().point;
+    zombie->Respawn(pos, quaternion_t(vec3_t::yAxis, CLynx::randf()*lynxmath::PI));
+    zombie->SetNavGrid(&m_nav);
+    zombie->SetReplace(false);
+    const float type = 0.1f*zombie->GetSpeed(); // 10 = normal
+    zombie->SetSpeed(std::min(type*(9.0f + std::min(0.4f*m_wave, 5.0f))*GetRandomPace(m_wave, CLynx::randfabs(), CLynx::randfabs()), MAX_ZOMBIE_SPEED));
+    GetWorld()->AddObj(zombie);
+}

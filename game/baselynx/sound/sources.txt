@@ -1,0 +1,50 @@
+All sounds are made by tools/sounds.py from these recordings. All of them,
+except for the ones of the project, are CC0 (public domain,
+https://creativecommons.org/publicdomain/zero/1.0/), checked in December 2026.
+Thanks a lot to everyone!
+
+Files in sound/private/ (same names, e.g. private/weapon/pistol.ogg) are used instead
+of these ones. That directory is not part of the repository.
+
+Recordings of the project
+  Supplied and cleared for use here by the author of Lynx, December 2026:
+  shots and reload of the pistol, mp5, sniper and k98, shot and shells of the shotgun,
+  shot of the double shotgun
+
+Shots
+  Gunshot sounds, Tabasco (cocking handle of the mp5)
+    https://opengameart.org/content/gunshot-sounds
+  25 CC0 bang / firework SFX, rubberduck (rocket, grenade launcher, explosions)
+    https://opengameart.org/content/25-cc0-bang-firework-sfx
+  compressed air, Rodzuz (rocket)
+    https://freesound.org/people/Rodzuz/sounds/393901/
+
+Reload
+  Gun reload sounds, SpringySpringo
+    https://opengameart.org/content/gun-reload-sounds
+
+Explosions, impacts, blood
+  Chunky Explosion, Joth
+                         https://opengameart.org/content/chunky-explosion
+  Impact, qubodup        https://opengameart.org/content/impact
+  8 wet squish, slurp impacts, Independent.nu
+                         https://opengameart.org/content/8-wet-squish-slurp-impacts
+  Squish Sounds Effects, EZduzziteh
+                         https://opengameart.org/content/squish-sounds-effects
+
+  The crackling of the fire and the crack of a headshot are calculated by tools/sounds.py, without a recording.
+  Breaking bottle: Interface Sounds (see HUD and menu)
+
+Zombies
+  Zombies Sound Pack, artisticdude
+                         https://opengameart.org/content/zombies-sound-pack
+  Zombie moans, Darsycho https://opengameart.org/content/zombie-moans
+
+Players
+  Fantozzi's Footsteps   https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  Grunts of male death and pain, thebardofblasphemy
+                         https://opengameart.org/content/grunts-male-death-and-pain
+
+HUD and menu
+  Interface Sounds, Kenney (kenney.nl)
+                         https://opengameart.org/content/interface-sounds

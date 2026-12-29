@@ -1,0 +1,131 @@
+#pragma once
+
+#include <string>
+#include "math/vec3.h"
+#include "math/matrix.h"
+#include "LevelLights.h"
+
+// Vertex attribute locations, shared by every shader in baselynx/fx.
+// If you change this, you need to change the layout(location=...) in the
+// vertex shaders too.
+enum
+{
+    SHADER_ATTRIB_POSITION = 0,
+    SHADER_ATTRIB_NORMAL,
+    SHADER_ATTRIB_TEXCOORD,
+    SHADER_ATTRIB_TANGENT,  // xyz: tangent, w: direction of the bitangent
+    SHADER_ATTRIB_LIGHTMAP, // lightmap texture coordinates
+    SHADER_ATTRIB_LERPDIR,  // MD2: direction to the position in the next frame
+    SHADER_ATTRIB_COLOR,
+    SHADER_ATTRIB_JOINTS,   // MD5: 2 attributes with 4 joints each, see skin.txt
+    SHADER_ATTRIB_WEIGHTS = SHADER_ATTRIB_JOINTS + 2
+};
+
+#define MAX_JOINTS          128 // same value as in skin.txt
+#define MAX_WOUNDS          16  // same value as in fshader.txt
+#define MAX_DYNLIGHTS       8 // same value as in dynlight.txt
+#define PUDDLE_DIRECTIONS   16  // same value as in puddlefshader.txt
+
+// Texture units, OpenGL 3.3 guarantees 16
+enum
+{
+    SHADER_TEXUNIT_DIFFUSE = 0,
+    SHADER_TEXUNIT_NORMAL,
+    SHADER_TEXUNIT_LIGHTMAP,
+    SHADER_TEXUNIT_SHADOW,
+    SHADER_TEXUNIT_DYNSHADOW, // one unit for each dynamic light
+    SHADER_TEXUNIT_ORM = SHADER_TEXUNIT_DYNSHADOW + MAX_DYNLIGHTS, // PBR: ambient occlusion, roughness, metalness
+
+    // Post processing and particles, not used together with the ones above
+    SHADER_TEXUNIT_BLOOM = SHADER_TEXUNIT_NORMAL,
+    SHADER_TEXUNIT_SCENEDEPTH = SHADER_TEXUNIT_NORMAL,
+    SHADER_TEXUNIT_SKY = SHADER_TEXUNIT_LIGHTMAP // puddles
+};
+
+// A linked GLSL program. A shader doesn't need to have all of the uniforms,
+// setting a missing one is silently ignored.
+class CShader
+{
+public:
+    CShader();
+    ~CShader();
+
+    bool Load(const std::string& vertexfile, const std::string& fragmentfile); // relative to the fx folder
+    void Unload();
+
+    // Activate the shader. The Set* functions below change the active shader.
+    void Bind() const;
+
+    void SetProjection(const matrix_t& m) const;
+    void SetModelView(const matrix_t& m) const;
+    void SetShadowMatrix(const matrix_t& m) const;
+    void SetLightPos(const vec3_t& pos) const;
+    // MD5: three rows of 4 floats for every joint. NULL: not animated
+    void SetSkeleton(const float* rows, const int joints) const;
+    // Bullet holes: position in the bind pose and radius. The last MAX_WOUNDS are used.
+    // blood: 0..1, how much is around the holes
+    void SetFade(const float fade) const; // 0 = solid, 1 = invisible
+    void SetWounds(const float* wounds, const int count, const float blood) const;
+    void SetInterp(const float interp) const; // MD2 interpolation 0..1
+    void SetUseLightmap(const bool uselightmap) const;
+    void SetSpecular(const float specular) const; // strength of the highlights
+    // pbr: the surface is described by the texture in SHADER_TEXUNIT_ORM.
+    // texscale: how often is the texture repeated, compared to the coordinates of the level
+    // emissive: brightness of the bright parts of the texture without any light (lamps)
+    void SetMaterial(const bool pbr, const float texscale, const float emissive) const;
+    void SetGlow(const float glow) const; // things to pick up can be seen in the dark
+    // Burning fuel on the floor instead of water. amount: 0 = water. reach: how far it gets in
+    // PUDDLE_DIRECTIONS directions, 0..1
+    void SetFuel(const float amount, const float* reach) const;
+    void SetModulate(const bool modulate) const;
+    void SetTexelSize(const float x, const float y) const;
+    void SetThreshold(const float threshold) const;
+    void SetSoftPlanes(const float nearplane, const float farplane, const float distance) const;
+    // Flashlight. The position is in eye space, the direction is the view direction
+    void SetSpotLight(const bool active, const vec3_t& pos, const vec3_t& color, const float radius, const float ambient) const;
+    void SetFog(const vec3_t& color, const float density, const int steps, const float time, const float occlusion) const;
+    void SetViewScale(const float x, const float y) const;
+    void SetDynLights(const dynlight_t* lights, const int count, const matrix_t& eyetoworld) const; // positions in eye space
+
+private:
+    unsigned int m_program;
+    int m_projection;
+    int m_modelview;
+    int m_shadowmatrix;
+    int m_lightpos;
+    int m_interp;
+    int m_skinned;
+    int m_fade;
+    int m_wounds, m_woundcount, m_woundblood;
+    int m_uselightmap;
+    int m_specular;
+    int m_pbr;
+    int m_texscale;
+    int m_emissive;
+    int m_glow;
+    int m_fuel, m_reach;
+    int m_modulate;
+    int m_texelsize;
+    int m_threshold;
+    int m_softplanes;
+    int m_softdistance;
+    int m_dynlightcount;
+    int m_dynlightpos;
+    int m_dynlightcolor;
+    int m_eyetoworld;
+    int m_spotlight, m_spotpos, m_spotcolor, m_spotradius, m_ambient;
+    int m_fog, m_fogsteps, m_time, m_occlusion, m_viewscale;
+
+    // Rule of three
+    CShader(const CShader&);
+    CShader& operator=(const CShader&);
+};
+
+// Everything a model has to know to draw itself. The scene is drawn more than
+// once per frame (shadow map, camera), each time with different shaders.
+struct render_pass_t
+{
+    const CShader* shader;    // level and MD5
+    const CShader* shadermd2; // MD2, with interpolation in the vertex shader
+    const CShader* shadersky = NULL; // sky of the level, not used for shadows
+};

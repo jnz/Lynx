@@ -1,0 +1,31 @@
+#pragma once
+
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+class CStream;
+
+#define SCOREBOARD_MAX_PLAYERS  32
+#define SCOREBOARD_INTERVAL     500 // ms
+
+// List of all players. The server sends it from time to time to every client.
+class CScoreboard
+{
+public:
+    struct entry_t
+    {
+        uint32_t    objid;
+        std::string name;
+        int16_t     score;
+        uint16_t    deaths;
+        int8_t      health; // 0 = dead
+        uint16_t    ping;   // ms
+    };
+
+    void Sort(); // the best player is the first one
+    void Write(CStream* stream) const;
+    bool Read(CStream* stream); // keeps the old list, if the data is invalid
+
+    std::vector<entry_t> m_entries;
+};

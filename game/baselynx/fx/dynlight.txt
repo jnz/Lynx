@@ -1,0 +1,151 @@
+// Dynamic point lights (rockets, explosions). Included by the fragment shaders.
+// Everything is in eye space.
+
+#define MAX_DYNLIGHTS 8         // same value as in Shader.h
+#define DYNLIGHT_NEAR 0.05      // same value as in Renderer.cpp
+
+uniform int dynlightcount;
+uniform vec4 dynlightpos[MAX_DYNLIGHTS];   // w: radius
+uniform vec3 dynlightcolor[MAX_DYNLIGHTS];
+uniform mat4 eyetoworld;
+// GLSL 3.30 can't access a sampler array with a variable index
+uniform samplerCubeShadow dynshadow0;
+uniform samplerCubeShadow dynshadow1;
+uniform samplerCubeShadow dynshadow2;
+uniform samplerCubeShadow dynshadow3;
+uniform samplerCubeShadow dynshadow4;
+uniform samplerCubeShadow dynshadow5;
+uniform samplerCubeShadow dynshadow6;
+uniform samplerCubeShadow dynshadow7;
+
+// Shadow map of the main light: the flashlight (spotlight = 1) or a light
+// above the player, for levels without lamps
+uniform sampler2DShadow shadowmap;
+uniform mat4 shadowmatrix; // eye space to shadow space
+uniform int spotlight;
+uniform vec3 spotpos;      // flashlight, in eye space. The direction is always -z
+uniform vec3 spotcolor;
+uniform float spotradius;
+uniform float ambient;     // brightness without any lamp (only with spotlight = 1)
+
+uniform float specular; // strength of the highlights, 0: off
+
+// PBR material of the current pixel, set by main(). roughness < 0: there is none
+float roughness = -1.0;
+float metalness = 0.0;
+
+// Cook-Torrance with GGX distribution, for a white light with ndotl included.
+// 4% of the light is reflected by stone, metal reflects its own color.
+vec3 SpecularPBR(vec3 pos, vec3 normal, vec3 lightdir, vec3 texcolor)
+{
+    vec3 v = -normalize(pos);
+    vec3 h = normalize(lightdir + v);
+    float ndotl = max(dot(normal, lightdir), 0.0);
+    float ndotv = max(dot(normal, v), 0.02);
+    float ndoth = max(dot(normal, h), 0.0);
+    float a = max(roughness*roughness, 0.03); // the lights are not infinitely small
+    float a2 = a*a;
+    float d = ndoth*ndoth*(a2 - 1.0) + 1.0;
+    float ndf = a2/(3.14159*d*d);
+    float k = (roughness + 1.0)*(roughness + 1.0)/8.0;
+    float vis = 1.0/(4.0*(ndotl*(1.0 - k) + k)*(ndotv*(1.0 - k) + k));
+    vec3 f0 = mix(vec3(0.04), texcolor, metalness);
+    vec3 fresnel = f0 + (1.0 - f0)*pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    return min(ndf*vis*ndotl*3.14159*fresnel, vec3(4.0));
+}
+
+// Bright textures are more shiny. Everything is in eye space.
+float Specular(vec3 pos, vec3 normal, vec3 lightdir, vec3 texcolor)
+{
+    vec3 h = normalize(lightdir - normalize(pos)); // the eye is at 0,0,0
+    float gloss = 0.15 + 0.85*dot(texcolor, vec3(0.30, 0.59, 0.11));
+    return specular * gloss * pow(max(dot(normal, h), 0.0), 40.0);
+}
+
+float DynShadow(int i, vec3 lighttofrag, float radius)
+{
+    // The cube map contains the depth along the main axis (in world space)
+    vec3 dir = mat3(eyetoworld) * lighttofrag;
+    vec3 a = abs(dir);
+    float z = max(a.x, max(a.y, a.z)) * 0.98 - 0.05; // bias
+    z = max(z, DYNLIGHT_NEAR);
+    float depth = radius/(radius - DYNLIGHT_NEAR) * (1.0 - DYNLIGHT_NEAR/z);
+    vec4 coord = vec4(dir, depth);
+
+    if(i == 0) return texture(dynshadow0, coord);
+    if(i == 1) return texture(dynshadow1, coord);
+    if(i == 2) return texture(dynshadow2, coord);
+    if(i == 3) return texture(dynshadow3, coord);
+    if(i == 4) return texture(dynshadow4, coord);
+    if(i == 5) return texture(dynshadow5, coord);
+    if(i == 6) return texture(dynshadow6, coord);
+    return texture(dynshadow7, coord);
+}
+
+// Soft edges
+float DynShadowSoft(int i, vec3 lighttofrag, float radius)
+{
+    vec3 dir = normalize(lighttofrag);
+    vec3 s = normalize(cross(dir, abs(dir.y) < 0.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec3 t = cross(dir, s);
+    float size = 0.012*length(lighttofrag);
+    return 0.25*(DynShadow(i, lighttofrag + size*(s*0.4 + t), radius) + DynShadow(i, lighttofrag + size*(t*0.4 - s), radius) +
+                 DynShadow(i, lighttofrag - size*(s*0.4 + t), radius) + DynShadow(i, lighttofrag - size*(t*0.4 - s), radius));
+}
+
+// Light of the flashlight at this position
+vec3 SpotColor(vec3 pos)
+{
+    vec3 dir = pos - spotpos;
+    float dist = length(dir);
+    if(dist >= spotradius || dir.z >= 0.0)
+        return vec3(0.0);
+    float cone = -dir.z/dist;
+    float bright = 0.75*smoothstep(0.90, 0.985, cone) + 0.25*smoothstep(0.80, 0.93, cone);
+    float falloff = 1.0 - (dist*dist)/(spotradius*spotradius);
+    bright *= falloff*falloff/(1.0 + dist*dist*0.0015) * smoothstep(0.5, 4.0, dist);
+    if(bright <= 0.0)
+        return vec3(0.0);
+    vec4 coord = shadowmatrix*vec4(pos, 1.0);
+    if(coord.w > 0.0)
+        bright *= textureProj(shadowmap, coord);
+    return spotcolor*bright;
+}
+
+// Result: light reflected by a surface with this texture color
+vec3 DynLight(vec3 pos, vec3 normal, vec3 texcolor)
+{
+    vec3 sum = vec3(0.0);
+    for(int i=0; i<dynlightcount; i++)
+    {
+        vec3 dir = dynlightpos[i].xyz - pos;
+        float radius = dynlightpos[i].w;
+        float dist = length(dir);
+        if(dist >= radius)
+            continue;
+        float falloff = 1.0 - (dist*dist)/(radius*radius);
+        // An explosion is very close to the wall. With the exact angle, only
+        // a small spot of this wall would be bright.
+        dir /= max(dist, 0.001);
+        float ndotl = max(0.0, (dot(normal, dir) + 0.4) / 1.4);
+        vec3 reflected;
+        if(roughness < 0.0)
+            reflected = ndotl*texcolor + vec3(1.5*Specular(pos, normal, dir, texcolor));
+        else
+            reflected = ndotl*texcolor*(1.0 - metalness) + min(specular, 1.0)*SpecularPBR(pos, normal, dir, texcolor);
+        sum += dynlightcolor[i] * reflected * (falloff*falloff * DynShadowSoft(i, -dir*dist, radius));
+    }
+    if(spotlight > 0)
+    {
+        vec3 color = SpotColor(pos);
+        if(color.x > 0.0)
+        {
+            vec3 dir = normalize(spotpos - pos);
+            float ndotl = max(dot(normal, dir), 0.0);
+            sum += color*(ndotl*texcolor*(1.0 - metalness) +
+                          (roughness < 0.0 ? vec3(Specular(pos, normal, dir, texcolor)) :
+                                             min(specular, 1.0)*SpecularPBR(pos, normal, dir, texcolor)));
+        }
+    }
+    return sum;
+}

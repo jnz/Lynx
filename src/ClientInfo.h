@@ -1,10 +1,22 @@
 #pragma once
-#include "../enet/enet.h"
+#include <enet/enet.h>
 #include <vector>
 #include <string>
 #include "ClientHUD.h"
+#include "MoveCheck.h"
+#include "World.h"
 
 #define MAX_CLIENT_NAME_LEN   32
+#define MAX_CLIENT_ID_LEN     32
+
+// The keys and the mouse of a player at one point in time
+struct client_input_t
+{
+    uint32_t    seq;        // increased for every input, starts with 1
+    uint32_t    rendertime; // leveltime of the world on the screen of the player. 0 = unknown
+    float       lat, lon;   // view direction
+    std::vector<std::string> cmds; // e.g. "+fire"
+};
 
 class CClientInfo
 {
@@ -18,10 +30,24 @@ public:
         m_peer        = peer;
         m_obj         = 0;
         worldidACK    = 0;
+        teleportid    = 0;
         lat = lon     = 0.0f;
+        rendertime    = 0;
+        lastinput     = 0;
+        inputtime     = 0;
+        inputrendertime = 0;
+        firing        = false;
+        deaths        = 0;
         name          = "unnamed";
         got_challenge = false;
         disconnected  = false;
+        admin         = false;
+        admintries    = 0;
+        commandtime   = 0;
+        sequence      = 0;
+        packets = lostpackets = 0;
+        lossout       = 0;
+        snapshotloss  = 0;
         m_hostname    = hostname;
         m_connecttime = connecttime;
     }
@@ -34,15 +60,38 @@ public:
     // Client Data
     int         m_obj;
     uint32_t    worldidACK;    // Last ACK'd world from client (for delta-compr.)
+    // What the client knows after a snapshot. Used for Q3 like delta
+    // compression. The key is the worldid.
+    std::map<uint32_t, world_state_t> snapshots;
+    uint8_t     teleportid;    // Changed every time the server moves the player (e.g. respawn).
+                               // Until the client knows this id, its position is outdated.
+    CMoveCheck  movecheck;     // Is the movement of the client possible?
     CClientHUD  hud;
+    int         deaths;        // for the scoreboard
     std::string name;          // human readable name
     float       lat, lon;      // mouse lat and lon
+    uint32_t    rendertime;    // see client_input_t
     bool        got_challenge; // do we have the challenge msg from this client
     bool        disconnected;  // is this client waiting for a disconnect?
 
+    std::string clientid;      // to find the player again after a lost connection, can be empty
+    bool        admin;         // is allowed to use kick, map, ...
+    int         admintries;    // wrong passwords
+    std::vector<std::string> commands; // from the console, not processed yet
+    uint32_t    commandtime;   // leveltime, against too many commands
+
+    // Statistics
+    uint8_t     sequence;      // of the snapshots
+    uint32_t    packets, lostpackets; // input of the client
+    uint8_t     lossout;       // the same in %
+    uint8_t     snapshotloss;  // % of our snapshots that were lost in the last seconds, from the client
+
     // Client Input
-    std::vector<std::string> clcmdlist; // all user commands are stored here as
-                                        // string. e.g. "+attack"
+    std::vector<client_input_t> inputs; // not processed yet, the oldest one first
+    uint32_t    lastinput;     // sequence number of the latest input we have
+    uint32_t    inputtime;     // leveltime when the latest input was processed
+    uint32_t    inputrendertime; // and its rendertime
+    bool        firing;        // is the fire key pressed in the latest input?
 private:
     int m_id;
     ENetPeer* m_peer;

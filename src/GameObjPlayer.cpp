@@ -1,59 +1,39 @@
+#include <algorithm>
+#include <math.h>
 #include "GameObjPlayer.h"
 #include "GameObjZombie.h"
 #include "GameObjRocket.h"
+#include "GameObjThrown.h"
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
-// <weapon registry>
-static const CWeapon g_weapon_registry[] =
-{
-//    id              Readable name        dmg  MD5 model                         rate   range    ammo
-    { WEAPON_NONE   , "NULL"            ,    0  , ""                              , 1000 , 0.0f   , -1 },
-    { WEAPON_ROCKET , "Rocket Launcher" ,   80  , "rocket/rocketlauncher.md5mesh" ,  667 , 100.0f , 30 },
-    { WEAPON_GUN    , "Machine Gun"     ,  100  , "gun/gun.md5mesh"               , 1200 , 120.0f , 15 }
-};
-
-const unsigned int g_weapon_count = sizeof(g_weapon_registry)/sizeof(g_weapon_registry[0]);
-const int CGameObjPlayer::GetWeaponInfoByType(weapon_type_t weapon)
-{
-    for(unsigned int i=0;i<g_weapon_count;i++)
-        if(g_weapon_registry[i].type == weapon)
-            return i;
-
-    assert(0); // something stupid happened
-    return 0;
-}
-// </weapon registry>
+#define MEDKIT_HEALTH       50
+#define THROW_PAUSE         700     // ms
+#define MAX_DUST_PER_SHOT   8
+#define RELOAD_SOUND_TIME   450     // ms before the end of the reload: the new magazine
 
 CGameObjPlayer::CGameObjPlayer(CWorld* world) : CGameObj(world)
 {
-    m_prim_triggered = 0;
-    m_prim_triggered_time = 0;
+    m_shotdone = m_firedown = false;
+    m_clickend = m_sidearmaim = m_holstertime = m_otherfire = 0;
+    m_lastweapon = WEAPON_MP5;
+    m_nextfire = 0;
+    m_burststart = 0;
+    m_reloadend = 0;
+    m_reloadsounds = 0;
+    m_zoom = false;
+    m_nextthrow = 0;
+    for(int i=0;i<THROW_COUNT;i++)
+        m_throwdone[i] = false;
 
     m_clientid = -1;
-    m_weapon_id = GetWeaponInfoByType(WEAPON_NONE);
+    m_gamelogic = NULL;
+    m_weapon = WEAPON_NONE;
+    m_godmode = false;
+    ResetWeapons();
 }
 
 CGameObjPlayer::~CGameObjPlayer(void)
 {
 
-}
-
-const CWeapon* CGameObjPlayer::GetWeapon()
-{
-    assert(m_weapon_id < (int)g_weapon_count);
-
-    // make sure we always return something to work with
-    if(m_weapon_id < 0)
-    {
-        assert(0); // double check this
-        return &g_weapon_registry[0]; // return NULL weapon
-    }
-
-    return &g_weapon_registry[m_weapon_id];
 }
 
 void CGameObjPlayer::SetClientID(CGameLogic* logic, int clientid)
@@ -80,132 +60,490 @@ CClientInfo* CGameObjPlayer::GetClient()
 
 // Weapon stuff
 
-void CGameObjPlayer::ActivateRocket()
+void CGameObjPlayer::ActivateWeapon(weapon_type_t type)
 {
-    if(GetWeapon()->type == WEAPON_ROCKET)
+    if(m_weapon == type || IsDead() || !HasWeapon(type))
         return;
 
-    m_weapon_id = GetWeaponInfoByType(WEAPON_ROCKET);
-
-    CClientInfo* client = GetClient();
-    assert(client);
-
-    if(client)
-        client->hud.weapon = GetWeapon()->resource;
-}
-
-void CGameObjPlayer::ActivateGun()
-{
-    if(GetWeapon()->type == WEAPON_GUN)
-        return;
-
-    m_weapon_id = GetWeaponInfoByType(WEAPON_GUN);
-
-    CClientInfo* client = GetClient();
-    assert(client);
-    if(client)
-        client->hud.weapon = GetWeapon()->resource;
-}
-
-void CGameObjPlayer::CmdFire(bool active)
-{
-    const unsigned int timedelta = GetWorld()->GetLeveltime() - m_prim_triggered_time;
-    CClientInfo* client = GetClient();
-    // check if weapon animation should be idle
-    if(client && !active && timedelta > GetWeapon()->firespeed-100)
-        client->hud.weapon_animation = ANIMATION_IDLE;
-
-    if(!m_prim_triggered && active)
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const bool fromsidearm = GetWeapon()->IsSidearm();
+    if(!fromsidearm)
+        m_lastweapon = m_weapon;
+    m_weapon = type;
+    SetWeaponType(type); // the others can see it
+    m_reloadend = 0;
+    m_zoom = false;
+    m_clickend = m_sidearmaim = 0;
+    if(fromsidearm)
+        m_holstertime = now;
+    // Changing the weapon is not a way to shoot faster. Only the sidearm doesn't have
+    // to wait, but the other weapon still has to when it comes back.
+    if(GetWeapon()->IsSidearm())
     {
-        if(timedelta < GetWeapon()->firespeed)
-            return;
-        m_prim_triggered_time = GetWorld()->GetLeveltime();
-        if(client)
-            client->hud.weapon_animation = ANIMATION_FIRE;
-
-        switch(GetWeapon()->type)
+        m_otherfire = m_nextfire;
+        m_nextfire = now + GetWeapon()->raisetime;
+        if(now - m_holstertime >= SIDEARM_HOLSTER_TIME)
         {
-            case WEAPON_ROCKET:
-                FireRocket();
-                break;
-            case WEAPON_GUN:
-                FireGun();
-                break;
-            default:
-                assert(0); // weapon type kaputt
-                break;
+            const int missing = GetWeapon()->clip - m_clip[type];
+            const int count = m_reserve[type] < 0 ? missing : std::min(missing, m_reserve[type]);
+            m_clip[type] += count;
+            if(m_reserve[type] >= 0)
+                m_reserve[type] -= count;
         }
     }
-    m_prim_triggered = active;
+    else
+        m_nextfire = std::max(fromsidearm ? std::max(m_nextfire, m_otherfire) : m_nextfire, now + GetWeapon()->raisetime);
+    UpdateHUD();
 }
 
-void CGameObjPlayer::FireGun()
+void CGameObjPlayer::SwitchWeapon(const int step)
 {
-    CGameObj::CreateSoundObj(GetOrigin(),
-                        CLynx::GetBaseDirSound() + "rifle.ogg",
-                        GetWeapon()->firespeed+10);
+    const int count = WEAPON_COUNT - 1; // without WEAPON_NONE
+    int type = m_weapon;
+    do
+        type = (type - 1 + step + count) % count + 1;
+    while(!HasWeapon(type) && type != m_weapon);
+    ActivateWeapon((weapon_type_t)type);
+}
 
-    world_obj_trace_t trace;
-    vec3_t dir;
-    GetLookDir().GetVec3(&dir, NULL, NULL);
-    dir = -dir;
-    trace.dir = dir;
-    trace.start = GetOrigin();
-    trace.excludeobj_id = GetID();
-    if(GetWorld()->TraceObj(&trace, GetWeapon()->maxdist)) // hit something
+void CGameObjPlayer::SwitchSidearm()
+{
+    if(!GetWeapon()->IsSidearm())
     {
-        if(trace.hitobj) // object hit
-        {
-            // we have to check if this object is actually
-            // a CGameObj* and not only a CObj*.
-            if(trace.hitobj->GetType() > GAME_OBJ_TYPE_NONE)
-            {
-                CGameObj* hitobj = (CGameObj*)trace.hitobj;
-                bool killed;
-                hitobj->DealDamage(GetWeapon()->damage,
-                                   trace.hitpoint,
-                                   trace.dir,
-                                   this,
-                                   killed);
+        ActivateWeapon(WEAPON_PISTOL);
+        return;
+    }
+    int type = m_lastweapon;
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT && !HasWeapon(type);i++) // we have lost it
+        if(!weapon_t::Get(i)->IsSidearm())
+            type = i;
+    ActivateWeapon((weapon_type_t)type);
+}
 
-                if(killed)
+void CGameObjPlayer::ResetWeapons()
+{
+    for(int i=0;i<WEAPON_COUNT;i++)
+        m_owned[i] = i == WEAPON_PISTOL || i == WEAPON_MP5;
+    if(m_weapon != WEAPON_NONE && !HasWeapon(m_weapon))
+        m_weapon = WEAPON_MP5;
+    SetWeaponType(m_weapon);
+    RefillAmmo();
+}
+
+void CGameObjPlayer::GiveAllWeapons()
+{
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+        m_owned[i] = true;
+    RefillAmmo();
+}
+
+void CGameObjPlayer::RefillAmmo()
+{
+    for(int i=0;i<WEAPON_COUNT;i++)
+    {
+        m_clip[i] = weapon_t::Get(i)->clip;
+        m_reserve[i] = weapon_t::Get(i)->reserve;
+    }
+    for(int i=0;i<THROW_COUNT;i++)
+        m_throwables[i] = throwable_t::Get(i)->max;
+    m_reloadend = 0;
+}
+
+bool CGameObjPlayer::GiveAmmo()
+{
+    bool taken = false;
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+    {
+        const weapon_t* weapon = weapon_t::Get(i);
+        if(!HasWeapon(i) || m_reserve[i] < 0 || m_reserve[i] >= weapon->reserve)
+            continue;
+        m_reserve[i] = std::min(weapon->reserve, m_reserve[i] + std::max(weapon->clip, weapon->reserve/3));
+        taken = true;
+    }
+    for(int i=0;i<THROW_COUNT;i++) // one of each
+    {
+        if(m_throwables[i] >= throwable_t::Get(i)->max)
+            continue;
+        m_throwables[i]++;
+        taken = true;
+    }
+    if(taken)
+    {
+        UpdateHUD();
+        if(GetClient())
+            GetClient()->hud.supplied++;
+    }
+    return taken;
+}
+
+bool CGameObjPlayer::GiveWeapon(const weapon_type_t type)
+{
+    const weapon_t* weapon = weapon_t::Get(type);
+    if(!HasWeapon(type))
+    {
+        m_owned[type] = true;
+        m_clip[type] = weapon->clip;
+        m_reserve[type] = weapon->reserve/2;
+    }
+    else if(m_reserve[type] >= 0 && m_reserve[type] < weapon->reserve) // only the ammo
+        m_reserve[type] = std::min(weapon->reserve, m_reserve[type] + std::max(weapon->clip, weapon->reserve/3));
+    else
+        return false;
+    UpdateHUD();
+    if(GetClient())
+        GetClient()->hud.supplied++;
+    return true;
+}
+
+bool CGameObjPlayer::GiveHealth()
+{
+    if(IsDead() || GetHealth() >= GAME_OBJ_BASE_HEALTH)
+        return false;
+    SetHealth(std::min(GAME_OBJ_BASE_HEALTH, GetHealth() + MEDKIT_HEALTH));
+    if(GetClient())
+        GetClient()->hud.healed++;
+    return true;
+}
+
+void CGameObjPlayer::CmdReload()
+{
+    const weapon_t* weapon = GetWeapon();
+    if(IsReloading() || IsDead() || m_clip[m_weapon] >= weapon->clip || m_reserve[m_weapon] == 0)
+        return;
+    m_reloadend = std::max(GetWorld()->GetLeveltime(), m_nextfire) + weapon->reloadtime;
+    m_reloadsounds = 0;
+}
+
+void CGameObjPlayer::WeaponSound(const char* suffix, const uint32_t lifetime)
+{
+    CreateSoundObj(GetOrigin(),
+                   CLynx::GetBaseDirSound() + "weapon/" + GetWeapon()->sound + suffix + ".ogg",
+                   lifetime);
+}
+
+void CGameObjPlayer::UpdateReload()
+{
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const weapon_t* weapon = GetWeapon();
+    int& clip = m_clip[m_weapon];
+    int& reserve = m_reserve[m_weapon];
+
+    if(!IsReloading())
+    {
+        if(clip < weapon->pershot && now >= m_nextfire)
+            CmdReload(); // empty magazine
+        return;
+    }
+    const int left = (int)(m_reloadend - now);
+    const reloadsound_t* sounds = weapon->GetReloadSounds(clip == 0);
+    if(sounds)
+    {
+        const reloadsound_t& sound = sounds[m_reloadsounds];
+        if(sound.time > 0 && left <= (int)weapon->reloadtime - (int)sound.time)
+        {
+            m_reloadsounds++;
+            WeaponSound(sound.suffix, 200);
+        }
+    }
+    else if(m_reloadsounds == 0 && left <= (int)weapon->reloadtime)
+    {
+        m_reloadsounds = 1;
+        if(!weapon->reloadsingle)
+            WeaponSound("_out", 200);
+    }
+    if(!sounds && m_reloadsounds == 1 && left <= RELOAD_SOUND_TIME)
+    {
+        m_reloadsounds = 2;
+        WeaponSound("_in", 200);
+    }
+    if(now < m_reloadend)
+        return;
+
+    int count = weapon->reloadsingle ? 1 : weapon->clip - clip;
+    if(reserve >= 0)
+    {
+        count = std::min(count, reserve);
+        reserve -= count;
+    }
+    clip += count;
+    if(weapon->reloadsingle && clip < weapon->clip && reserve != 0)
+    {
+        m_reloadend = now + weapon->reloadtime; // next shell
+        m_reloadsounds = 0;
+    }
+    else
+        m_reloadend = 0;
+}
+
+void CGameObjPlayer::CmdFire(bool active, bool click)
+{
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const weapon_t* weapon = GetWeapon();
+
+    if(IsDead() || m_weapon == WEAPON_NONE)
+        return;
+    if(!active || click)
+        m_shotdone = false;
+    if(click || (active && !m_firedown))
+        m_clickend = now + CLICK_BUFFER;
+    m_firedown = active;
+    UpdateReload();
+
+    // A short click with an automatic weapon is one shot
+    const bool automatic = weapon->automatic && (!m_shotdone || now - m_burststart >= SINGLE_SHOT_TIME);
+    const bool wanted = (active && (automatic || !m_shotdone)) || now < m_clickend;
+    if(wanted && weapon->IsSidearm() && !m_zoom && now >= m_sidearmaim && now >= m_nextfire &&
+       m_clip[m_weapon] >= weapon->pershot && !IsReloading())
+    {
+        // From the hip: the weapon has to be in front of the eyes at first
+        m_sidearmaim = now + SIDEARM_AIM_TIME;
+        m_nextfire = now + SIDEARM_DRAW_TIME;
+        m_clickend = m_nextfire + CLICK_BUFFER;
+    }
+    if(wanted && now >= m_nextfire &&
+       m_clip[m_weapon] >= weapon->pershot &&
+       (!IsReloading() || weapon->reloadsingle)) // you can shoot between two shells
+    {
+        m_reloadend = 0;
+        m_clip[m_weapon] -= weapon->pershot;
+        // The frame rate must not change the rate of fire
+        const bool continuous = m_shotdone && now - m_nextfire < weapon->firespeed/2;
+        m_nextfire = (continuous ? m_nextfire : now) + weapon->firespeed;
+        if(!m_shotdone)
+            m_burststart = now;
+        m_shotdone = active; // the key might be up again
+        m_clickend = 0;
+
+        if(m_weapon == WEAPON_ROCKET)
+            FireRocket();
+        else if(m_weapon == WEAPON_GRENADE)
+            FireGrenade();
+        else
+            FireBullets();
+        CClientInfo* client = GetClient();
+        if(client)
+            client->hud.shots++;
+    }
+    UpdateHUD();
+}
+
+void CGameObjPlayer::FireBullets()
+{
+    struct hit_t
+    {
+        int objid;
+        float damage;
+        vec3_t point; // relative to the object
+        vec3_t dir;
+        int bullets;
+        bool headshot;
+        float legdamage; // part of the damage
+    };
+    const weapon_t* weapon = GetWeapon();
+    std::vector<hit_t> hits;
+    std::vector<std::pair<vec3_t, vec3_t> > walls; // position, normal
+    std::vector<vec3_t> ends; // of the bullet trails
+
+    vec3_t dir, side, up;
+    GetLookDir().GetVec3(&dir, &up, &side);
+    dir = -dir;
+    WeaponSound("", 200);
+    SpawnParticleMuzzle(GetEyePos() + dir*1.9f + side*0.45f - up*0.45f, dir, GetID());
+
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const float spread = m_zoom || now < m_sidearmaim ? weapon->aimspread : weapon->spread;
+    if(weapon->IsSidearm())
+        m_sidearmaim = now + SIDEARM_AIM_TIME;
+    const float radius = tanf(spread*lynxmath::DEGTORAD);
+
+    // Every bullet can hit several objects. The damage is dealt afterwards,
+    // because now the other objects are at the place where the player has seen them.
+    const auto shoot = [&]()
+    {
+        for(int i=0;i<weapon->bullets;i++)
+        {
+            // Same probability everywhere in the circle
+            const float angle = CLynx::randfabs()*2.0f*lynxmath::PI;
+            const float r = radius*sqrtf(CLynx::randfabs());
+            std::vector<int> ignore;
+            world_obj_trace_t trace;
+            trace.start = GetEyePos();
+            trace.dir = (dir + side*(r*cosf(angle)) + up*(r*sinf(angle))).Normalized();
+            trace.excludeobj_id = GetID();
+            trace.excludelist = &ignore;
+            vec3_t end = trace.start + trace.dir*weapon->maxdist;
+            int bodies = 0;
+            float wall = weapon->GetWallDepth(); // what is left for the next walls
+            float power = 1.0f;
+            float left = weapon->maxdist;
+            while(bodies < weapon->pierce && left > 0.0f && GetWorld()->TraceObj(&trace, left))
+            {
+                if(!trace.hitobj) // level geometry
                 {
-                    assert(IsClient());
-                    CClientInfo* client = GetClient();
-                    if(client)
-                        client->hud.score++;
+                    end = trace.hitpoint;
+                    if(trace.sky)
+                        break;
+                    walls.push_back(std::make_pair(trace.hitpoint, trace.hitnormal));
+                    vec3_t exit, normal;
+                    if(!GetWorld()->GetBSP()->FindExit(trace.hitpoint, trace.hitnormal, trace.dir, wall, &exit, &normal))
+                        break;
+                    const float thickness = (exit - trace.hitpoint).Abs();
+                    power *= weapon_t::GetWallFactor(thickness, weapon->GetWallDepth());
+                    wall -= std::max(thickness, 0.02f*UNITS_PER_METER);
+                    walls.push_back(std::make_pair(exit, normal));
+                    trace.start = exit + trace.dir*0.02f;
+                    left = weapon->maxdist - (trace.start - GetEyePos()).Abs();
+                    end = trace.start + trace.dir*std::max(left, 0.0f);
+                    continue;
+                }
+                ignore.push_back(trace.hitobj->GetID());
+                // we have to check if this object is actually
+                // a CGameObj* and not only a CObj*.
+                if(trace.hitobj->GetType() <= GAME_OBJ_TYPE_NONE)
+                    break;
+                if(((CGameObj*)trace.hitobj)->GetHealth() <= 0)
+                    continue; // the dead don't stop bullets
+                bodies++;
+                if(bodies == weapon->pierce)
+                    end = trace.hitpoint;
+
+                const int id = trace.hitobj->GetID();
+                const float damage = power * weapon->GetDamage((trace.hitpoint - GetEyePos()).Abs()) * (trace.headshot ? HEADSHOT_FACTOR : 1);
+                const float legdamage = !trace.headshot && ((CGameObj*)trace.hitobj)->IsLeg(trace.hitpoint) ? damage : 0.0f;
+                const auto iter = std::find_if(hits.begin(), hits.end(),
+                                               [id](const hit_t& hit) { return hit.objid == id; });
+                if(iter == hits.end())
+                    hits.push_back({ id, damage, trace.hitobj->ToLocal(trace.hitpoint), trace.dir, 1, trace.headshot, legdamage });
+                else
+                {
+                    (*iter).damage += damage;
+                    (*iter).bullets++;
+                    (*iter).legdamage += legdamage;
+                    (*iter).headshot |= trace.headshot;
                 }
             }
+            ends.push_back(end);
         }
-        else // level geometry hit
-        {
-            SpawnParticleDust(trace.hitpoint, trace.hitnormal);
-        }
+    };
+    CClientInfo* client = GetClient();
+    if(client)
+        m_gamelogic->GetServer()->RunInPast(client, shoot);
+    else
+        shoot();
+
+    if(client)
+        client->hud.straight = spread == 0.0f ? 1 : 0;
+    if(weapon->trail > 0.0f)
+        for(const vec3_t& end : ends)
+            SpawnParticleTrail(GetEyePos(), end, weapon->trail, GetID(), spread == 0.0f);
+
+    for(size_t i=0;i<walls.size() && i<MAX_DUST_PER_SHOT;i++)
+        SpawnParticleDust(walls[i].first, walls[i].second);
+    if(!walls.empty()) // one sound is enough for a shotgun
+        CreateSoundObj(walls[0].first, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("impact%i.ogg", 4), 200);
+
+    for(const hit_t& hit : hits)
+    {
+        CGameObj* obj = (CGameObj*)GetWorld()->GetObj(hit.objid);
+        bool killed = false;
+        const vec3_t point = obj->ToWorld(hit.point); // it has moved since then
+        obj->DealBulletDamage((int)(hit.damage + 0.5f), point, hit.dir, this, killed, hit.bullets, hit.headshot,
+                              weapon->push*sqrtf((float)hit.bullets/weapon->bullets), weapon->splatter);
+        if(!killed && hit.legdamage > 0.0f)
+            obj->HurtLegs((int)(hit.legdamage + 0.5f));
+        if(weapon->retroblood)
+            SpawnParticleRetroBlood(point, hit.dir);
+        if(!client)
+            continue;
+        client->hud.hits++;
+        if(hit.headshot)
+            client->hud.headshots++;
+        if(killed)
+            client->hud.score++;
     }
 }
 
 void CGameObjPlayer::FireRocket()
 {
-    CreateSoundObj(GetOrigin(),
-              CLynx::GetBaseDirSound() + "rifle.ogg",
-              GetWeapon()->firespeed+10);
+    WeaponSound("", 200);
 
     vec3_t dir, up, side;
     GetLookDir().GetVec3(&dir, &up, &side);
     dir = -dir;
 
     CGameObjRocket* rocket = new CGameObjRocket(GetWorld());
+    Launch(rocket, dir*1.1f*GetRadius() + side*0.5f, dir*rocket->GetRocketSpeed());
+}
 
-    // eyepos
-    vec3_t rocketstart = GetOrigin() +
-                         dir*1.1f*GetRadius() +
-                         side*0.5f;
+void CGameObjPlayer::FireGrenade()
+{
+    WeaponSound("", 200);
 
-    rocket->SetOrigin(rocketstart);
-    rocket->SetVel(dir * rocket->GetRocketSpeed());
-    rocket->SetRot(GetLookDir());
-    rocket->SetOwner(GetID()); // set rocket ownership to player entity
-    GetWorld()->AddObj(rocket); // godspeed little projectile
+    vec3_t dir, up, side;
+    GetLookDir().GetVec3(&dir, &up, &side);
+    dir = -dir;
+
+    // A bit higher than the crosshair
+    CGameObjGrenade* grenade = new CGameObjGrenade(GetWorld());
+    Launch(grenade, dir*1.2f*GetRadius() + side*0.4f - up*0.25f, dir*CGameObjGrenade::GetLaunchSpeed() + up*7.0f);
+}
+
+void CGameObjPlayer::Launch(CGameObjProjectile* projectile, const vec3_t& offset, const vec3_t& vel)
+{
+    // If the player is standing in front of a wall, the start point could be
+    // behind the wall.
+    bsp_sphere_trace_t trace;
+    trace.start = GetEyePos();
+    trace.dir = offset;
+    trace.radius = projectile->GetRadius();
+    GetWorld()->GetBSP()->TraceSphere(&trace);
+
+    const vec3_t path = offset*std::min(trace.f, 1.0f);
+    projectile->SetOrigin(GetEyePos() + path);
+
+    // The same for a monster directly in front of us: it has to start at the
+    // monster and not behind it.
+    world_obj_trace_t objtrace;
+    objtrace.start = GetEyePos();
+    objtrace.dir = path;
+    objtrace.radius = projectile->GetRadius();
+    objtrace.excludeobj_id = GetID();
+    if(GetWorld()->TraceObj(&objtrace, path.Abs()) && objtrace.hitobj)
+        projectile->SetOrigin(objtrace.hitpoint);
+
+    projectile->SetVel(vel);
+    projectile->SetRot(GetLookDir());
+    projectile->SetOwner(GetID()); // set ownership to player entity
+    GetWorld()->AddObj(projectile);
+}
+
+void CGameObjPlayer::CmdThrow(const throw_type_t type, const bool active)
+{
+    const uint32_t now = GetWorld()->GetLeveltime();
+    if(!active)
+        m_throwdone[type] = false;
+    if(!active || m_throwdone[type] || IsDead() || now < m_nextthrow || m_throwables[type] <= 0)
+        return;
+    m_throwdone[type] = true;
+    m_nextthrow = now + THROW_PAUSE;
+    m_nextfire = std::max(m_nextfire, now + THROW_TIME); // the client lowers the weapon
+    m_throwables[type]--;
+
+    // With the left hand, a bit higher than the crosshair
+    vec3_t dir, up, side;
+    GetLookDir().GetVec3(&dir, &up, &side);
+    const vec3_t vel = -dir*CGameObjMolotov::GetThrowSpeed() + up*12.0f;
+    Launch(new CGameObjMolotov(GetWorld()), -dir*1.2f - side*0.4f, vel);
+    CreateSoundObj(GetOrigin(), CLynx::GetBaseDirSound() + "throw.ogg", 200);
+    UpdateHUD();
+}
+
+void CGameObjPlayer::AddScore(CWorld* world, const int playerid, const int score)
+{
+    CGameObjPlayer* player = (CGameObjPlayer*)world->GetObj(playerid);
+    CClientInfo* client = player && player->GetType() == GAME_OBJ_TYPE_PLAYER ? player->GetClient() : NULL;
+    if(client)
+        client->hud.score += score;
 }
 
 void CGameObjPlayer::Respawn(const vec3_t& location,
@@ -213,12 +551,33 @@ void CGameObjPlayer::Respawn(const vec3_t& location,
 {
     CGameObj::Respawn(location, rotation);
 
-    m_prim_triggered = 0;
-    m_prim_triggered_time = 0;
+    RemoveFlags(OBJ_FLAGS_GHOST);
+    m_shotdone = m_firedown = false;
+    m_clickend = m_sidearmaim = m_otherfire = 0;
+    m_nextfire = 0;
+    ResetWeapons();
+    OnTeleport();
+}
+
+void CGameObjPlayer::OnTeleport()
+{
+    // The client controls its position. Without this, the next packet of the
+    // client would move the player back to the old position.
+    CClientInfo* client = GetClient();
+    if(client)
+    {
+        client->teleportid++;
+        client->movecheck.Reset(GetOrigin(), GetWorld()->GetLeveltime());
+    }
+    UpdateHUD();
 }
 
 void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t& dir, CGameObj* dealer, bool& killed_me)
 {
+    killed_me = false;
+    if(IsDead() || (m_godmode && CLynx::cfg.GetVarAsInt("sv_cheats", 0)))
+        return;
+
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
 
     if(damage > 0)
@@ -227,23 +586,59 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
         // Experimental: spawn blood in front of player's face
         // to get visual feedback on damage
         // EyePos
-        SpawnParticleBlood(GetOrigin(), dir, killed_me ? 6.0f: 3.0f); // more blood, if killed
+        SpawnParticleBlood(GetEyePos(), dir, killed_me ? 6.0f: 3.0f); // more blood, if killed
     }
 
     if(killed_me)
-        Respawn();
+    {
+        CClientInfo* client = GetClient();
+        if(client)
+            client->deaths++;
+        SpawnGibs(GetOrigin(), dir, 9);
+        if(m_gamelogic && !m_gamelogic->IsInstantRespawn())
+            Die();
+        else
+            Respawn();
+    }
 
-    // Update the HUD
-    CClientInfo* client = GetClient();
-    if(client)
-        client->hud.health = GetHealth();
+    UpdateHUD();
+}
+
+// The player can still move around and watch the others. As a ghost, nobody can
+// see or hit the player.
+void CGameObjPlayer::Die()
+{
+    SetHealth(0);
+    AddFlags(OBJ_FLAGS_GHOST);
+    m_reloadend = 0;
+    m_zoom = false;
 }
 
 void CGameObjPlayer::Respawn()
 {
-    vec3_t spawn = GetWorld()->GetBSP()->GetRandomSpawnPoint().point;
-    SetOrigin(spawn);
-    SetHealth(100);
+    const bspbin_spawn_t spawn = GetWorld()->GetBSP()->GetRandomSpawnPoint();
+    Respawn(spawn.point, GetRot());
+}
+
+void CGameObjPlayer::Teleport(const vec3_t& location)
+{
+    SetOrigin(location);
+    SetVel(vec3_t::origin);
+    OnTeleport();
+}
+
+void CGameObjPlayer::UpdateHUD()
+{
+    CClientInfo* client = GetClient();
+    if(!client)
+        return;
+    client->hud.health = (int8_t)std::max(0, std::min(GetHealth(), 127));
+    client->hud.weapon = (uint8_t)m_weapon;
+    client->hud.clip = (uint8_t)GetClip();
+    client->hud.reserve = (int16_t)GetReserve();
+    client->hud.reloading = IsReloading() ? 1 : 0;
+    for(int i=0;i<THROW_COUNT;i++)
+        client->hud.throwables[i] = (uint8_t)m_throwables[i];
 }
 
 void CGameObjPlayer::InitHUD()
@@ -252,10 +647,50 @@ void CGameObjPlayer::InitHUD()
     assert(client);
     if(client)
     {
-        client->hud.health = GetHealth();
         client->hud.score = 0;
-        client->hud.weapon = GetWeapon()->resource;
-        client->hud.weapon_animation = ANIMATION_IDLE;
+        client->hud.headshots = 0;
+        UpdateHUD();
     }
 }
 
+
+player_state_t CGameObjPlayer::GetState() const
+{
+    player_state_t state;
+    state.health = GetHealth();
+    state.weapon = m_weapon;
+    std::copy(m_owned, m_owned + WEAPON_COUNT, state.owned);
+    std::copy(m_clip, m_clip + WEAPON_COUNT, state.clip);
+    std::copy(m_reserve, m_reserve + WEAPON_COUNT, state.reserve);
+    std::copy(m_throwables, m_throwables + THROW_COUNT, state.throwables);
+    return state;
+}
+
+void CGameObjPlayer::SetState(const player_state_t& state)
+{
+    std::copy(state.owned, state.owned + WEAPON_COUNT, m_owned);
+    std::copy(state.clip, state.clip + WEAPON_COUNT, m_clip);
+    std::copy(state.reserve, state.reserve + WEAPON_COUNT, m_reserve);
+    std::copy(state.throwables, state.throwables + THROW_COUNT, m_throwables);
+    ActivateWeapon(state.weapon);
+    if(state.health > 0)
+        SetHealth(state.health);
+    else
+        Die();
+    UpdateHUD();
+}
+
+void CGameObjPlayer::Kill()
+{
+    if(IsDead())
+        return;
+    CClientInfo* client = GetClient();
+    if(client)
+        client->deaths++;
+    SpawnGibs(GetOrigin(), vec3_t::yAxis, 9);
+    if(m_gamelogic && !m_gamelogic->IsInstantRespawn())
+        Die();
+    else
+        Respawn();
+    UpdateHUD();
+}

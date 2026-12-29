@@ -39,7 +39,6 @@ struct quaternion_t
     bool IsNormalized() const;
 
     quaternion_t operator *(const quaternion_t& q) const;
-    quaternion_t operator =(const quaternion_t& q);
 
     vec3_t Vec3Multiply(const vec3_t& vin) const;
 

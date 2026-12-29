@@ -21,13 +21,6 @@ vec3_t vec3_t::rand(float mx, float my, float mz)
 float vec3_t::GetAngleDeg(const vec3_t& a, const vec3_t& b)
 {
     float d = a.Abs() * b.Abs();
-#ifdef _DEBUG
-    if(fabsf(d) < lynxmath::EPSILON)
-    {
-        assert(0);
-        return 0.0f;
-    }
-#endif
     return acosf((a * b) / d) * lynxmath::RADTODEG;
 }
 

@@ -1,0 +1,177 @@
+#version 330 core
+
+// Water on the floor. The reflection is searched on the screen: follow the
+// mirrored ray until it is behind something. Without a hit, it is the sky.
+
+uniform sampler2D tex;        // the scene without water, half resolution
+uniform sampler2D scenedepth;
+uniform sampler2D skymap;     // panorama, see skyfshader.txt
+uniform mat4 projection;
+uniform mat4 eyetoworld;
+uniform vec2 softplanes;      // near and far plane
+uniform vec4 fog;             // rgb: color of the sky, if there is no panorama
+uniform float time;           // in s
+uniform float glow;           // 1: there is a sky
+uniform float fuel;           // 0: water, otherwise burning fuel. 1 = the puddle has its full size
+uniform float reach[16];      // of the fuel in every direction, there might be a wall
+
+in vec3 fragpos;
+in vec3 frageyepos;
+in vec2 fragtexcoord;         // -1..1, 0 is the center
+flat in vec2 fragpuddle;      // x: seed for the shape, y: 1 = under the open sky
+out vec4 fragcolor;           // rgb is added, a: how much of the floor is hidden
+
+const int STEPS = 40;
+
+float Hash(vec2 p)
+{
+    p = fract(p*vec2(0.1031, 0.1137));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y)*p.x*7.13);
+}
+
+float Noise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.0 - 2.0*f);
+    return mix(mix(Hash(i), Hash(i + vec2(1,0)), f.x),
+               mix(Hash(i + vec2(0,1)), Hash(i + vec2(1,1)), f.x), f.y);
+}
+
+float EyeDepth(vec2 uv)
+{
+    float n = softplanes.x, f = softplanes.y;
+    return 2.0*n*f / (f + n - (textureLod(scenedepth, uv, 0.0).r*2.0 - 1.0)*(f - n));
+}
+
+vec2 ToScreen(vec3 p)
+{
+    vec4 clip = projection*vec4(p, 1.0);
+    return clip.xy/clip.w*0.5 + 0.5;
+}
+
+vec3 Sky(vec3 dir)
+{
+    if(fragpuddle.y < 0.5)
+        return vec3(0.015);
+    if(glow < 0.5)
+        return fog.rgb;
+    dir = normalize(mat3(eyetoworld)*dir);
+    vec2 uv = vec2(atan(dir.x, -dir.z)/6.2831853 + 0.5, asin(clamp(dir.y, -1.0, 1.0))/3.1415927 + 0.5);
+    return max(textureLod(skymap, uv, 0.0).rgb*1.159 - 0.0705, 0.0);
+}
+
+vec3 Reflection(vec3 start, vec3 dir)
+{
+    vec3 sky = Sky(dir);
+    float last = 0.1, dist = 0.25;
+    bool front = true; // the last point was in front of the scene
+    for(int i=0;i<STEPS;i++)
+    {
+        vec3 p = start + dir*dist;
+        if(-p.z < softplanes.x)
+            break;
+        vec2 uv = ToScreen(p);
+        if(any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+            break;
+        bool behind = -p.z > EyeDepth(uv)*1.002;
+        if(behind && front)
+        {
+            float a = last, b = dist;
+            for(int k=0;k<7;k++)
+            {
+                float m = 0.5*(a + b);
+                p = start + dir*m;
+                if(-p.z > EyeDepth(ToScreen(p))*1.002)
+                    b = m;
+                else
+                    a = m;
+            }
+            p = start + dir*b;
+            uv = ToScreen(p);
+            // Otherwise the ray is only behind the edge of something
+            if(-p.z - EyeDepth(uv) < 0.15 + 0.01*(b - p.z))
+            {
+                vec4 scene = textureLod(tex, uv, 0.0);
+                vec2 border = smoothstep(vec2(0.0), vec2(0.08), min(uv, 1.0 - uv));
+                return mix(sky, min(scene.rgb, vec3(8.0)), border.x*border.y);
+            }
+        }
+        front = !behind;
+        last = dist;
+        dist *= 1.17;
+    }
+    return sky;
+}
+
+// A thin film of oil: metallic, and the color depends on the thickness and the direction
+void Fuel()
+{
+    vec2 p = fragpos.xz + fragpuddle.x*vec2(1.0, 1.7);
+    float noise = 0.6*Noise(p*0.6) + 0.28*Noise(p*1.6) + 0.12*Noise(p*4.5);
+    float angle = fract(atan(fragtexcoord.y, fragtexcoord.x)/6.2831853 + 1.0)*16.0;
+    int i = int(angle);
+    float limit = mix(reach[i % 16], reach[(i + 1) % 16], fract(angle));
+    float r = length(fragtexcoord);
+    float dist = r/max(fuel, 0.01);
+    float depth = min(0.78 - dist + 0.7*(noise - 0.5), 2.0*(limit - r) + 0.02);
+    float film = smoothstep(0.0, 0.05, depth)*(1.0 - smoothstep(0.92, 1.0, r));
+    if(film <= 0.0)
+        discard;
+
+    float t = time*0.9; // the heat moves it
+    vec2 w = fragpos.xz*2.1;
+    vec2 wave = vec2(Noise(w + vec2(t, 0.4*t)) - Noise(w*1.7 - vec2(0.5*t, t)),
+                     Noise(w + vec2(17.0 - 0.7*t, t)) - Noise(w*1.7 + vec2(t, 31.0)));
+    vec3 normal = normalize(vec3(wave.x*0.03, 1.0, wave.y*0.03));
+    normal = normal*mat3(eyetoworld);
+    vec3 view = normalize(frageyepos);
+    float facing = clamp(-dot(view, normal), 0.0, 1.0);
+    float fresnel = 0.30 + 0.70*pow(1.0 - facing, 3.0);
+
+    float thickness = 1.3*Noise(p*0.5 + 0.12*wave) + 0.9*max(depth, 0.0) + 0.9*facing;
+    vec3 rainbow = 0.5 + 0.5*cos(6.2831853*(thickness + vec3(0.0, 0.33, 0.67)));
+    // Only a part of the surface has got colors, most of it is like dark metal
+    float colorful = 0.12 + 0.38*smoothstep(0.45, 0.75, Noise(p*0.9 + vec2(41.0, 7.0) + 0.1*wave));
+    vec3 metal = mix(vec3(0.80, 0.84, 0.92), 0.25 + 1.1*rainbow, colorful);
+    // The flames are drawn later, so their reflection is only a moving light
+    float flames = Noise(fragpos.xz*vec2(1.7, 1.3) + vec2(0.7*time, 2.3*time))*Noise(fragpos.zx*2.9 - vec2(3.1*time, time));
+    vec3 light = Reflection(frageyepos, reflect(view, normal)) + vec3(1.6, 0.72, 0.28)*flames*flames*2.0*fuel;
+    vec3 color = light*fresnel*metal;
+    fragcolor = vec4(color*film, film*mix(0.80, 0.95, fresnel));
+}
+
+void main()
+{
+    if(fuel > 0.0)
+    {
+        Fuel();
+        return;
+    }
+
+    // Shape: a circle with a lot of noise. depth < 0: no water
+    vec2 p = fragpos.xz + fragpuddle.x*vec2(1.0, 1.7);
+    float noise = 0.6*Noise(p*0.55) + 0.28*Noise(p*1.4) + 0.12*Noise(p*4.0);
+    float dist = length(fragtexcoord);
+    float depth = 0.72 - dist + 0.9*(noise - 0.5);
+    float inside = 1.0 - smoothstep(0.88, 1.0, dist);
+    float wet = smoothstep(-0.14, 0.03, depth)*inside;
+    float water = smoothstep(0.0, 0.05, depth)*inside;
+    if(wet <= 0.0)
+        discard;
+
+    // The wind moves the surface a bit
+    vec2 w = fragpos.xz*1.6;
+    float t = time*0.7;
+    vec2 wave = vec2(Noise(w + vec2(t, 0.3*t)) - Noise(w*1.7 - vec2(0.4*t, t)),
+                     Noise(w + vec2(17.0 - 0.6*t, t)) - Noise(w*1.7 + vec2(t, 31.0)));
+    vec3 normal = normalize(vec3(wave.x*0.012, 1.0, wave.y*0.012));
+    normal = normal*mat3(eyetoworld); // = transpose * normal
+
+    vec3 view = normalize(frageyepos);
+    float fresnel = 0.08 + 0.92*pow(1.0 - clamp(-dot(view, normal), 0.0, 1.0), 3.0);
+    vec3 color = vec3(0.0);
+    if(water > 0.0)
+        color = Reflection(frageyepos, reflect(view, normal))*fresnel*water;
+    fragcolor = vec4(color, mix(0.35*wet, max(0.5, fresnel), water));
+}

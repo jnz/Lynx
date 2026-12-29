@@ -1,0 +1,38 @@
+#version 330 core
+
+// Scale the result of fogfshader.txt up. 4x4 blur that stops at the edges.
+
+uniform sampler2D tex;        // half resolution
+uniform sampler2D scenedepth; // full resolution
+uniform vec2 softplanes;
+
+in vec2 fragtexcoord;
+out vec4 fragcolor;
+
+float EyeDepth(vec2 uv)
+{
+    float n = softplanes.x, f = softplanes.y;
+    return 2.0*n*f / (f + n - (textureLod(scenedepth, uv, 0.0).r*2.0 - 1.0)*(f - n));
+}
+
+void main()
+{
+    vec2 size = vec2(textureSize(tex, 0));
+    vec2 depthsize = vec2(textureSize(scenedepth, 0));
+    ivec2 base = ivec2(floor(fragtexcoord*size - 0.5)) - 1;
+    float z = EyeDepth(fragtexcoord);
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for(int y=0;y<4;y++)
+    {
+        for(int x=0;x<4;x++)
+        {
+            ivec2 p = clamp(base + ivec2(x, y), ivec2(0), ivec2(size) - 1);
+            float diff = abs(EyeDepth((floor((vec2(p) + 0.5)/size*depthsize - 0.25) + 0.5)/depthsize) - z)/(0.05*z + 0.1);
+            float w = exp(-diff*diff) + 0.0001;
+            sum += w*texelFetch(tex, p, 0);
+            weights += w;
+        }
+    }
+    fragcolor = sum/weights;
+}

@@ -1,0 +1,3 @@
+# texture in the level, material (folder in baselynx/material), scale
+paint.jpg damaged_plaster 2
+wall.jpg red_brick_03 6

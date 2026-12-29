@@ -1,0 +1,19 @@
+#version 330 core
+
+// Menu, HUD, font and particles
+
+layout(location=0) in vec3 position;
+layout(location=2) in vec2 texcoord;
+layout(location=6) in vec4 color;
+
+uniform mat4 projection;
+
+out vec2 fragtexcoord;
+out vec4 fragvertexcolor;
+
+void main()
+{
+    gl_Position = projection * vec4(position, 1.0);
+    fragtexcoord = texcoord;
+    fragvertexcolor = vec4(max(color.rgb, 0.0), clamp(color.a, 0.0, 1.0)); // rgb can be brighter than 1.0
+}

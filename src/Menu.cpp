@@ -1,16 +1,15 @@
 #include "lynx.h"
 #include <stdio.h>
-#include <SDL/SDL.h>
+#include <math.h>
 #include <GL/glew.h>
-#define NO_SDL_GLEXT
-#include <SDL/SDL_opengl.h>
+#include <algorithm>
 #include <vector>
 #include "Menu.h"
-
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
+#include "BSPLevel.h"
+#include "Sound.h"
+#include "Draw.h"
+#include "Settings.h"
+#include "ClientHUD.h"
 
 //-Menu Global Stuff----------------------------------------------------
 
@@ -22,7 +21,14 @@
 
 #define VIRTUAL_WIDTH  800.0f
 #define VIRTUAL_HEIGHT 600.0f
-#define TEXT_FIELD_MAX_CHARS_TO_DISPLAY    27
+#define MAX_PLAYER_NAME  15
+#define TEXT_FIELD_WIDTH 400.0f // longer texts are cut off
+#define TEXT_FIELD_LEFT  45.0f  // inner part of serveraddr.tga
+#define TEXT_FIELD_RIGHT 497.0f
+#define TEXT_SIZE        44.0f
+#define LABEL_SIZE       62.0f
+#define BUTTON_HEIGHT    96.0f // of a label in the main menu, with some space around the text
+#define SETTING_COLUMN   250.0f // the values are here
 
 enum
 {
@@ -30,18 +36,15 @@ enum
     MENU_HOST,
     MENU_JOIN,
     MENU_CREDITS,
+    MENU_SETTINGS,
+    MENU_KEYS,
     MENU_LOADING,
     MENU_ERROR_SCREEN,
     MENU_COUNT // make this the last item
 };
 
-// the character input system sucks, this whole character
-// input is something we shouldn't have to deal with.
-// SDL should provide us with something sane.
-int g_keyshift[256]; // characters when shift is pressed
-
 //----------------------------------------------------------------------
-static void RenderCube();
+static void AddCube();
 //----------------------------------------------------------------------
 
 CMenu::CMenu(void)
@@ -53,43 +56,123 @@ CMenu::CMenu(void)
     m_phy_height = 0;
     m_cur_menu = MENU_MAIN;
     m_cursor = 0;
+    m_level = 0;
+    m_waitkey = false;
     m_animation = 0.0f;
+}
 
-    unsigned int i;
-    for(i=0;i<sizeof(g_keyshift)/sizeof(g_keyshift[0]);i++)
-        g_keyshift[i] = i;
-    for (i=0;i<sizeof(g_keyshift)/sizeof(g_keyshift[0]);i++)
-        g_keyshift[i] = i;
-    for (i='a';i<='z';i++)
-        g_keyshift[i] = i - 'a' + 'A';
-    g_keyshift[(int)'1'] = '!';
-    g_keyshift[(int)'2'] = '@';
-    g_keyshift[(int)'3'] = '#';
-    g_keyshift[(int)'4'] = '$';
-    g_keyshift[(int)'5'] = '%';
-    g_keyshift[(int)'6'] = '^';
-    g_keyshift[(int)'7'] = '&';
-    g_keyshift[(int)'8'] = '*';
-    g_keyshift[(int)'9'] = '(';
-    g_keyshift[(int)'0'] = ')';
-    g_keyshift[(int)'-'] = '_';
-    g_keyshift[(int)'='] = '+';
-    g_keyshift[(int)','] = '<';
-    g_keyshift[(int)'.'] = '>';
-    g_keyshift[(int)'/'] = '?';
-    g_keyshift[(int)';'] = ':';
-    g_keyshift[(int)'\''] = '"';
-    g_keyshift[(int)'['] = '{';
-    g_keyshift[(int)']'] = '}';
-    g_keyshift[(int)'`'] = '~';
-    g_keyshift[(int)'\\'] = '|';
+void CMenu::FindLevels()
+{
+    m_level = 0;
+    m_levels = CBSPLevel::FindLevels();
+
+    // Start with the level from the config file
+    const auto iter = std::find(m_levels.begin(), m_levels.end(), DEFAULT_LEVEL);
+    if(iter != m_levels.end())
+        m_level = (int)(iter - m_levels.begin());
+}
+
+static int GetPercent(const std::string& name, const int default_value)
+{
+    return std::max(0, std::min(CLynx::cfg.GetVarAsInt(name, default_value), 100));
+}
+
+void CMenu::ChangeOption(const int step)
+{
+    if(!m_visible || m_waitkey)
+        return;
+    const menu_t& menu = m_menus[m_cur_menu];
+    if(menu.items.empty())
+        return;
+    const menu_item_t& item = menu.items[m_cursor];
+    if(item.type == MENU_CHOICE && !m_levels.empty())
+    {
+        const int count = (int)m_levels.size();
+        m_level = (m_level + step + count) % count;
+    }
+    else if(item.type == MENU_SETTING && item.func == MENU_FUNC_CHANGE)
+    {
+        const std::string& name = item.fieldid;
+        if(name == "m_sensitiviy")
+        {
+            const float old = CLynx::cfg.GetVarFloat(name, 3.0f)->value;
+            char value[32];
+            snprintf(value, sizeof(value), "%.1f", std::max(0.1f, std::min(floorf(old*10.0f + 0.5f)/10.0f + 0.1f*step, 20.0f)));
+            CSettings::Set(name, value);
+        }
+        else if(name == "volume")
+        {
+            CSettings::Set(name, std::to_string(std::max(0, std::min(GetPercent(name, 80) + 5*step, 100))));
+            CSound::UpdateVolume();
+        }
+        else if(name == "fov")
+            CSettings::Set(name, std::to_string(std::max(FOV_MIN, std::min(CClientHUD::GetFOVSetting() + 5*step, FOV_MAX))));
+        else if(name == "blood")
+            CSettings::Set(name, std::to_string((CSettings::GetBlood() + step + 3) % 3));
+        else if(name != "playername") // on or off
+        {
+            const bool on = CLynx::cfg.GetVarAsInt(name, 0) == 0;
+            CSettings::Set(name, on ? "1" : "0");
+            if(name == "fullscreen")
+                m_callback.menu_func_fullscreen(on);
+        }
+        else
+            return;
+    }
+    else
+        return;
+    PlaySound("change.ogg");
+}
+
+std::string CMenu::GetSettingText(const menu_item_t& item) const
+{
+    if(item.func == MENU_FUNC_BIND)
+        return m_waitkey && &item == &m_menus[m_cur_menu].items[m_cursor] ? "press a key ..." :
+               CSettings::GetKeyName(CSettings::GetKey((action_t)item.action));
+    if(item.fieldid == "playername")
+        return CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
+    if(item.fieldid == "volume")
+        return "< " + std::to_string(GetPercent(item.fieldid, 80)) + " % >";
+    if(item.fieldid == "fov")
+        return "< " + std::to_string(CClientHUD::GetFOVSetting()) + " >";
+    if(item.fieldid == "blood")
+    {
+        static const char* names[] = { "< none >", "< reduced >", "< normal >" };
+        return names[CSettings::GetBlood()];
+    }
+    if(item.fieldid == "m_sensitiviy")
+    {
+        char value[32];
+        snprintf(value, sizeof(value), "< %.1f >", CLynx::cfg.GetVarFloat(item.fieldid, 3.0f)->value);
+        return value;
+    }
+    return CLynx::cfg.GetVarAsInt(item.fieldid, 0) ? "< on >" : "< off >";
+}
+
+void CMenu::OpenMenu(const int menu, const int cursor)
+{
+    m_cur_menu = menu;
+    m_cursor = cursor;
+    m_waitkey = false;
+}
+
+void CMenu::SetKey(const int key)
+{
+    if(!IsWaitingForKey())
+        return;
+    m_waitkey = false;
+    if(CSettings::IsReserved(key)) // changed my mind
+    {
+        PlaySound("back.ogg");
+        return;
+    }
+    PlaySound("change.ogg");
+    CSettings::SetKey((action_t)m_menus[m_cur_menu].items[m_cursor].action, key);
 }
 
 CMenu::~CMenu(void)
 {
     Unload();
-
-    SAFE_RELEASE(m_resman);
 }
 
 void CMenu::Update(const float dt, const uint32_t ticks)
@@ -99,6 +182,12 @@ void CMenu::Update(const float dt, const uint32_t ticks)
 
     m_animation += dt * 25.0f; // magic menu animation speed in deg per sec.
     RenderGL();
+}
+
+void CMenu::DrawLabel(const menu_item_t& item) const
+{
+    const float size = std::min(LABEL_SIZE, item.bitmap.height);
+    DrawFontVirtual(item.text, item.x + 14.0f, item.y + 0.5f*(item.bitmap.height - size), size, vec3_t(0.0f, 0.0f, 0.0f), false);
 }
 
 void CMenu::DrawMenu() const
@@ -120,7 +209,10 @@ void CMenu::DrawMenu() const
     for(i = 0; i < images; i++)
     {
         const menu_item_t& item = menu.images[i];
-        DrawRectVirtual(item.bitmap, item.x, item.y);
+        if(item.type == MENU_LABEL)
+            DrawLabel(item);
+        else
+            DrawRectVirtual(item.bitmap, item.x, item.y);
     }
 
     // Draw selectable (active) items
@@ -128,12 +220,39 @@ void CMenu::DrawMenu() const
     for(i = 0; i < items; i++)
     {
         const menu_item_t& item = menu.items[i];
+        const vec3_t black(0.0f, 0.0f, 0.0f);
+        if(item.type == MENU_LABEL)
+        {
+            DrawLabel(item);
+            continue;
+        }
+        if(item.type == MENU_SETTING)
+        {
+            const bool active = i == m_cursor;
+            const float size = item.bitmap.height;
+            std::string value = GetSettingText(item);
+            if(active && item.fieldid == "playername")
+                value += "_";
+            DrawFontVirtual(item.text, item.x + 14.0f, item.y, size, black, false);
+            DrawFontVirtual(value, item.x + item.textoffset_x, item.y, size, active ? vec3_t(0.75f, 0.0f, 0.0f) : black, false);
+            continue;
+        }
         DrawRectVirtual(item.bitmap, item.x, item.y);
-        if(item.type == MENU_TEXT_FIELD)
+        if(item.type == MENU_CHOICE)
+        {
+            // <  level  >
+            const float left = item.x + TEXT_FIELD_LEFT, y = item.y + item.textoffset_y;
+            const float right = item.x + TEXT_FIELD_RIGHT;
+            const std::string name = m_levels.empty() ? "no level found" : CBSPLevel::GetLevelName(m_levels[m_level]);
+            DrawFontVirtual("<", left, y, TEXT_SIZE);
+            DrawFontVirtual(name, 0.5f*(left + right - m_font.GetWidth(name, TEXT_SIZE)), y, TEXT_SIZE);
+            DrawFontVirtual(">", right - m_font.GetWidth(">", TEXT_SIZE), y, TEXT_SIZE);
+        }
+        else if(item.type == MENU_TEXT_FIELD)
         {
             DrawFontVirtual(item.text,
                             item.x + item.textoffset_x,
-                            item.y + item.textoffset_y);
+                            item.y + item.textoffset_y, TEXT_SIZE);
         }
     }
 
@@ -141,9 +260,12 @@ void CMenu::DrawMenu() const
     if(menu.items.size() > 0)
     {
         const menu_item_t& active_item = menu.items[m_cursor];
-        const float bx = active_item.x - m_menu_bullet.width - 2.0f; // 2.0: some space between the bullet and the items
-        const float by = active_item.y + active_item.bitmap.height*0.5f - m_menu_bullet.height*0.5f;
-        DrawRectVirtual(m_menu_bullet, bx, by);
+        menu_bitmap_t bullet = m_menu_bullet;
+        if(active_item.bitmap.height < bullet.height) // small text
+            bullet.width = bullet.height = 0.8f*active_item.bitmap.height;
+        const float bx = active_item.x - bullet.width - 2.0f; // 2.0: some space between the bullet and the items
+        const float by = active_item.y + active_item.bitmap.height*0.5f - bullet.height*0.5f;
+        DrawRectVirtual(bullet, bx, by);
     }
 }
 
@@ -157,23 +279,16 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     m_menus.resize(MENU_COUNT);
 
     // Load a font
-    m_font.Init("font.png", 16, 24, GetResMan());
+    if(!m_font.Init(GetResMan()))
+        error++;
+    FindLevels();
 
     // --------resources -------------------
-    menu_bitmap_t menu_return;
-    menu_bitmap_t menu_loading;
 
-    menu_bitmap_t menu0_host;
-    menu_bitmap_t menu0_join;
-    menu_bitmap_t menu0_credits;
-    menu_bitmap_t menu0_quit;
 
-    menu_bitmap_t menu1_start;
 
     menu_bitmap_t menu2_serveraddr;
-    menu_bitmap_t menu2_connect;
 
-    menu_bitmap_t menu3_creditsStatic;
 
     // loading resources -------------------
     error += LoadBitmap("cube.jpg"            , &m_menu_background_cube);
@@ -181,20 +296,11 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     error += LoadBitmap("lynx.tga"            , &m_menu_lynx);
     error += LoadBitmap("bullet.tga"          , &m_menu_bullet);
 
-    error += LoadBitmap("return.tga"          , &menu_return);
-    error += LoadBitmap("loading.tga"         , &menu_loading);
 
-    error += LoadBitmap("host.tga"            , &menu0_host);
-    error += LoadBitmap("join.tga"            , &menu0_join);
-    error += LoadBitmap("credits.tga"         , &menu0_credits);
-    error += LoadBitmap("quit.tga"            , &menu0_quit);
 
-    error += LoadBitmap("starthost.tga"       , &menu1_start);
 
     error += LoadBitmap("serveraddr.tga"      , &menu2_serveraddr);
-    error += LoadBitmap("connect.tga"         , &menu2_connect);
 
-    error += LoadBitmap("creditsStatic.tga"   , &menu3_creditsStatic);
 
     if(error > 0)
     {
@@ -212,29 +318,18 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     // -------------------------------------
     // Main menu
 
+    const float mainheight = 0.8f; // the bitmaps have a border
     menu_t menu0; // main
 
     menu0.parent = -1; // no parent
+    menu0.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_HOST, x, y, BUTTON_HEIGHT, "Host a Multiplayer Game")); y += BUTTON_HEIGHT * mainheight;
+    menu0.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_JOIN, x, y, BUTTON_HEIGHT, "Join a Multiplayer Game")); y += BUTTON_HEIGHT * mainheight;
     menu0.items.push_back(menu_item_t(
-                menu0_host,
-                MENU_BUTTON,
-                MENU_FUNC_HOST,
-                x, y)); y += menu0_host.height * scaleheight;
-    menu0.items.push_back(menu_item_t(
-                menu0_join,
-                MENU_BUTTON,
-                MENU_FUNC_JOIN,
-                x, y)); y += menu0_join.height * scaleheight;
-    menu0.items.push_back(menu_item_t(
-                menu0_credits,
-                MENU_BUTTON,
-                MENU_FUNC_CREDITS,
-                x, y)); y += menu0_credits.height * scaleheight;
-    menu0.items.push_back(menu_item_t(
-                menu0_quit,
-                MENU_BUTTON,
-                MENU_FUNC_QUIT,
-                x, y));
+                MENU_LABEL,
+                MENU_FUNC_SETTINGS,
+                x, y, BUTTON_HEIGHT, "Settings")); y += BUTTON_HEIGHT * mainheight;
+    menu0.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_CREDITS, x, y, BUTTON_HEIGHT, "Credits")); y += BUTTON_HEIGHT * mainheight;
+    menu0.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_QUIT, x, y, BUTTON_HEIGHT, "Quit"));
 
     m_menus[MENU_MAIN] = menu0;
 
@@ -246,15 +341,17 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
 
     menu1_host.parent = MENU_MAIN; // parent is main menu
     menu1_host.items.push_back(menu_item_t(
-                menu1_start,
-                MENU_BUTTON,
+                menu2_serveraddr,
+                MENU_CHOICE,
                 MENU_FUNC_START_SERVER_AND_CLIENT,
-                x, y)); y += menu0_host.height * scaleheight;
-    menu1_host.items.push_back(menu_item_t(
-                menu_return,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y));
+                x, y,
+                "",
+                30.0f,
+                (menu2_serveraddr.height - TEXT_SIZE)/2,
+                "level"));
+                y += menu2_serveraddr.height * scaleheight;
+    menu1_host.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_START_SERVER_AND_CLIENT, x, y, BUTTON_HEIGHT, "Start Server")); y += BUTTON_HEIGHT * scaleheight;
+    menu1_host.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return"));
 
     m_menus[MENU_HOST] = menu1_host;
 
@@ -272,7 +369,7 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
                 x, y,
                 (CLynx::cfg.GetVarAsStr("default_server", "localhost", true)), // default text for text field: network address
                 60.0f,  // offset for text x
-                (menu2_serveraddr.height - m_font.GetHeight())/2, // vertical center
+                (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
                 "connect ip address" // text field name
                 ));
                 y += menu2_serveraddr.height * scaleheight;
@@ -283,20 +380,12 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
                 x, y,
                 (CLynx::cfg.GetVarAsStr("port", "9999", true)), // default text for text field: port
                 60.0f,  // offset for text x
-                (menu2_serveraddr.height - m_font.GetHeight())/2, // vertical center
+                (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
                 "connect ip port" // text field name
                 ));
                 y += menu2_serveraddr.height * scaleheight;
-    menu2_join.items.push_back(menu_item_t(
-                menu2_connect,
-                MENU_BUTTON,
-                MENU_FUNC_CONNECT,
-                x, y)); y += menu2_connect.height * scaleheight;
-    menu2_join.items.push_back(menu_item_t(
-                menu_return,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y));
+    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_CONNECT, x, y, BUTTON_HEIGHT, "Connect")); y += BUTTON_HEIGHT * scaleheight;
+    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return"));
 
     m_menus[MENU_JOIN] = menu2_join;
 
@@ -307,32 +396,63 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     menu_t menu3_credits; // display some credits
 
     menu3_credits.parent = MENU_MAIN; // parent is main menu
-    menu3_credits.images.push_back(menu_item_t(
-                menu3_creditsStatic,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y)); y += menu3_creditsStatic.height * scaleheight;
-    menu3_credits.items.push_back(menu_item_t(
-                menu_return,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y)); //y += menu_return.height * scaleheight;
+    for(const char* line : { "Engine, Game & Design: Jan Zwiener", "Mail: jan@zwiener.org", "Source: www.github.com/jnz/lynx" })
+    {
+        menu3_credits.images.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 44.0f, line));
+        y += 70.0f;
+    }
+    menu3_credits.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return")); //y += BUTTON_HEIGHT * scaleheight;
 
     m_menus[MENU_CREDITS] = menu3_credits;
 
     // -------------------------------------
+    // Settings
+    y = basey;
+
+    menu_t settings;
+    settings.parent = MENU_MAIN;
+    static const struct { const char* label; const char* var; } settinglist[] = {
+        { "Mouse speed", "m_sensitiviy" }, { "Invert mouse", "m_invert" }, { "Volume", "volume" },
+        { "Field of view", "fov" }, { "Player name", "playername" }, { "Fullscreen", "fullscreen" },
+        { "Blood", "blood" } };
+    for(const auto& setting : settinglist)
+    {
+        settings.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 40.0f, setting.label, setting.var));
+        settings.items.back().textoffset_x = SETTING_COLUMN;
+        y += 40.0f;
+    }
+    y += 6.0f;
+    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_KEYS, x, y, 62.0f, "Keys")); y += 66.0f;
+    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 62.0f, "Return"));
+    m_menus[MENU_SETTINGS] = settings;
+
+    // -------------------------------------
+    // Keys
+    y = basey;
+
+    menu_t keys; // two columns
+    keys.parent = MENU_SETTINGS;
+    for(int i=0;i<ACTION_COUNT;i++)
+    {
+        const int rows = (ACTION_COUNT + 1)/2;
+        const bool right = i >= rows;
+        keys.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_BIND, right ? 415.0f : 60.0f, y + 25.0f*(i % rows), 25.0f,
+                                         CSettings::GetLabel((action_t)i), "", i));
+        keys.items.back().textoffset_x = right ? 185.0f : 140.0f;
+    }
+    keys.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_RESETKEYS, 60.0f, 510.0f, 40.0f, "Default keys"));
+    keys.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_SETTINGS, 415.0f, 510.0f, 40.0f, "Return"));
+    m_menus[MENU_KEYS] = keys;
+
+    // -------------------------------------
     // Loading menu
-    x = (VIRTUAL_WIDTH - menu_loading.width)/2;
-    y = (VIRTUAL_HEIGHT - menu_loading.height)/2;
+    x = (VIRTUAL_WIDTH - m_font.GetWidth("Loading...", LABEL_SIZE))/2 - 14.0f;
+    y = (VIRTUAL_HEIGHT - BUTTON_HEIGHT)/2;
 
     menu_t menu4_loading; // loading menu
 
     menu4_loading.parent = MENU_MAIN; // parent is main menu
-    menu4_loading.images.push_back(menu_item_t(
-                menu_loading,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y));
+    menu4_loading.images.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Loading..."));
 
     m_menus[MENU_LOADING] = menu4_loading;
 
@@ -355,17 +475,13 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
                 x, y,
                 "Error", // default text for text field: port
                 60.0f,  // offset for text x
-                (menu2_serveraddr.height - m_font.GetHeight())/2, // vertical center
+                (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
                 "errormsg" // text field name
                 ));
     menu5_error.items[menu5_error.items.size()-1].readonly = true;
                 y += menu2_serveraddr.height * scaleheight;
     x = basex;
-    menu5_error.items.push_back(menu_item_t(
-                menu_return,
-                MENU_BUTTON,
-                MENU_FUNC_MAIN,
-                x, y));
+    menu5_error.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return"));
 
     m_menus[MENU_ERROR_SCREEN] = menu5_error;
 
@@ -374,65 +490,44 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
 
 void CMenu::Unload()
 {
+    m_menus.clear();
+    SAFE_RELEASE(m_resman);
+}
 
+void CMenu::Resize(const unsigned int physical_width, const unsigned int physical_height)
+{
+    m_phy_width = physical_width;
+    m_phy_height = physical_height;
 }
 
 void CMenu::DrawDefaultBackground()
 {
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
-    glUseProgram(0); // no shader for menu
-
-    glDisable(GL_LIGHTING);
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    gluPerspective(120.0f,
-                   (float)m_phy_width/(float)m_phy_height,
-                   0.1f, // near
-                   20.0f); // far
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glColor4f(1,1,1,1);
-    glBindTexture(GL_TEXTURE_2D, m_menu_background_cube.texture);
-    glTranslatef(0.8f, 0.0f, -1.8f);
-    glRotatef(m_animation, 0.0f, 1.0f, 0.0f);
     while(m_animation > 360.0f)
         m_animation -= 360.0f;
-    RenderCube();
 
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
+    matrix_t projection, translation, rotation;
+    projection.Perspective(120.0f,
+                           (float)m_phy_width/(float)m_phy_height,
+                           0.1f, // near
+                           20.0f); // far
+    translation.SetTranslation(0.8f, 0.0f, -1.8f);
+    rotation.SetRotationY(m_animation);
 
-    glEnable(GL_LIGHTING);
+    CDraw::SetMatrix(projection * translation * rotation);
+    AddCube();
+    CDraw::Flush(m_menu_background_cube.texture);
 }
 
 void CMenu::RenderGL() const
 {
+    matrix_t projection;
+    projection.Ortho(0.0f, (float)m_phy_width, (float)m_phy_height, 0.0f, 0.0f, 1.0f);
+    CDraw::SetMatrix(projection);
+
     glDisable(GL_DEPTH_TEST);
-    glDisable(GL_LIGHTING);
-    glUseProgram(0); // no shader for menu
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, m_phy_width, m_phy_height, 0, 0, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-    glColor4f(1,1,1,1);
-
     DrawMenu();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-    glEnable(GL_LIGHTING);
     glEnable(GL_DEPTH_TEST);
 }
 
@@ -442,43 +537,30 @@ void CMenu::DrawRect(const unsigned int texture,
                      const float width,
                      const float height) const
 {
-    glBindTexture(GL_TEXTURE_2D, texture);
-
-    glBegin(GL_QUADS);
-        glTexCoord2d(0,1);
-        glVertex3f(x, y, 0.0f);
-        glTexCoord2d(0,0);
-        glVertex3f(x, y+height, 0.0f);
-        glTexCoord2d(1,0);
-        glVertex3f(x+width, y+height, 0.0f);
-        glTexCoord2d(1,1);
-        glVertex3f(x+width, y,0.0f);
-    glEnd();
-
-    glBindTexture(GL_TEXTURE_2D, 0);
+    CDraw::AddRect(x, y, width, height);
+    CDraw::Flush(texture);
 }
 
-void CMenu::DrawFontVirtual(std::string text, float x, float y) const
+void CMenu::DrawFontVirtual(std::string text, float x, float y, const float size,
+                            const vec3_t& color, const bool shadow) const
 {
-    if(text.length() > TEXT_FIELD_MAX_CHARS_TO_DISPLAY)
+    if(m_font.GetWidth(text, size) > TEXT_FIELD_WIDTH)
     {
-        const std::string indicator("...");
-        text = indicator + text.substr(text.length()-
-                                       TEXT_FIELD_MAX_CHARS_TO_DISPLAY+
-                                       indicator.length(),
-                                       text.length());
+        while(m_font.GetWidth("..." + text, size) > TEXT_FIELD_WIDTH)
+            text.erase(0, 1);
+        text = "..." + text;
     }
-    const float vx = x + (m_phy_width - VIRTUAL_WIDTH)/2;
-    const float vy = y + (m_phy_height - VIRTUAL_HEIGHT)/2;
-    m_font.DrawGL(vx, vy, 0.0f, text.c_str());
+    const float vx = x + floorf((m_phy_width - VIRTUAL_WIDTH)/2);
+    const float vy = y + floorf((m_phy_height - VIRTUAL_HEIGHT)/2);
+    m_font.DrawGL(vx, vy, size, text, color, 1.0f, shadow);
 }
 
 void CMenu::DrawRectVirtual(const menu_bitmap_t& bitmap,
                             const float x,
                             const float y) const
 {
-    const float vx = x + (m_phy_width - VIRTUAL_WIDTH)/2;
-    const float vy = y + (m_phy_height - VIRTUAL_HEIGHT)/2;
+    const float vx = x + floorf((m_phy_width - VIRTUAL_WIDTH)/2);
+    const float vy = y + floorf((m_phy_height - VIRTUAL_HEIGHT)/2);
     DrawRect(bitmap.texture, vx, vy, bitmap.width, bitmap.height);
 }
 
@@ -553,6 +635,11 @@ void CMenu::DisplayError(const std::string errormsg)
     SetTextFieldValue("errormsg", errormsg);
 }
 
+bool CMenu::IsError() const
+{
+    return m_visible && m_cur_menu == MENU_ERROR_SCREEN;
+}
+
 int CMenu::LoadBitmap(const std::string path, menu_bitmap_t* bitmap)
 {
     const std::string bd = CLynx::GetBaseDirMenu(); // base dir for menu textures
@@ -583,6 +670,14 @@ int CMenu::LoadBitmap(const std::string path, menu_bitmap_t* bitmap)
     }
 }
 
+void CMenu::PlaySound(const std::string& name) const
+{
+    const CSound* sound = m_resman->GetSound(CLynx::GetBaseDirSound() + "menu/" + name, true);
+    sound_state_t state;
+    if(sound)
+        sound->Play(&state, 0.6f);
+}
+
 void CMenu::KeyDown()
 {
     if(!m_visible)
@@ -590,7 +685,10 @@ void CMenu::KeyDown()
 
     const menu_t& menu = m_menus[m_cur_menu];
     const int items = (int)menu.items.size();
+    if(items < 1)
+        return;
 
+    PlaySound("move.ogg");
     m_cursor++;
     m_cursor = m_cursor%items;
 }
@@ -602,7 +700,10 @@ void CMenu::KeyUp()
 
     const menu_t& menu = m_menus[m_cur_menu];
     const int items = (int)menu.items.size();
+    if(items < 1)
+        return;
 
+    PlaySound("move.ogg");
     m_cursor--;
     if(m_cursor < 0)
         m_cursor = items-1;
@@ -614,6 +715,9 @@ void CMenu::KeyEnter()
         return;
 
     const menu_t& menu = m_menus[m_cur_menu];
+    if(menu.items.empty())
+        return;
+    PlaySound("select.ogg");
     const menu_item_t& item = menu.items[m_cursor];
     switch(item.func)
     {
@@ -629,6 +733,21 @@ void CMenu::KeyEnter()
             m_cur_menu = MENU_JOIN;
             m_cursor = 0;
             break;
+        case MENU_FUNC_SETTINGS:
+            OpenMenu(MENU_SETTINGS);
+            break;
+        case MENU_FUNC_KEYS:
+            OpenMenu(MENU_KEYS);
+            break;
+        case MENU_FUNC_BIND:
+            m_waitkey = true;
+            break;
+        case MENU_FUNC_RESETKEYS:
+            CSettings::ResetKeys();
+            break;
+        case MENU_FUNC_CHANGE:
+            ChangeOption(1);
+            break;
         case MENU_FUNC_CREDITS: // credits screen
             m_cur_menu = MENU_CREDITS;
             m_cursor = 0;
@@ -641,7 +760,11 @@ void CMenu::KeyEnter()
             m_cursor = 0;
             DrawDefaultBackground();
             RenderGL();
-            m_callback.menu_func_host(NULL, 0, true); // also join as client
+            if(!m_callback.menu_func_host(m_levels.empty() ? NULL : m_levels[m_level].c_str(), 0, true)) // also join as client
+            {
+                DisplayError("Failed to start game");
+                break;
+            }
             m_cur_menu = MENU_MAIN;
             MakeInvisible();
             break;
@@ -654,7 +777,11 @@ void CMenu::KeyEnter()
             {
                 std::string ipaddress = GetTextFieldValue("connect ip address");
                 std::string ipport = GetTextFieldValue("connect ip port");
-                m_callback.menu_func_join(ipaddress.c_str(), atoi(ipport.c_str()));
+                if(!m_callback.menu_func_join(ipaddress.c_str(), atoi(ipport.c_str())))
+                {
+                    DisplayError("Failed to connect");
+                    break;
+                }
             }
 
             m_cur_menu = MENU_MAIN;
@@ -666,31 +793,40 @@ void CMenu::KeyEnter()
     }
 }
 
-void CMenu::KeyAscii(unsigned char val, bool shift, bool ctrl)
+void CMenu::TextInput(const char* text)
 {
     if(!m_visible)
         return;
-    // clip valid input range
-    if(val < 32 || val > 127)
-        return;
 
     menu_t& menu = m_menus[m_cur_menu];
+    if(menu.items.empty())
+        return;
     menu_item_t& item = menu.items[m_cursor];
 
-    // only use this for text fields
-    if(item.type != MENU_TEXT_FIELD)
+    if(item.type == MENU_SETTING && item.fieldid == "playername")
+    {
+        std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
+        for(; *text; text++) // the config file does not like " and #
+            if(*text >= 32 && *text <= 126 && *text != '"' && *text != '#' && name.length() < MAX_PLAYER_NAME)
+                name += *text;
+        CSettings::Set(item.fieldid, name);
         return;
-    // check if text is read only
-    if(item.readonly)
-        return;
-    // stop, if the user likes too much typing
-    if(item.text.length() > MENU_MAX_TEXT_LEN)
-        return;
-    if(shift) // our little toupper() function
-        val = g_keyshift[val];
+    }
 
-    char ascii[] = {(char)val, 0};
-    item.text += std::string(ascii);
+    // only use this for text fields
+    if(item.type != MENU_TEXT_FIELD || item.readonly)
+        return;
+
+    for(; *text; text++)
+    {
+        // our bitmap font has only got ASCII characters
+        if(*text < 32 || *text > 126)
+            continue;
+        // stop, if the user likes too much typing
+        if(item.text.length() >= MENU_MAX_TEXT_LEN)
+            return;
+        item.text += *text;
+    }
 }
 
 void CMenu::KeyBackspace()
@@ -699,7 +835,19 @@ void CMenu::KeyBackspace()
         return;
 
     menu_t& menu = m_menus[m_cur_menu];
+    if(menu.items.empty())
+        return;
     menu_item_t& item = menu.items[m_cursor];
+
+    if(item.type == MENU_SETTING && item.fieldid == "playername")
+    {
+        const std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
+        if(name.length() > 1) // the server needs a name
+            CSettings::Set(item.fieldid, name.substr(0, name.length()-1));
+        return;
+    }
+    if(item.type == MENU_SETTING && item.func == MENU_FUNC_BIND)
+        CSettings::SetKey((action_t)item.action, 0);
 
     // only use this for text fields
     if(item.type != MENU_TEXT_FIELD)
@@ -722,51 +870,70 @@ void CMenu::KeyEsc()
     }
 
     // go back one screen if not in main menu
-    // or, if in main menu: hide menu
+    // or, if in main menu: hide menu and go back to the game
     const menu_t& menu = m_menus[m_cur_menu];
 
     if(menu.parent == -1)
     {
-        Toggle();
+        if(m_callback.menu_func_ingame())
+            Toggle();
         return;
     }
 
-    m_cur_menu = menu.parent;
-    m_cursor = 0;
+    PlaySound("back.ogg");
+    OpenMenu(menu.parent);
 }
 
-static void RenderCube() // this is handy sometimes
+static void AddCube() // this is handy sometimes
 {
-    glBegin(GL_QUADS);
-        // Front Face
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Top Left Of The Texture and Quad
-        // Back Face
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Bottom Left Of The Texture and Quad
-        // Top Face
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        // Bottom Face
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        // Right face
-        glTexCoord2f(1.0f, 0.0f); glVertex3f( 1.0f, -1.0f, -1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f( 1.0f,  1.0f, -1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f( 1.0f,  1.0f,  1.0f);  // Top Left Of The Texture and Quad
-        glTexCoord2f(0.0f, 0.0f); glVertex3f( 1.0f, -1.0f,  1.0f);  // Bottom Left Of The Texture and Quad
-        // Left Face
-        glTexCoord2f(0.0f, 0.0f); glVertex3f(-1.0f, -1.0f, -1.0f);  // Bottom Left Of The Texture and Quad
-        glTexCoord2f(1.0f, 0.0f); glVertex3f(-1.0f, -1.0f,  1.0f);  // Bottom Right Of The Texture and Quad
-        glTexCoord2f(1.0f, 1.0f); glVertex3f(-1.0f,  1.0f,  1.0f);  // Top Right Of The Texture and Quad
-        glTexCoord2f(0.0f, 1.0f); glVertex3f(-1.0f,  1.0f, -1.0f);  // Top Left Of The Texture and Quad
-    glEnd();
+    // u, v, x, y, z
+    static const float vertices[6][4][5] = {
+        { // Front face
+            {  0.0f,  0.0f, -1.0f, -1.0f,  1.0f },
+            {  1.0f,  0.0f,  1.0f, -1.0f,  1.0f },
+            {  1.0f,  1.0f,  1.0f,  1.0f,  1.0f },
+            {  0.0f,  1.0f, -1.0f,  1.0f,  1.0f },
+        },
+        { // Back face
+            {  1.0f,  0.0f, -1.0f, -1.0f, -1.0f },
+            {  1.0f,  1.0f, -1.0f,  1.0f, -1.0f },
+            {  0.0f,  1.0f,  1.0f,  1.0f, -1.0f },
+            {  0.0f,  0.0f,  1.0f, -1.0f, -1.0f },
+        },
+        { // Top face
+            {  0.0f,  1.0f, -1.0f,  1.0f, -1.0f },
+            {  0.0f,  0.0f, -1.0f,  1.0f,  1.0f },
+            {  1.0f,  0.0f,  1.0f,  1.0f,  1.0f },
+            {  1.0f,  1.0f,  1.0f,  1.0f, -1.0f },
+        },
+        { // Bottom face
+            {  1.0f,  1.0f, -1.0f, -1.0f, -1.0f },
+            {  0.0f,  1.0f,  1.0f, -1.0f, -1.0f },
+            {  0.0f,  0.0f,  1.0f, -1.0f,  1.0f },
+            {  1.0f,  0.0f, -1.0f, -1.0f,  1.0f },
+        },
+        { // Right face
+            {  1.0f,  0.0f,  1.0f, -1.0f, -1.0f },
+            {  1.0f,  1.0f,  1.0f,  1.0f, -1.0f },
+            {  0.0f,  1.0f,  1.0f,  1.0f,  1.0f },
+            {  0.0f,  0.0f,  1.0f, -1.0f,  1.0f },
+        },
+        { // Left face
+            {  0.0f,  0.0f, -1.0f, -1.0f, -1.0f },
+            {  1.0f,  0.0f, -1.0f, -1.0f,  1.0f },
+            {  1.0f,  1.0f, -1.0f,  1.0f,  1.0f },
+            {  0.0f,  1.0f, -1.0f,  1.0f, -1.0f },
+        },
+    };
+
+    for(int i=0;i<6;i++)
+    {
+        draw_vertex_t quad[4];
+        for(int j=0;j<4;j++)
+        {
+            const float* v = vertices[i][j];
+            quad[j] = { vec3_t(v[2], v[3], v[4]), v[0], v[1], {1,1,1,1} };
+        }
+        CDraw::AddQuad(quad);
+    }
 }

@@ -1,0 +1,25 @@
+#version 330 core
+
+// HDR image + bloom to screen
+
+uniform sampler2D tex;
+uniform sampler2D bloom;
+
+in vec2 fragtexcoord;
+out vec4 fragcolor;
+
+// Everything below this value is not changed, the range above is compressed
+const float SHOULDER = 0.8;
+
+void main()
+{
+    vec3 c = texture(tex, fragtexcoord).rgb + 0.22*texture(bloom, fragtexcoord).rgb;
+
+    // Very bright colors turn white, like in a photo
+    float over = max(max(c.r, max(c.g, c.b)) - 1.0, 0.0);
+    c += 0.05*over;
+
+    vec3 x = (c - SHOULDER)/(1.0 - SHOULDER);
+    vec3 compressed = SHOULDER + (1.0 - SHOULDER) * x/(1.0 + max(x, 0.0));
+    fragcolor = vec4(mix(c, compressed, greaterThan(c, vec3(SHOULDER))), 1.0);
+}

@@ -2,22 +2,21 @@
 #include "WorldClient.h"
 #include "ServerClient.h"
 #include "lynxsys.h"
+#include <algorithm>
 
-#ifdef _DEBUG
-#include <crtdbg.h>
-#define new new(_NORMAL_BLOCK,__FILE__, __LINE__)
-#endif
-
-#pragma warning(disable: 4355)
 CWorldClient::CWorldClient(void) : m_ghostobj(this)
 {
     m_localobj = &m_ghostobj;
+    m_localobjid = 0;
+    m_teleportid = 0;
     m_ghostobj.SetOrigin(vec3_t(0,1000.0f,0));
 
     m_interpworld.m_pbsp = &m_bsptree; // FIXME is this save at a level change?
     m_interpworld.m_presman = &m_resman;
-    m_interpworld.state1.localtime = 0;
-    m_interpworld.state2.localtime = 0;
+    m_interpworld.state1.leveltime = m_interpworld.state1.worldid = 0;
+    m_interpworld.state2.leveltime = m_interpworld.state2.worldid = 0;
+    m_updatetime = SERVER_UPDATETIME;
+    m_movetime = 0;
 }
 
 CWorldClient::~CWorldClient(void)
@@ -29,143 +28,185 @@ CObj* CWorldClient::GetLocalObj() const
     return m_localobj;
 }
 
-void CWorldClient::SetLocalObj(int id)
+void CWorldClient::SetLocalObj(int id, uint8_t teleportid)
 {
-    CObj* obj;
-
-    if(id == 0)
+    // Don't touch the old m_localobj here: the object might have been deleted
+    // by the latest snapshot.
+    CObj* obj = (id != 0) ? GetObj(id) : NULL;
+    if(!obj)
     {
         m_localobj = &m_ghostobj;
+        m_localobjid = 0;
+        return;
     }
-    else
+
+    if(m_localobjid != id)
     {
-        obj = GetObj(id);
-        assert(obj);
-        if(m_localobj->GetID() != id)
-        {
-            m_ghostobj.CopyObjStateFrom(obj);
-        }else if((m_ghostobj.GetOrigin()-m_localobj->GetOrigin()).AbsSquared() >= MAX_SV_CL_POS_DIFF)
-        {
-            fprintf(stderr, "CL: Reset position\n");
-            m_ghostobj.SetOrigin(m_localobj->GetOrigin());
-        }
-        if(obj)
-            m_localobj = obj;
+        m_ghostobj.CopyObjStateFrom(obj);
     }
+    else if(teleportid != m_teleportid)
+    {
+        m_ghostobj.SetOrigin(obj->GetOrigin());
+        m_ghostobj.SetVel(obj->GetVel());
+    }
+    else if((m_ghostobj.GetOrigin()-obj->GetOrigin()).AbsSquared() >= MAX_SV_CL_POS_DIFF)
+    {
+        fprintf(stderr, "CL: Reset position\n");
+        m_ghostobj.SetOrigin(obj->GetOrigin());
+    }
+    m_localobj = obj;
+    m_localobjid = id;
+    m_teleportid = teleportid;
 }
 
 void CWorldClient::Update(const float dt, const uint32_t ticks)
 {
-    CWorld::Update(dt, ticks);
+    // Don't call CWorld::Update: the leveltime and the worldid are set by the
+    // snapshots from the server.
+    UpdatePendingObjs();
 
     CObj* controller = GetLocalController();
     ObjMove(controller, dt);
+    m_movetime += (uint32_t)(dt*1000.0f + 0.5f);
 
-    if(m_interpworld.f >= 1.0f)
-        CreateClientInterp();
-    m_interpworld.Update(dt, ticks);
+    if(!m_clock.IsValid())
+        return;
+    const uint32_t rendertime = m_clock.GetServerTime(ticks) - GetRenderDelay();
+    if(m_interpworld.IsFinished(rendertime))
+        CreateClientInterp(rendertime);
+    m_interpworld.Interpolate(rendertime);
+}
+
+uint32_t CWorldClient::GetRenderDelay() const
+{
+    return RENDER_DELAY(m_updatetime);
+}
+
+void CWorldClient::SetUpdateTime(const uint32_t updatetime)
+{
+    m_updatetime = std::max((uint32_t)SERVER_MIN_UPDATETIME, std::min(updatetime, (uint32_t)SERVER_MAX_UPDATETIME));
 }
 
 bool CWorldClient::Serialize(bool write, CStream* stream, const world_state_t* oldstate)
 {
-    bool changed = CWorld::Serialize(write, stream, oldstate);
-    if(changed && !write)
+    const bool success = CWorld::Serialize(write, stream, oldstate);
+    if(success && !write)
         AddWorldToHistory();
 
-    return changed;
+    return success;
 }
 
 void CWorldClient::AddWorldToHistory()
 {
-    worldclient_state_t clstate;
-    clstate.state = GetWorldState();
-    clstate.localtime = CLynxSys::GetTicks();
-    m_history.push_front(clstate);
-    if(m_history.size() > 80)
-        fprintf(stderr,
-                "Client snapshot history buffer size is getting larger: %u\n",
-                (uint32_t)m_history.size());
-    while(clstate.localtime - m_history.back().localtime > MAX_CLIENT_HISTORY)
+    FillGaps();
+    m_history.push_front(GetWorldState());
+    m_clock.AddSample(CLynxSys::GetTicks(), GetLeveltime());
+
+    while(GetLeveltime() - m_history.back().leveltime > MAX_CLIENT_HISTORY)
         m_history.pop_back();
-    while(m_history.size() > 80)
-        m_history.pop_back();
-    assert(m_history.size() <= 80);
+}
+
+void CWorldClient::FillGaps()
+{
+    assert(!m_received.empty());
+    const world_state_t& latest = m_received.rbegin()->second;
+    const uint32_t now = latest.leveltime;
+    std::map<int, last_movement_t> lastmovement;
+    bool repaired = false;
+
+    for(WORLD_STATE_OBJITERCONST iter=latest.ObjBegin();iter!=latest.ObjEnd();iter++)
+    {
+        const int id = (*iter).first;
+        CObj* obj = GetObj(id);
+        assert(obj);
+        const auto last = m_lastmovement.find(id);
+        const bool known = last != m_lastmovement.end();
+        if((*iter).second.time == now || !known)
+        {
+            const obj_movement_t movement = obj->GetMovement();
+            // Now we know the way between the two positions
+            if(known)
+            {
+                const last_movement_t& from = (*last).second;
+                for(world_state_t& world : m_history)
+                {
+                    if((int32_t)(world.leveltime - from.time) <= 0)
+                        break;
+                    obj_movement_t between = movement;
+                    const float f = (float)(world.leveltime - from.time)/(float)(now - from.time);
+                    between.vel = vec3_t::Lerp(from.movement.vel, movement.vel, f);
+                    obj_movement_t::Interpolate(from.movement, movement, f, &between.origin, &between.rot);
+                    world.SetMovement(id, between);
+                    repaired = true;
+                }
+            }
+            lastmovement[id] = { now, movement };
+        }
+        else
+        {
+            // Until then, it moves on with the last known speed
+            const last_movement_t& from = (*last).second;
+            const uint32_t dt = std::min(now - from.time, (uint32_t)MAX_CLIENT_EXTRAPOLATION);
+            obj->SetOrigin(from.movement.origin + from.movement.vel*(0.001f*dt));
+            obj->SetVel(from.movement.vel);
+            obj->SetRot(from.movement.rot);
+            lastmovement[id] = from;
+        }
+    }
+    m_lastmovement.swap(lastmovement);
+
+    if(!repaired)
+        return;
+    for(const world_state_t& world : m_history) // the renderer has a copy
+    {
+        if(world.worldid == m_interpworld.state1.worldid)
+            m_interpworld.state1 = world;
+        if(world.worldid == m_interpworld.state2.worldid)
+            m_interpworld.state2 = world;
+    }
 }
 
 /*
     Vorbereiten von Interpolierter Welt
  */
-void CWorldClient::CreateClientInterp()
+void CWorldClient::CreateClientInterp(const uint32_t rendertime)
 {
-    if(m_history.size() < 2)
-        return;
-
-    std::list<worldclient_state_t>::iterator iter = m_history.begin();
-    const uint32_t tlocal = CLynxSys::GetTicks(); // current time
-    const uint32_t tlocal_n = (*iter).localtime;  // time of last packet
-    const uint32_t dtupdate = tlocal - tlocal_n;  // time since last update
-    const uint32_t rendertime = tlocal - RENDER_DELAY; // interpolation point
-
-    if(dtupdate > RENDER_DELAY)
+    // Jetzt werden die beiden world_state_t Objekte gesucht, die um den Renderzeitpunkt liegen
+    std::list<world_state_t>::iterator state1 = m_history.begin(); // worldstate vor rendertime
+    std::list<world_state_t>::iterator state2 = m_history.begin(); // worldstate nach rendertime
+    while(state1 != m_history.end() &&
+          (state1 == m_history.begin() || (int32_t)(rendertime - (*state1).leveltime) <= 0))
     {
-        //if(m_history.size() > 2)
-        //  fprintf(stderr, "CWorldClient: Server lag, no update since %i ms.\n", dtupdate);
-        return;
+        state2 = state1;
+        state1++;
     }
-
-    // Jetzt werden die beiden worldclient_state_t Objekte gesucht, die um den Renderzeitpunkt liegen
-    // Wenn es das nicht gibt, muss extrapoliert werden
-
-    // LINEARE INTERPOLATION
-
-    std::list<worldclient_state_t>::iterator state1 = iter; // worldstate vor rendertime
-    std::list<worldclient_state_t>::iterator state2 = iter; // worldstate nach rendertime
-    for(iter = m_history.begin();iter != m_history.end();iter++)
-    {
-        if((*iter).localtime < rendertime)
-        {
-            state1 = iter;
-            break;
-        }
-        else
-            state2 = iter;
-    }
-    if(state1 == state2)
+    // If there is no new snapshot, state2 is the latest one. The objects
+    // move to their last known position and wait there.
+    if(state1 == m_history.end() || (*state2).worldid == m_interpworld.state2.worldid)
         return;
-    if((*state1).localtime > rendertime)
-    {
-        return;
-    }
-    if(state1 == m_history.end() || state2 == m_history.end())
-    {
-        assert(0);
-        return;
-    }
 
-    worldclient_state_t w1 = (*state1);
-    worldclient_state_t w2 = (*state2);
-    assert(w1.localtime < rendertime && w2.localtime >= rendertime);
-
-    m_interpworld.state1 = w1;
-    m_interpworld.state2 = w2;
+    world_state_t& w1 = m_interpworld.state1;
+    world_state_t& w2 = m_interpworld.state2;
+    w1 = (*state1);
+    w2 = (*state2);
 
     CObj* obj;
     WORLD_STATE_OBJITER objiter;
-    for(objiter =  w1.state.ObjBegin();
-        objiter != w1.state.ObjEnd(); objiter++)
+    for(objiter =  w1.ObjBegin();
+        objiter != w1.ObjEnd(); objiter++)
     {
         int id = (*objiter).first;
 
-        // Pr¸fen, ob Obj auch in w2 vorkommt
-        if(!w2.state.ObjStateExists(id))
+        // Pr√ºfen, ob Obj auch in w2 vorkommt
+        if(!w2.ObjStateExists(id))
         {
             //assert(0); // OK soweit?
-            // Kˆnnte man hier gleich lˆschen und die Schleife am Ende sparen?
+            // K√∂nnte man hier gleich l√∂schen und die Schleife am Ende sparen?
             continue;
         }
 
         obj_state_t objstate;
-        w1.state.GetObjState(id, objstate);
+        w1.GetObjState(id, objstate);
         obj = m_interpworld.GetObj(id);
         if(!obj)
         {
@@ -178,69 +219,55 @@ void CWorldClient::CreateClientInterp()
             obj->SetObjState(&objstate, id);
         }
     }
-    // Objekte lˆschen, die es jetzt nicht mehr gibt
+    // Objekte l√∂schen, die es jetzt nicht mehr gibt
     OBJITER deliter;
     for(deliter = m_interpworld.ObjBegin();deliter != m_interpworld.ObjEnd(); deliter++)
     {
         obj = (*deliter).second;
-        if(!w1.state.ObjStateExists(obj->GetID()) ||
-           !w2.state.ObjStateExists(obj->GetID()))
+        if(!w1.ObjStateExists(obj->GetID()) ||
+           !w2.ObjStateExists(obj->GetID()))
             m_interpworld.DelObj(obj->GetID());
     }
 
     m_interpworld.UpdatePendingObjs();
 }
 
-void CWorldInterp::Update(const float dt, const uint32_t ticks) // Interpoliert zwischen versch. world_state_t
+bool CWorldInterp::IsFinished(const uint32_t rendertime) const
 {
-    const uint32_t rendertime = ticks - RENDER_DELAY; // Zeitpunkt f¸r den interpoliert werden soll
-    const uint32_t updategap = state2.localtime - state1.localtime;
+    return (int32_t)(rendertime - state2.leveltime) > 0;
+}
+
+uint32_t CWorldInterp::GetRenderTime() const
+{
+    return state1.leveltime + (uint32_t)(f*(state2.leveltime - state1.leveltime));
+}
+
+void CWorldInterp::Interpolate(const uint32_t rendertime) // Interpoliert zwischen versch. world_state_t
+{
+    const uint32_t updategap = state2.leveltime - state1.leveltime;
 
     if(updategap < 1)
         return;
 
-    const float a = (float)(rendertime - state1.localtime);
-    f = a/updategap;
+    f = (float)(int32_t)(rendertime - state1.leveltime)/updategap;
 
-    if(f > 1.0f)
+    // If there is no new snapshot, the objects wait at their last known position
+    f = std::max(0.0f, std::min(f, 1.0f));
+
+    for(OBJITER iter = ObjBegin();iter != ObjEnd(); iter++)
     {
-        return;
-    }
+        CObj* obj = (*iter).second;
+        const world_state_obj_t* obj1 = state1.FindObj(obj->GetID());
+        const world_state_obj_t* obj2 = state2.FindObj(obj->GetID());
+        const bool exists = obj1 && obj2;
+        assert(exists); // wenn das schief geht, muss gepr√ºft werden, ob das objekt richtig in die interp world eingef√ºgt wurde
+        if(!exists)
+            continue;
 
-    std::map<int, int>::iterator iter1, iter2;
-    OBJITER iter;
-    CObj* obj;
-    vec3_t origin1, origin2, origin, vel1, vel2;
-    obj_state_t obj1, obj2;
-    for(iter = ObjBegin();iter != ObjEnd(); iter++)
-    {
-        obj = (*iter).second;
-        assert(state1.state.ObjStateExists(obj->GetID()));
-        assert(state2.state.ObjStateExists(obj->GetID())); // wenn das schief geht, muss gepr¸ft werden, ob das objekt richtig in die interp world eingef¸gt wurde
-        state1.state.GetObjState(obj->GetID(), obj1);
-        state2.state.GetObjState(obj->GetID(), obj2);
-
-        origin1 = obj1.origin;
-        origin2 = obj2.origin;
-        vel1 = obj1.vel;
-        vel2 = obj2.vel;
-
-        const float dist_sqr = (origin1 - origin2).AbsSquared();
-        if(dist_sqr > 0.3f*0.3f) // bei kurzen abst‰nden linear, sonst mit hermite raumkurve
-        {
-            if(!vel1.IsNullEpsilon())
-                vel1.Normalize();
-            if(!vel2.IsNullEpsilon())
-                vel2.Normalize();
-            origin = vec3_t::Hermite(origin1, origin2, vel1, vel2, f);
-        }
-        else
-        {
-            origin = vec3_t::Lerp(origin1, origin2, f);
-        }
-
+        vec3_t origin;
+        quaternion_t rot;
+        obj_movement_t::Interpolate(obj1->state->GetMovement(), obj2->state->GetMovement(), f, &origin, &rot);
         obj->SetOrigin(origin);
-        obj->SetRot(quaternion_t(obj1.rot, obj2.rot, f)); // Quaternion Slerp
+        obj->SetRot(rot);
     }
 }
-

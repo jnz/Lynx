@@ -1,46 +1,152 @@
-uniform sampler2D normalMap;
+#version 330 core
+
+// Level and MD5 models
+
 uniform sampler2D tex;
+uniform sampler2D normalmap;
 uniform sampler2D lightmap;
-uniform sampler2DShadow ShadowMap;
+uniform sampler2D ormmap; // ambient occlusion, roughness, metalness
+uniform int pbr;          // is there an ormmap
+uniform float emissive;   // the bright parts of a lamp
+uniform float glow;       // things to pick up, > 0
+uniform int woundcount;   // bullet holes in a body
+uniform vec4 wounds[16];  // place like fragbindpos, and radius. Same value as MAX_WOUNDS
+uniform float woundblood; // 0..1
+uniform float fade;       // 0 = solid, 1 = invisible
 uniform int uselightmap; // is a lightmap available
-varying vec4 ShadowCoord; // pos in shadow space
-varying vec3 lightDir; // in tangent space
-varying vec3 normal; // in eye space
-varying vec3 eyedir; // in eye space
+uniform vec3 lightpos;   // in eye space
 
-// Fragment shader
-void main()
+in vec2 fragtexcoord;
+in vec2 fraglightmapcoord;
+in vec4 shadowcoord; // pos in shadow space
+in vec3 lightdir;    // in tangent space
+in vec3 frageyepos;
+in vec3 fragnormal;  // tangent space axes in eye space
+in vec3 fragtangent;
+in vec3 fragbitangent;
+in vec3 fragbindpos; // place on the model, before the animation
+
+out vec4 fragcolor;
+
+#include "dynlight.txt"
+
+// There is no real reflection of the scene. This is a bright sky above and a
+// dark floor below, that is enough to see that a surface is polished.
+vec3 Environment(vec3 pos, vec3 normal, vec3 texcolor)
 {
-    vec3 n = normalize(texture2D(normalMap, gl_TexCoord[0].st).xyz * 2.0 - 1.0);
-    vec3 l = normalize(lightDir);
-    float nDotL = max(0.0, dot(n, l));
-
-    // clip shadow region
-    float shadow;
-    vec4 ShadowCoordN = ShadowCoord / ShadowCoord.w;
-    if(ShadowCoordN.x > 0.999 || ShadowCoordN.x < 0.001 ||
-       ShadowCoordN.y > 0.999 || ShadowCoordN.y < 0.001 ||
-       ShadowCoord.z < 0.001)
-    {
-        shadow = 1.0;
-    }
-    else
-    {
-        shadow = shadow2DProj(ShadowMap, ShadowCoord).r;
-    }
-
-    vec4 texcolor = texture2D(tex, gl_TexCoord[0].st);
-    vec4 lightmapcolor = texture2D(lightmap, gl_TexCoord[2].st);
-    if(uselightmap > 0) // FIXME: not elegant
-    {
-        gl_FragColor.xyz = (0.5 + shadow*nDotL*0.5) * texcolor.xyz * lightmapcolor.xyz;
-    }
-    else
-    {
-        gl_FragColor.xyz = (0.1 + shadow*nDotL*0.9) * texcolor.xyz;
-    }
-
-    gl_FragColor.w = texcolor.w;
-
+    vec3 view = normalize(pos);
+    float up = (mat3(eyetoworld) * reflect(view, normal)).y;
+    float smoothness = (1.0 - roughness)*(1.0 - roughness);
+    float sharp = mix(1.0, 0.25, smoothness);
+    vec3 sky = mix(vec3(0.16, 0.14, 0.12), vec3(0.75, 0.82, 0.90), smoothstep(-sharp, sharp, up - 0.15));
+    vec3 f0 = mix(vec3(0.04), texcolor, metalness);
+    vec3 fresnel = f0 + (max(vec3(1.0 - roughness), f0) - f0)*pow(1.0 - max(dot(-view, normal), 0.0), 5.0);
+    return sky*fresnel;
 }
 
+// x: inside of a hole, y: blood
+vec2 Wounds()
+{
+    vec3 p = fragbindpos;
+    float noise = sin(p.x*2.3 + 1.7*sin(p.z*1.9))*sin(p.y*2.7 + 1.3*sin(p.x*2.1))*sin(p.z*2.9 + p.y);
+    vec2 result = vec2(0.0);
+    for(int i=0;i<woundcount;i++)
+    {
+        vec3 diff = (p - wounds[i].xyz)/wounds[i].w;
+        float hole = length(diff) + 0.25*noise;
+        diff.z *= diff.z < 0.0 ? 0.4 : 1.0; // it runs down
+        float blood = length(diff) + 0.9*noise;
+        result = max(result, vec2(1.0 - smoothstep(0.75, 1.15, hole),
+                                  1.0 - smoothstep(1.3, 3.8, blood)));
+    }
+    result.y *= woundblood;
+    return result;
+}
+
+void main()
+{
+    // More and more pixels are missing. There is nothing to sort, unlike with real transparency
+    if(fade > 0.0 && fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < fade)
+        discard;
+
+    vec3 n = normalize(texture(normalmap, fragtexcoord).xyz * 2.0 - 1.0);
+    vec3 l = normalize(lightdir);
+    float ndotl = max(0.0, dot(n, l));
+
+    // clip shadow region
+    float shadow = 1.0;
+    vec2 shadowpos = shadowcoord.xy / shadowcoord.w;
+    if(shadowpos.x >= 0.001 && shadowpos.x <= 0.999 &&
+       shadowpos.y >= 0.001 && shadowpos.y <= 0.999 &&
+       shadowcoord.z >= 0.001)
+    {
+        shadow = textureProj(shadowmap, shadowcoord);
+    }
+
+    vec4 texcolor = texture(tex, fragtexcoord);
+    float ao = 1.0;
+    if(pbr > 0)
+    {
+        vec3 orm = texture(ormmap, fragtexcoord).xyz;
+        ao = orm.x;
+        roughness = orm.y;
+        metalness = orm.z;
+    }
+    if(woundcount > 0)
+    {
+        vec2 wound = Wounds();
+        texcolor.xyz = mix(texcolor.xyz, vec3(0.20, 0.008, 0.006), 0.92*wound.y);
+        texcolor.xyz = mix(texcolor.xyz, vec3(0.022, 0.002, 0.002), wound.x);
+        if(pbr > 0)
+        {
+            roughness = mix(roughness, 0.28, wound.y); // it is wet
+            metalness *= 1.0 - max(wound.x, wound.y);
+        }
+    }
+    if(spotlight > 0)
+    {
+        // the lamps are added below, this is only the indirect light
+        fragcolor.xyz = texcolor.xyz*ambient;
+        fragcolor.xyz *= uselightmap > 0 ? texture(lightmap, fraglightmapcoord).xyz : vec3(0.5);
+    }
+    else if(uselightmap > 0)
+    {
+        vec3 lightmapcolor = texture(lightmap, fraglightmapcoord).xyz;
+        fragcolor.xyz = (0.5 + shadow*ndotl*0.5) * texcolor.xyz * lightmapcolor;
+    }
+    else
+    {
+        fragcolor.xyz = (0.1 + shadow*ndotl*0.9) * texcolor.xyz;
+    }
+    vec3 eyenormal = normalize(n.x*fragtangent + n.y*fragbitangent + n.z*fragnormal);
+    if(pbr > 0)
+    {
+        // An edge smaller than a pixel would sparkle: the more the normal turns
+        // within the pixel, the rougher is the surface (Kaplanyan, Tokuyoshi 2019)
+        vec3 dx = dFdx(eyenormal);
+        vec3 dy = dFdy(eyenormal);
+        float a = roughness*roughness;
+        roughness = pow(a*a + min(0.5*(dot(dx, dx) + dot(dy, dy)), 0.18), 0.25);
+
+        vec3 dir = normalize(lightpos - frageyepos);
+        fragcolor.xyz *= mix(ao, 1.0, 0.35)*(1.0 - 0.8*metalness);
+        vec3 reflected = ao*Environment(frageyepos, eyenormal, texcolor.xyz);
+        if(spotlight > 0) // no bright sky in a dark room
+            reflected *= ambient*(uselightmap > 0 ? texture(lightmap, fraglightmapcoord).xyz : vec3(0.5));
+        else
+            reflected += shadow*SpecularPBR(frageyepos, eyenormal, dir, texcolor.xyz);
+        fragcolor.xyz += min(specular, 1.0)*reflected;
+    }
+    else if(ndotl > 0.0 && spotlight == 0)
+        fragcolor.xyz += shadow*0.35*Specular(frageyepos, eyenormal, normalize(lightpos - frageyepos), texcolor.xyz);
+    if(dynlightcount > 0 || spotlight > 0)
+        fragcolor.xyz += DynLight(frageyepos, eyenormal, texcolor.xyz);
+    if(emissive > 0.0)
+        fragcolor.xyz += emissive*texcolor.xyz*smoothstep(0.45, 0.7, max(texcolor.x, max(texcolor.y, texcolor.z)));
+    if(glow > 0.0)
+    {
+        float rim = 1.0 - max(dot(-normalize(frageyepos), eyenormal), 0.0);
+        fragcolor.xyz += glow*(0.7*texcolor.xyz + vec3(0.55, 0.36, 0.08)*(0.15 + rim*rim));
+    }
+    fragcolor.w = texcolor.w;
+}

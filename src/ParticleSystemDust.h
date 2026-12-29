@@ -9,9 +9,10 @@ public:
     ~CParticleSystemDust(void);
 
     static std::string GetConfigString(const vec3_t& dir);
+
 protected:
-    void InitParticle(particle_t& p, const vec3_t& ownerpos); // init a single particle
+    bool GetDecal(decal_t* decal) const;
 
 private:
-    vec3_t m_dir; // set by property map settings from the server
+    vec3_t m_dir; // away from the wall
 };

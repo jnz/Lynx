@@ -49,6 +49,9 @@ public:
     void WriteWORD(uint16_t value);
     void WriteBYTE(uint8_t value);
     void WriteChar(int8_t value); // note: char as in plain c, no unicode
+    // 1 to 5 bytes, small numbers need less space
+    void WriteVarUInt(uint32_t value);
+    void WriteVarInt(int32_t value); // small means close to zero
     void WriteFloat(float value);
     void WriteVec3(const vec3_t& value);
     void WriteQuat(const quaternion_t& value);
@@ -58,22 +61,27 @@ public:
     void WriteStream(const CStream& stream);
 
     // READ FUNCTIONS
+    // The data normally comes from the network, so don't trust it. If there
+    // are not enough bytes left, the value is set to zero and the read
+    // overflow flag is set.
     void ResetReadPosition(); // Read from the beginning
     bool GetReadOverflow() const; // returns true, if some read operation failed, because there is no data left in the buffer
     unsigned int GetBytesToRead() const; // Bytes left in stream to read
     unsigned int GetBytesRead() const; // Bytes read
-    void ReadAdvance(int bytes); // like "fseek(f, bytes, SEEK_CUR)"
+    void ReadAdvance(unsigned int bytes); // like "fseek(f, bytes, SEEK_CUR)"
     void ReadDWORD(uint32_t* value);
     void ReadInt32(int32_t* value);
     void ReadInt16(int16_t* value);
     void ReadWORD(uint16_t* value);
     void ReadBYTE(uint8_t* value);
     void ReadChar(int8_t* value); // note: char as in plain c, no unicode
+    void ReadVarUInt(uint32_t* value);
+    void ReadVarInt(int32_t* value);
     void ReadFloat(float* value);
     void ReadVec3(vec3_t* value); // 3*4 Bytes
     void ReadQuat(quaternion_t* value); // read quaternion (16 bytes)
     void ReadQuatUnit(quaternion_t* value); // read unit length quaternion (12 bytes)
-    void ReadBytes(uint8_t* values, int len);
+    void ReadBytes(uint8_t* values, unsigned int len);
     void ReadString(std::string* value);
 
 protected:
@@ -90,6 +98,9 @@ protected:
         int ref; // reference counting, -1 means a foreign buffer, that we
                  // don't manage
     };
+
+    template<typename T> void WriteValue(const T& value);
+    template<typename T> void ReadValue(T* value);
 
     stream_buffer_t* m_buf;
     unsigned int m_size;
