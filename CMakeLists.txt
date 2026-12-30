@@ -80,6 +80,7 @@ add_library(lynxcore STATIC
     src/ClientHUD.cpp
     src/Settings.cpp
     src/ClientInfo.cpp
+    src/Coals.cpp
     src/Decals.cpp
     src/Draw.cpp
     src/Frustum.cpp

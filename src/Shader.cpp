@@ -156,6 +156,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_fade = glGetUniformLocation(m_program, "fade");
     m_dye = glGetUniformLocation(m_program, "dye");
     m_dirt = glGetUniformLocation(m_program, "dirt");
+    m_burnt = glGetUniformLocation(m_program, "burnt");
     m_wounds = glGetUniformLocation(m_program, "wounds");
     m_woundcount = glGetUniformLocation(m_program, "woundcount");
     m_woundblood = glGetUniformLocation(m_program, "woundblood");
@@ -265,6 +266,11 @@ void CShader::SetDye(const float* top, const float* bottom) const
 void CShader::SetDirt(const float* dirt) const
 {
     glUniform4fv(m_dirt, 1, dirt);
+}
+
+void CShader::SetBurnt(const float black, const float heat) const
+{
+    glUniform2f(m_burnt, black, heat);
 }
 
 void CShader::SetInterp(const float interp) const

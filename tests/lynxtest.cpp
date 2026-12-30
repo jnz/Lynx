@@ -8,6 +8,7 @@
 #include "GameObjItem.h"
 #include "GameZombie.h"
 #include "Settings.h"
+#include "Coals.h"
 #include "Grime.h"
 #include "GameObjRocket.h"
 #include "GameObjThrown.h"
@@ -2318,6 +2319,67 @@ static void TestGrime()
     }
 }
 
+// After a fire: black floor, coals that go out one after another, and black bodies
+static void TestCoals()
+{
+    CBSPLevel level;
+    CHECK(level.Load(CLynx::GetBaseDirLevel() + "urban/urban.lbsp", NULL));
+    bsp_sphere_trace_t trace;
+    trace.start = level.GetRandomSpawnPoint().point;
+    trace.dir = vec3_t(0.0f, -20.0f, 0.0f);
+    trace.radius = 0.05f;
+    level.TraceSphere(&trace);
+    CHECK(trace.f < 1.0f);
+
+    decal_t fire;
+    fire.type = decal_t::SCORCH;
+    fire.pos = trace.start + trace.dir*trace.f;
+    fire.size = 7.0f;
+    CCoals coals;
+    coals.Add(&level, fire); // an explosion, nothing is burning
+    CHECK(coals.GetCount() == 0);
+
+    fire.time = 7.0f;
+    fire.places = { vec3_t(0.0f, 0.0f, 0.0f), vec3_t(1.5f, 0.0f, 0.0f), vec3_t(0.0f, 500.0f, 0.0f) };
+    CDecals decals;
+    decals.Add(&level, fire);
+    CHECK(decals.GetCount() >= 2); // everything around it, and the shape of the fire
+    coals.Add(&level, fire);
+    CHECK(coals.GetCount() == 2); // not in the air
+    CHECK(coals.GetHeat() == 0.0f);
+    float time = 0.0f;
+    float last = 1.0f;
+    for(;time<60.0f && coals.GetCount()>0;time+=0.1f)
+    {
+        coals.Update(0.1f, 0, vec3_t::origin, true);
+        if(time > 2.0f && time < 6.5f)
+            CHECK(coals.GetHeat() == 1.0f && coals.GetParticleCount() == 0); // the flames have the smoke
+        if(time > 7.5f)
+        {
+            CHECK(coals.GetHeat() < last);
+            last = coals.GetHeat();
+        }
+    }
+    CHECK(time > 15.0f && time < 34.0f);
+
+    for(int i=0;i<200;i++)
+        coals.Add(&level, fire);
+    CHECK(coals.GetCount() == 200);
+
+    md5_state_t body;
+    body.Burn(false, 1.0f);
+    CHECK(body.burnt == 0.0f && body.heat == 0.0f);
+    for(int i=0;i<10;i++)
+        body.Burn(true, 0.1f);
+    CHECK(body.burnt > 0.2f && body.burnt < 0.5f && body.heat > 0.2f);
+    for(int i=0;i<50;i++)
+        body.Burn(true, 0.1f);
+    CHECK(body.burnt == 1.0f && body.heat == 1.0f);
+    for(int i=0;i<200;i++)
+        body.Burn(false, 0.1f);
+    CHECK(body.burnt == 1.0f && body.heat == 0.0f); // cold, but it stays black
+}
+
 // Every zombie has its own colors, but the same ones for every player
 static void TestZombieLooks()
 {
@@ -4193,6 +4255,7 @@ int main(int argc, char** argv)
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
         { "Grime", TestGrime },
+        { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },
         { "Puddles", TestPuddles },

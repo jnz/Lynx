@@ -16,6 +16,8 @@
 #define WOUND_RADIUS             (0.8f)   // of a bullet hole, 2 cm. Like the others in MD5 coordinates
 #define WOUND_MAX_DIST           (25.0f)  // 60 cm between the bullet and the model
 #define NECK_WOUND               (2.6f)
+#define BURN_BLACK_TIME          (3.0f)   // in [s], a burning body gets black
+#define BURN_COOL_TIME           (14.0f)
 #define MD5_RESET_BASE_POSITION           // keep the model base position at
                                           // ( 0,0,0 ) during the animation
 
@@ -264,6 +266,13 @@ md5_look_t md5_look_t::Create(const int id, const std::string& resource)
     return look;
 }
 
+void md5_state_t::Burn(const bool burning, const float dt)
+{
+    if(burning)
+        burnt = std::min(1.0f, burnt + dt/BURN_BLACK_TIME);
+    heat = burning ? burnt : std::max(0.0f, heat - dt/BURN_COOL_TIME);
+}
+
 void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const render_pass_t& pass,
                              const matrix_t& modelview, const bool weapononly, const md5_state_t* state)
 {
@@ -297,6 +306,8 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
     const bool dyed = state && state->look.dirt[3] > 0.0f;
     if(dyed)
         pass.shader->SetDirt(state->look.dirt);
+    if(state && state->burnt > 0.0f)
+        pass.shader->SetBurnt(state->burnt, state->heat);
     pass.shader->SetSkeleton(m_skin.data(), m_num_joints);
     glBindVertexArray(m_vao);
 
@@ -337,6 +348,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         pass.shader->SetDye(none.skin, none.skin);
         pass.shader->SetDirt(none.dirt);
     }
+    pass.shader->SetBurnt(0.0f, 0.0f);
     pass.shader->SetMaterial(false, 1.0f, 0.0f);
 
     glBindVertexArray(0);

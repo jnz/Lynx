@@ -156,6 +156,8 @@ bool CParticleSystemFire::GetDecal(decal_t* decal) const
     decal->type = decal_t::SCORCH;
     decal->normal = vec3_t::origin; // CDecals searches for the walls
     decal->size = 7.0f;
+    decal->time = m_time;
+    decal->places = m_flames;
     return true;
 }
 

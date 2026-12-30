@@ -16,6 +16,7 @@ uniform vec4 wounds[16];  // place like fragbindpos, and radius. Same value as M
 uniform float woundblood; // 0..1
 uniform vec4 dye[2];       // new color of a zombie above and below the belt, w: 0 = off, 1 = full
 uniform vec4 dirt;         // xyz: every zombie has other spots, w: 0 = clean, 1 = very dirty
+uniform vec2 burnt;        // after a fire, x: 0..1 black, y: 0..1 the cracks still glow
 uniform float fade;       // 0 = solid, 1 = invisible
 uniform int uselightmap; // is a lightmap available
 uniform vec3 lightpos;   // in eye space
@@ -59,10 +60,9 @@ vec3 Dye(vec3 texcolor)
     return mix(texcolor, color.xyz*level, color.w*(1.0 - 0.6*blood));
 }
 
-// 0..1, large and small spots. Most of it is at the feet
-float Dirt()
+// About -1..1, large and small spots
+float Spots(vec3 p)
 {
-    vec3 p = fragbindpos*0.35 + dirt.xyz;
     float spots = 0.0;
     float size = 0.5;
     for(int i=0;i<4;i++)
@@ -71,6 +71,13 @@ float Dirt()
         p = p.yzx*2.03 + vec3(1.7, 4.1, 2.9);
         size *= 0.6;
     }
+    return spots;
+}
+
+// 0..1, most of it is at the feet
+float Dirt()
+{
+    float spots = Spots(fragbindpos*0.35 + dirt.xyz);
     float feet = 1.0 - smoothstep(0.0, 30.0, fragbindpos.z);
     return dirt.w*smoothstep(-0.05, 0.45, spots + 0.6*feet);
 }
@@ -131,6 +138,23 @@ void main()
         texcolor.xyz = mix(texcolor.xyz, vec3(0.11, 0.085, 0.06), 0.8*spots);
         roughness = pbr > 0 ? mix(roughness, 0.95, spots) : roughness;
     }
+    vec3 embers = vec3(0.0);
+    if(burnt.x > 0.0)
+    {
+        // It starts at some places, until everything is black
+        float black = smoothstep(-0.2, 0.2, 2.6*burnt.x - 1.3 + Spots(fragbindpos*0.22 + dirt.yzx));
+        float ash = smoothstep(0.35, 0.8, Spots(fragbindpos*1.1 + dirt.zxy));
+        vec3 coal = vec3(0.022, 0.019, 0.017) + 0.10*dot(texcolor.xyz, vec3(0.33)) + 0.05*ash;
+        texcolor.xyz = mix(texcolor.xyz, coal, 0.95*black);
+        roughness = pbr > 0 ? mix(roughness, 0.85, black) : roughness;
+        metalness *= 1.0 - black;
+        if(burnt.y > 0.0)
+        {
+            float crack = 1.0 - smoothstep(0.0, 0.03 + 0.05*burnt.y, abs(Spots(fragbindpos*0.55 + dirt.xyz)));
+            float hot = smoothstep(0.62 - 0.3*burnt.y, 1.0 - 0.3*burnt.y, 0.5 + 0.5*Spots(fragbindpos*0.3 + dirt.zyx));
+            embers = black*crack*hot*burnt.y*vec3(2.2, 0.55*burnt.y, 0.08*burnt.y);
+        }
+    }
     if(woundcount > 0)
     {
         vec2 wound = Wounds();
@@ -187,6 +211,7 @@ void main()
             brightness = min(brightness, mix(dimlamps[i].w, 1.0, smoothstep(3.0, 5.0, distance(frageyepos, dimlamps[i].xyz)))); // LAMP_SIZE
         fragcolor.xyz += brightness*emissive*texcolor.xyz*smoothstep(0.45, 0.7, max(texcolor.x, max(texcolor.y, texcolor.z)));
     }
+    fragcolor.xyz += embers;
     if(glow > 0.0)
     {
         float rim = 1.0 - max(dot(-normalize(frageyepos), eyenormal), 0.0);

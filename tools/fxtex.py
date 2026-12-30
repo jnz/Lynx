@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes some small pictures of the game: python3 tools/fxtex.py (needs numpy, Pillow)
 
-fx/blood.tga and fx/grime.png are calculated. The others are made of our CC0 materials
+fx/blood.tga, fx/grime.png and fx/coals.png are calculated. The others are made of our CC0 materials
 (game/baselynx/material/README.txt): the structure for surfaces without a normal
 map, the cube behind the menu and the textures of the level testlvl.
 """
@@ -178,9 +178,25 @@ def grime():
     save(Image.fromarray(picture, 'RGBA'), 'fx', 'grime.png')
 
 
+def coals():
+    """Glowing spots on the floor, 2x2 pictures, see src/Coals.cpp"""
+    rng = np.random.default_rng(23)
+    y, x = np.mgrid[-1:1:CELL*1j, -1:1:CELL*1j]
+    cells = []
+    for _ in range(4):
+        middle = np.clip(1.15 - 1.25*np.hypot(x, y) + 0.22*clouds(rng, 40), 0, 1)
+        lumps = np.clip(0.9 - 3.2*abs(clouds(rng, 11) + 0.35*clouds(rng, 5)), 0, 1) # bright cracks between dark coal
+        groups = np.clip(0.35 + 0.75*clouds(rng, 26), 0, 1)
+        light = middle*groups*(lumps + 0.10)
+        cells.append(cell(np.dstack([np.full_like(light, 255), 150 + 105*light, 110 + 145*light]), light))
+    picture = np.concatenate([np.concatenate(cells[i:i + 2], 1) for i in (0, 2)], 0)
+    save(Image.fromarray(picture, 'RGBA'), 'fx', 'coals.png')
+
+
 if __name__ == '__main__':
     blood()
     grime()
+    coals()
     save(material('dirty_concrete', 'normal', 512), 'texture', 'normal.jpg')
     save(ImageOps.autocontrast(material('city_crate', 'color', 512).convert('L'), 1).convert('RGB'), 'menu', 'cube.jpg')
     save(material('damaged_plaster', 'color', 512), 'level', 'testlvl', 'paint.jpg')

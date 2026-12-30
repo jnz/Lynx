@@ -40,6 +40,9 @@ struct decal_t
     vec3_t pos;
     vec3_t normal; // of the wall. BLOOD: direction in which it is flying
     float  size;   // in [m]
+    // SCORCH: a fire on the floor instead of an explosion
+    float  time = 0.0f;         // how long it burns in [s]
+    std::vector<vec3_t> places; // of the flames, relative to pos
 };
 
 // Burning fuel on the floor, see Puddles.h

@@ -15,6 +15,7 @@
 #define BLOOD_DIST          7.0f    // max. distance to the wall in [m]
 #define SCORCH_GLOW_TIME    2.5f    // in [s]
 #define HOLE_GLOW_TIME      0.6f
+#define FLAME_SCORCH_SIZE   3.6f    // black floor below one flame in [m]
 
 // An explosion blackens every wall, floor and ceiling around it
 void CDecals::AddScorch(const CBSPLevel* level, const decal_t& decal)
@@ -60,6 +61,15 @@ void CDecals::AddScorch(const CBSPLevel* level, const decal_t& decal)
         if(part.size > 0.2f*decal.size)
             AddToWall(level, part);
     }
+
+    // A fire has the shape of the burning fuel
+    instance_t floor;
+    floor.type = decal.type;
+    floor.age = 0.0f;
+    floor.fadein = decal.time;
+    for(const vec3_t& place : decal.places)
+        Project(level, decal.pos + place, vec3_t::yAxis, FLAME_SCORCH_SIZE*(0.8f + 0.4f*CLynx::randfabs()), &floor.vertices);
+    AddInstance(floor);
 }
 
 // The blood flies on, until there is a wall. Some of it falls on the floor
@@ -137,15 +147,12 @@ void CDecals::Add(const CBSPLevel* level, const decal_t& decal)
         AddToWall(level, decal);
 }
 
-void CDecals::AddToWall(const CBSPLevel* level, const decal_t& decal)
+void CDecals::Project(const CBSPLevel* level, const vec3_t& pos, const vec3_t& normal, const float size,
+                      std::vector<draw_vertex_t>* vertices)
 {
-    const int maxdecals = CLynx::cfg.GetVarAsInt("decals", 400);
-    if(maxdecals < 1)
-        return;
-
     // Coordinate system on the wall with a random rotation
     vec3_t axis[3];
-    axis[2] = decal.normal.Normalized();
+    axis[2] = normal.Normalized();
     const vec3_t helper = fabsf(axis[2].y) < 0.9f ? vec3_t::yAxis : vec3_t::xAxis;
     const vec3_t side = (helper ^ axis[2]).Normalized();
     const vec3_t up = axis[2] ^ side;
@@ -153,24 +160,34 @@ void CDecals::AddToWall(const CBSPLevel* level, const decal_t& decal)
     axis[0] = cosf(angle)*side + sinf(angle)*up;
     axis[1] = axis[2] ^ axis[0];
 
-    const float size = decal.size * (0.85f + 0.3f*CLynx::randfabs());
     const float half[3] = { 0.5f*size, 0.5f*size, 0.35f*size };
     std::vector<vec3_t> triangles;
-    level->GetTrianglesInBox(decal.pos, axis, half, &triangles);
-    if(triangles.empty())
-        return;
+    level->GetTrianglesInBox(pos, axis, half, &triangles);
+    vertices->reserve(vertices->size() + triangles.size());
+    for(size_t i=0;i<triangles.size();i++)
+    {
+        const vec3_t diff = triangles[i] - pos;
+        const draw_vertex_t v = { triangles[i], diff*axis[0]/size + 0.5f, diff*axis[1]/size + 0.5f,
+                                  {1.0f, 1.0f, 1.0f, 1.0f} };
+        vertices->push_back(v);
+    }
+}
 
+void CDecals::AddToWall(const CBSPLevel* level, const decal_t& decal)
+{
     instance_t instance;
     instance.type = decal.type;
     instance.age = 0.0f;
-    instance.vertices.reserve(triangles.size());
-    for(size_t i=0;i<triangles.size();i++)
-    {
-        const vec3_t diff = triangles[i] - decal.pos;
-        const draw_vertex_t v = { triangles[i], diff*axis[0]/size + 0.5f, diff*axis[1]/size + 0.5f,
-                                  {1.0f, 1.0f, 1.0f, 1.0f} };
-        instance.vertices.push_back(v);
-    }
+    instance.fadein = decal.time;
+    Project(level, decal.pos, decal.normal, decal.size*(0.85f + 0.3f*CLynx::randfabs()), &instance.vertices);
+    AddInstance(instance);
+}
+
+void CDecals::AddInstance(const instance_t& instance)
+{
+    const int maxdecals = CLynx::cfg.GetVarAsInt("decals", 400);
+    if(maxdecals < 1 || instance.vertices.empty())
+        return;
     m_decals.push_back(instance);
     while((int)m_decals.size() > maxdecals)
         m_decals.pop_front();
@@ -214,7 +231,8 @@ void CDecals::Render(const float dt, const CBSPLevel* level, CResourceManager* r
         {
             if(iter->type != type.type)
                 continue;
-            const float alpha = (DECAL_LIFETIME - iter->age)/DECAL_FADEOUT;
+            const float fadein = iter->fadein > 0.0f ? std::min(1.0f, iter->age/iter->fadein) : 1.0f;
+            const float alpha = std::min(1.0f, (DECAL_LIFETIME - iter->age)/DECAL_FADEOUT)*fadein;
             AddVertices(iter->vertices, vec3_t(1.0f, 1.0f, 1.0f), alpha);
         }
         CDraw::Flush(resman->GetTexture(CLynx::GetBaseDirFX() + type.texture));
@@ -225,7 +243,7 @@ void CDecals::Render(const float dt, const CBSPLevel* level, CResourceManager* r
     CDraw::SetAdditive(true);
     for(std::list<instance_t>::iterator iter=m_decals.begin();iter!=m_decals.end();)
     {
-        const float glowtime = iter->type == decal_t::SCORCH ? SCORCH_GLOW_TIME :
+        const float glowtime = iter->type == decal_t::SCORCH && iter->fadein <= 0.0f ? SCORCH_GLOW_TIME :
                                iter->type == decal_t::BULLETHOLE ? HOLE_GLOW_TIME : 0.0f;
         const float f = glowtime > 0.0f ? 1.0f - iter->age/glowtime : 0.0f;
         if(f > 0.0f)

@@ -6,6 +6,7 @@
 #include "WorldClient.h"
 #include "Font.h"
 #include "Casings.h"
+#include "Coals.h"
 #include "Gibs.h"
 #include "Puddles.h"
 #include "Dust.h"
@@ -105,6 +106,8 @@ protected:
     CHaze        m_haze;
     CGrime       m_grime;
     int          m_grimeactive;         // on/off switch
+    CCoals       m_coals;
+    int          m_embers;              // on/off switch
     float        m_filmlook;            // 0 = off
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog

@@ -106,6 +106,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_zombieeyes = CLynx::cfg.GetVarAsInt("zombieeyes", 1);
     m_eyetexture = 0;
     m_grimeactive = CLynx::cfg.GetVarAsInt("grime", 1);
+    m_embers = CLynx::cfg.GetVarAsInt("embers", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -159,7 +160,7 @@ bool CRenderer::Init(int width, int height)
     // load the particle textures now, and not during the first explosion
     const char* fxtextures[] = { "smoke.tga", "fire.tga", "glow.tga", "blood.tga",
                                  "scorch.tga", "bullethole.tga", "embers.tga",
-                                 "dot.tga", "drop.tga", "bloodstain.tga", "grime.png" };
+                                 "dot.tga", "drop.tga", "bloodstain.tga", "grime.png", "coals.png" };
     for(const char* name : fxtextures)
         m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + name);
     m_eyetexture = m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + "glow.tga");
@@ -167,6 +168,7 @@ bool CRenderer::Init(int width, int height)
     if(!m_font.Init(m_world->GetResourceManager()))
         return false;
     m_gibs.Init(m_world->GetResourceManager());
+    m_coals.Init(m_world->GetResourceManager());
     m_casings.Init(m_world->GetResourceManager());
 
     return true;
@@ -383,6 +385,12 @@ matrix_t CRenderer::GetModelMatrix(const CObj* obj)
     return feet * *obj->GetRotMatrix() * scale;
 }
 
+// They are the only ones that can burn and get different colors
+static bool IsMonster(const CObj* obj)
+{
+    return obj->GetResource().find("zombie/") != std::string::npos || obj->GetResource().find("crawler/") != std::string::npos;
+}
+
 void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& view)
 {
     const bool md5 = obj->GetResource().find(".md5") != std::string::npos;
@@ -409,7 +417,7 @@ void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& vi
         state->woundblood = blood == BLOOD_NORMAL ? 1.0f : 0.3f;
         if(blood == BLOOD_NONE)
             state->wounds.clear();
-        if(state->look.dirt[3] <= 0.0f && (obj->GetResource().find("zombie/") != std::string::npos || obj->GetResource().find("crawler/") != std::string::npos))
+        if(state->look.dirt[3] <= 0.0f && IsMonster(obj))
             state->look = md5_look_t::Create(obj->GetID(), obj->GetResource());
     }
     matrix_t model = GetModelMatrix(obj);
@@ -1048,6 +1056,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     if(m_grimeactive && world->GetBSP()->IsLoaded())
         m_grime.Render(world->GetBSP(), frustum, campos, m_world->GetResourceManager());
     m_decals.Render(dt, world->GetBSP(), m_world->GetResourceManager());
+    if(m_embers)
+        m_coals.RenderGlow(world->GetBSP(), m_world->GetResourceManager());
     unsigned int depth = 0;
     if(m_post.IsActive())
     {
@@ -1113,6 +1123,13 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             // and not in DrawScene, because DrawScene
             // can be called multiple times per frame
             obj->Animate(dt);
+            if(IsMonster(obj)) // a dead body can also burn
+            {
+                md5_state_t* state = (md5_state_t*)obj->GetMeshState();
+                state->Burn(obj->GetParticleSystemName().compare(0, 5, "fire|") == 0, dt);
+                if(!m_embers)
+                    state->heat = 0.0f;
+            }
         }
 
         if(obj->GetID() == localctrlid || !obj->GetParticleSystem())
@@ -1140,6 +1157,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         if(obj->GetParticleSystem()->TakeDecal(obj->GetOrigin(), &decal))
         {
             m_decals.Add(world->GetBSP(), decal);
+            if(m_embers)
+                m_coals.Add(world->GetBSP(), decal);
             if(decal.type == decal_t::BULLETHOLE)
             {
                 bsp_sphere_trace_t trace;
@@ -1172,6 +1191,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_casings.Move(dt, world->GetBSP());
     m_gibs.Update(dt, ticks, vec3_t::origin, false);
     systems.push_back(std::make_pair(0.0f, &m_gibs)); // blood trails
+    m_coals.Update(dt, ticks, vec3_t::origin, true);
+    systems.push_back(std::make_pair(0.0f, &m_coals)); // smoke
     if(m_flash)
     {
         m_flash->MoveTo(barrel);
