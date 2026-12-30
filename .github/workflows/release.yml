@@ -1,0 +1,187 @@
+# Builds and tests Lynx, and makes the packages of tools/release.py: the game and the
+# dedicated server, for Windows and Linux.
+#
+# A tag starts it, the packages are then in a draft release on GitHub. Nobody else
+# sees it until you publish it:
+#     git tag v0.3 && git push origin v0.3
+# Started by hand (Actions, Release, Run workflow), it is only a test and nothing is
+# stored. The packages are never artifacts: they are so large that a single build
+# would need more than the free storage for artifacts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  SDL_VERSION: 3.4.22
+  SDL_MIXER_VERSION: 3.2.6
+  VCPKG_COMMIT: 9533fbaf585901c1614020b8e7e283b510f6ce3d
+
+jobs:
+  # The empty draft, the other jobs add their packages. It already exists if somebody
+  # starts the failed jobs again.
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create a draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            [ "$draft" = true ] || { echo "$GITHUB_REF_NAME is already published"; exit 1; }
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+              --title "Lynx $GITHUB_REF_NAME"
+          fi
+
+  linux:
+    needs: draft
+    # The packages need a distribution that is at least as new as this one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ cmake pkg-config libglew-dev libasound2-dev \
+            libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libegl-dev libgles-dev \
+            libdrm-dev libgbm-dev libdbus-1-dev libudev-dev
+
+      - name: Cache SDL
+        id: sdl
+        uses: actions/cache@v6
+        with:
+          path: ~/sdl
+          key: sdl-ubuntu-24.04-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+
+      - name: Build SDL and SDL_mixer
+        if: steps.sdl.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          git clone --depth 1 -b "release-$SDL_VERSION" https://github.com/libsdl-org/SDL.git
+          cmake -S SDL -B SDL/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/sdl"
+          cmake --build SDL/build -j "$(nproc)"
+          cmake --install SDL/build
+          git clone --depth 1 -b "release-$SDL_MIXER_VERSION" https://github.com/libsdl-org/SDL_mixer.git
+          cmake -S SDL_mixer -B SDL_mixer/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/sdl" -DCMAKE_PREFIX_PATH="$HOME/sdl" \
+            -DSDLMIXER_VENDORED=OFF -DSDLMIXER_FLAC=OFF -DSDLMIXER_MP3=OFF \
+            -DSDLMIXER_MIDI=OFF -DSDLMIXER_MOD=OFF -DSDLMIXER_GME=OFF \
+            -DSDLMIXER_OPUS=OFF -DSDLMIXER_WAVPACK=OFF -DSDLMIXER_VORBIS_VORBISFILE=OFF
+          cmake --build SDL_mixer/build -j "$(nproc)"
+          cmake --install SDL_mixer/build
+
+      - name: Build and test
+        run: |
+          echo "CMAKE_PREFIX_PATH=$HOME/sdl" >> "$GITHUB_ENV"
+          export CMAKE_PREFIX_PATH="$HOME/sdl"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j "$(nproc)"
+          ctest --test-dir build --output-on-failure
+
+      - name: Make the packages
+        run: |
+          python3 tools/release.py
+          python3 tools/release.py --server
+
+      - name: Add the packages to the draft
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" release/*.tar.gz --clobber
+
+  windows:
+    needs: draft
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-cache
+    steps:
+      # Otherwise the text files in pak0.pk3 are not the same as in the Linux package
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Cache the libraries
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-windows-2025-${{ env.VCPKG_COMMIT }}
+
+      - name: Install SDL, SDL_mixer and GLEW
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          vcpkg="$(cygpath -m "$RUNNER_TEMP")/vcpkg"
+          git init -q "$vcpkg"
+          git -C "$vcpkg" fetch -q --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_COMMIT"
+          git -C "$vcpkg" checkout -q FETCH_HEAD
+          "$vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          export VCPKG_ROOT="$vcpkg" # the runner has another vcpkg
+          "$vcpkg/vcpkg.exe" install sdl3 sdl3-mixer glew --triplet x64-windows
+          echo "CMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        run: |
+          cmake -B build
+          cmake --build build --config Release -j 4
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Make the packages
+        run: |
+          python tools/release.py
+          python tools/release.py --server
+
+      - name: Add the packages to the draft
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" release/*.zip --clobber
+
+  # Also a test that all of the packages are there
+  checksums:
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Add the checksums to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern 'lynx-*' --dir packages
+          cd packages
+          ls -l
+          [ "$(ls | wc -l)" -eq 4 ]
+          sha256sum lynx-* > SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --clobber

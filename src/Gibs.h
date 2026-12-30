@@ -5,7 +5,7 @@
 #include "ParticleSystem.h"
 
 class CBSPLevel;
-class CFrustum;
+struct CFrustum;
 
 // The message of the server: there is a body to be torn apart. The pieces
 // itself only exist on the client, see CGibs.

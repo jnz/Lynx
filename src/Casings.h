@@ -6,7 +6,7 @@
 #include <vector>
 
 class CBSPLevel;
-class CFrustum;
+struct CFrustum;
 
 // Empty cartridge cases of our own weapon. They only exist on the client.
 class CCasings

@@ -178,8 +178,8 @@ void CGameObjZombie::DealDamage(int damage,
     const bool explosion = dealer && dealer->GetType() == GAME_OBJ_TYPE_PROJECTILE;
     // A single bullet in the head takes the head, and not the rest of the body
     const bool headonly = m_headshot && m_bullets == 1;
-    const bool small = m_splatter < 1.0f; // only a hole
-    if(!headonly && !small && GetHealth() <= (explosion ? GIB_HEALTH_EXPLOSION : GIB_HEALTH)) // that was too much
+    const bool onlyhole = m_splatter < 1.0f;
+    if(!headonly && !onlyhole && GetHealth() <= (explosion ? GIB_HEALTH_EXPLOSION : GIB_HEALTH)) // that was too much
     {
         // One message is enough, the client creates the blood, too
         // The pieces fly with the body, that fades out on the client (CRenderer::UpdateGhosts)
@@ -190,8 +190,8 @@ void CGameObjZombie::DealDamage(int damage,
     }
     else if(!fire)
     {
-        SpawnParticleBlood(hitpoint, dir, 9.0f*m_splatter, GetID(), m_bullets, m_headshot && !small); // big splatter effect for death scene
-        if(m_headshot && !small)
+        SpawnParticleBlood(hitpoint, dir, 9.0f*m_splatter, GetID(), m_bullets, m_headshot && !onlyhole); // big splatter effect for death scene
+        if(m_headshot && !onlyhole)
         {
             AddFlags(OBJ_FLAGS_HEADLESS);
             CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("gib%i.ogg", 3), 200);

@@ -3026,6 +3026,9 @@ static void TestAmmo()
         {
             for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
                 CHECK(wave > 0 || player->HasWeapon(i) == (i == WEAPON_PISTOL || i == WEAPON_MP5));
+            // The player was somewhere else in the last wave: a lost box has been replaced there
+            for(const CGameObjItem* item : all())
+                known.insert(item->GetID());
             for(int j=0;j<650;j++) // 13 seconds of the pause
             {
                 g.Run(0.021f);
@@ -3627,7 +3630,8 @@ static void TestWallShots()
     uint32_t time = 0;
     CGameObjPlayer* player = AddTestPlayer(&world, vec3_t(0.0f, 2.1f, 0.0f));
     player->GiveAllWeapons();
-    CTestBody* body = new CTestBody(&world, vec3_t(0.0f, 2.0f, -16.0f));
+    const float bodyheight = 2.2f; // a bit higher, so the head covers the whole spread of the MP5
+    CTestBody* body = new CTestBody(&world, vec3_t(0.0f, bodyheight, -16.0f));
     const auto shoot = [&](const int wall, const weapon_type_t type)
     {
         const float x = -25.0f + 15.0f*wall;
@@ -3635,7 +3639,7 @@ static void TestWallShots()
         player->ActivateWeapon(type);
         player->SetOrigin(vec3_t(x, 2.1f, 0.0f));
         player->SetVel(vec3_t::origin);
-        body->SetOrigin(vec3_t(x, 2.0f, -16.0f));
+        body->SetOrigin(vec3_t(x, bodyheight, -16.0f));
         body->damage = 0;
         for(int t=0;t<300;t++)
         {
@@ -3989,11 +3993,11 @@ static void TestWaves()
                 player->SetHealth(100);
             }
             CHECK(CountBodies(&g.world, &alive) == 1); // it stays until the end of the wave
-            int near = 0;
+            int nearby = 0;
             for(const CGameObjZombie* zombie : g.GetZombies())
-                near += (zombie->GetOrigin() - player->GetOrigin()).Abs() < 20.0f;
-            fprintf(stderr, "Wave %i in %s: %i of %i zombies have found the player\n", wave, level, near, (int)seen);
-            CHECK(near >= (int)seen*9/10);
+                nearby += (zombie->GetOrigin() - player->GetOrigin()).Abs() < 20.0f;
+            fprintf(stderr, "Wave %i in %s: %i of %i zombies have found the player\n", wave, level, nearby, (int)seen);
+            CHECK(nearby >= (int)seen*9/10);
             g.KillAll();
             g.Run(0.1f);
             CHECK(g.game.GetWaveState() == WAVE_PAUSE);

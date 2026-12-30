@@ -1326,7 +1326,7 @@ void CRenderer::DrawHUD(const float dt)
     if(hud.weapon != WEAPON_NONE && hud.health > 0)
     {
         const float right = m_width - border;
-        const float small = 1.15f*size; // height of the icon for the Molotov cocktails
+        const float iconsize = 1.15f*size; // height of the icon for the Molotov cocktails
         // All parts of the line with the ammo
         const bool reloading = hud.reloading && !weapon->reloadsingle;
         const std::string clip = std::to_string(hud.clip);
@@ -1348,7 +1348,7 @@ void CRenderer::DrawHUD(const float dt)
         const std::string molotovs = std::to_string(hud.throwables[THROW_MOLOTOV]);
         const float x = right - m_font.GetWidth(molotovs, size);
         m_font.DrawGL(x, bottom - big - 2.0f*size, size, molotovs, hud.throwables[THROW_MOLOTOV] == 0 ? red : white);
-        DrawIcon(ICON_MOLOTOV, x - 0.25f*size - small*m_iconaspect[ICON_MOLOTOV], bottom - big - 2.12f*size, small, supplypulse);
+        DrawIcon(ICON_MOLOTOV, x - 0.25f*size - iconsize*m_iconaspect[ICON_MOLOTOV], bottom - big - 2.12f*size, iconsize, supplypulse);
     }
 
     // Waves

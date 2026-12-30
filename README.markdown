@@ -245,6 +245,18 @@ It is in the folder *release* then. It works on Linux and Windows, always for th
 system it runs on. Linux: *start.sh* starts the game. The other computer needs a
 distribution that is about as new as this one.
 
+> python3 tools/release.py --server
+
+makes a package with only the dedicated server. It also contains the libraries of
+OpenGL and X11, so it runs on a Linux server without a desktop. *start.sh [port]
+[level]* starts it, on Windows *lynx3dsv.exe*. The settings are in *game.cfg*.
+
+GitHub makes all of these packages, too (*.github/workflows/release.yml*). A tag
+starts the build and the tests, the result is a draft in the releases:
+
+    git tag v0.3
+    git push origin v0.3
+
 Tests
 =====
 

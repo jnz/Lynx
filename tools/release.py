@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Makes a package of the game to give to somebody else, for the system it runs on
 
-    python3 tools/release.py [--level NAME ...] [--jobs N]
+    python3 tools/release.py [--server] [--level NAME ...] [--jobs N]
 
 It builds the programs, packs the current game data into pak0.pk3 (tools/pack.py)
 and writes release/lynx-<version>-<system>.zip (Windows) or .tar.gz. Only files
 that are known to git are in the package, --level adds another level folder.
+--server makes a package with only the dedicated server (lynx-server-...).
+The version is the tag of the commit, or its hash if it has none.
 The own build folder is build-release, so nothing changes in the normal one.
 """
 import argparse
@@ -22,6 +24,7 @@ BUILD = os.path.join(ROOT, 'build-release')
 OUT = os.path.join(ROOT, 'release')
 WINDOWS = platform.system() == 'Windows'
 PROGRAMS = ('lynx3d', 'lynx3dsv')
+RUNTIME = ('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') # Visual C++, not every computer has it
 DEFAULT_LEVEL = 'urban/urban.lbsp'
 
 START = """#!/bin/sh
@@ -30,6 +33,13 @@ cd "$(dirname "$0")" || exit 1
 export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ "$1" = server ]; then shift; exec ./lynx3dsv "$@"; fi
 exec ./lynx3d "$@"
+"""
+
+START_SERVER = """#!/bin/sh
+# ./start.sh [port] [level] starts the dedicated server
+cd "$(dirname "$0")" || exit 1
+export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec ./lynx3dsv "$@"
 """
 
 
@@ -49,8 +59,15 @@ def find_program(name):
     sys.exit('The build has no ' + name)
 
 
-def copy_libraries(program, dest):
-    """SDL, SDL_mixer and GLEW. Everything else is part of the system"""
+def get_version():
+    changed = output('git', 'status', '--porcelain', '--untracked-files=no') != ''
+    tag = subprocess.run(['git', 'describe', '--tags', '--exact-match'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return (tag.replace('/', '-') or output('git', 'rev-parse', '--short', 'HEAD')) + ('-changed' if changed else '')
+
+
+def copy_libraries(program, dest, server):
+    """SDL, SDL_mixer and GLEW. Everything else is part of the system. A Linux server
+    has no desktop, so the package of the dedicated server needs OpenGL and X11, too"""
     if WINDOWS:
         # Next to the program (vcpkg), or in the packages that CMake has used
         cache = open(os.path.join(BUILD, 'CMakeCache.txt'), encoding='utf-8', errors='replace').read()
@@ -66,7 +83,8 @@ def copy_libraries(program, dest):
         paths = list(found.values())
         names = found.keys()
     else:
-        paths = re.findall(r'^\s*lib(?:SDL3|SDL3_mixer|GLEW)\.\S* => (\S+)', output('ldd', program), re.M)
+        wanted = r'(?!lib(?:c|m|dl|rt|pthread|stdc\+\+|gcc_s)\.)lib' if server else r'lib(?:SDL3|SDL3_mixer|GLEW)\.'
+        paths = re.findall(r'^\s*' + wanted + r'\S* => (/\S+)', output('ldd', program), re.M)
         names = [os.path.basename(path).lower() for path in paths]
         dest = os.path.join(dest, 'lib')
         os.makedirs(dest, exist_ok=True)
@@ -77,25 +95,42 @@ def copy_libraries(program, dest):
             print('Warning: %s was not found, is it linked statically? Copy it into the package if not' % library.strip('.'))
 
 
+def copy_runtime(dest):
+    """The Visual C++ runtime that belongs to the compiler of this build (only Windows)"""
+    cache = open(os.path.join(BUILD, 'CMakeCache.txt'), encoding='utf-8', errors='replace').read()
+    linker = re.search(r'^CMAKE_LINKER:\w+=(.+)/Tools/MSVC/', cache, re.M) # .../VC/Tools/MSVC/<version>/bin/...
+    if not linker:
+        sys.exit('No Visual C++ in CMakeCache.txt, where is the runtime?')
+    folders = glob.glob(os.path.join(glob.escape(linker[1]), 'Redist', 'MSVC', '*', 'x64', 'Microsoft.VC*.CRT'))
+    folders = [f for f in folders if all(os.path.isfile(os.path.join(f, name)) for name in RUNTIME)]
+    if not folders:
+        sys.exit('The Visual C++ runtime was not found in ' + linker[1])
+    newest = max(folders, key=lambda f: [int(n) for n in re.findall(r'\d+', f.replace(linker[1], ''))])
+    for name in RUNTIME:
+        shutil.copy(os.path.join(newest, name), dest)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--server', action='store_true', help='only the dedicated server')
     parser.add_argument('--level', action='append', default=[], help='also this folder of baselynx/level')
     parser.add_argument('--jobs', default=str(os.cpu_count() or 4))
     args = parser.parse_args()
+    programs = ('lynx3dsv',) if args.server else PROGRAMS
 
     run('cmake', '-S', '.', '-B', BUILD, '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF')
-    run('cmake', '--build', BUILD, '--config', 'Release', '-j', args.jobs, '--target', *PROGRAMS)
+    run('cmake', '--build', BUILD, '--config', 'Release', '-j', args.jobs, '--target', *programs)
 
-    changed = output('git', 'status', '--porcelain', '--untracked-files=no') != ''
-    version = output('git', 'rev-parse', '--short', 'HEAD') + ('-changed' if changed else '')
-    name = 'lynx-%s-%s' % (version, platform.system().lower())
+    name = 'lynx-%s%s-%s' % ('server-' if args.server else '', get_version(), platform.system().lower())
     package = os.path.join(OUT, name)
     shutil.rmtree(package, ignore_errors=True)
     os.makedirs(os.path.join(package, 'baselynx'))
 
-    for program in PROGRAMS:
+    for program in programs:
         shutil.copy(find_program(program), package)
-    copy_libraries(find_program(PROGRAMS[0]), package)
+    copy_libraries(find_program(programs[0]), package, args.server)
+    if WINDOWS:
+        copy_runtime(package)
 
     levels = [arg for level in args.level for arg in ('--level', level)]
     run(sys.executable, os.path.join('tools', 'pack.py'), *levels, os.path.join(package, 'baselynx', 'pak0.pk3'))
@@ -117,7 +152,7 @@ def main():
     if not WINDOWS:
         start = os.path.join(package, 'start.sh')
         with open(start, 'w', encoding='utf-8') as f:
-            f.write(START)
+            f.write(START_SERVER if args.server else START)
         os.chmod(start, 0o755)
 
     archive = shutil.make_archive(package, 'zip' if WINDOWS else 'gztar', OUT, name)
