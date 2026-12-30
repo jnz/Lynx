@@ -38,6 +38,8 @@ protected:
     // Move the sights of the weapon to the crosshair. aim = 0..1
     static matrix_t GetAimMatrix(const CModelMD5* model, const sight_t& sight, const matrix_t& hip, const float aim);
     void DrawWeapon(CObj* obj, const render_pass_t& pass, const matrix_t& view);
+    // The eyes of the zombies glow a little in the dark. pixel: size of a pixel at a distance of 1
+    void DrawEyes(CWorld* world, const vec3_t& campos, const vec3_t& side, const vec3_t& up, const float pixel) const;
     void DrawScene(const CFrustum& frustum,
                    CWorld* world,
                    int localctrlid,
@@ -105,6 +107,8 @@ protected:
     int          m_fogsteps;            // 0 = no fog
     int          m_lampflicker;         // on/off switch
     int          m_movingsky;           // on/off switch
+    int          m_zombieeyes;          // on/off switch
+    unsigned int m_eyetexture;
     float        m_occlusion;           // strength of the ambient occlusion
     float        m_time;                // in s
     float        m_muzzleflash;         // brightness

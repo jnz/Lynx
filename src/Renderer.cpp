@@ -41,6 +41,16 @@ static const matrix_t g_shadowBias(0.5f, 0.0f, 0.0f, 0.5f,
                                    0.0f, 0.0f, 0.5f, 0.5f,
                                    0.0f, 0.0f, 0.0f, 1.0f);
 
+// Eyes of the zombies, see DrawEyes
+static const vec3_t EYES_COLOR(2.2f, 1.3f, 0.35f);
+#define EYES_ALPHA          0.8f
+#define EYES_SIZE           0.09f   // radius of the glow
+#define EYES_NEAR           8.0f    // closer than that, there is no glow (3.5 m)
+#define EYES_FAR            110.0f
+#define EYES_FADE           12.0f
+#define EYES_X              4.55f   // in the model, before the animation (MD5 units): just in front of the eye
+#define EYES_Y              1.24f
+#define EYES_Z              69.5f
 #define WORLD_WEAPON_SCALE  0.78f // the first person models are a bit too large
 
 CRenderer::CRenderer(CWorldClient* world)
@@ -93,6 +103,8 @@ CRenderer::CRenderer(CWorldClient* world)
     m_hurt = 0.0f;
     m_lampflicker = CLynx::cfg.GetVarAsInt("lampflicker", 1);
     m_movingsky = CLynx::cfg.GetVarAsInt("movingsky", 1);
+    m_zombieeyes = CLynx::cfg.GetVarAsInt("zombieeyes", 1);
+    m_eyetexture = 0;
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -149,6 +161,7 @@ bool CRenderer::Init(int width, int height)
                                  "dot.tga", "drop.tga", "bloodstain.tga" };
     for(const char* name : fxtextures)
         m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + name);
+    m_eyetexture = m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + "glow.tga");
     // loading the font
     if(!m_font.Init(m_world->GetResourceManager()))
         return false;
@@ -457,6 +470,47 @@ void CRenderer::DrawWeapon(CObj* obj, const render_pass_t& pass, const matrix_t&
     matrix_t matrix;
     if(GetWeaponMatrix(obj, &model, &matrix))
         model->RenderWeapon(pass, view * matrix);
+}
+
+void CRenderer::DrawEyes(CWorld* world, const vec3_t& campos, const vec3_t& side, const vec3_t& up, const float pixel) const
+{
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        CObj* obj = (*iter).second;
+        const float dist = (obj->GetOrigin() - campos).Abs();
+        const float strength = std::min((dist - EYES_NEAR)/EYES_FADE, 1.0f)*std::min((EYES_FAR - dist)/EYES_FADE, 1.0f);
+        matrix_t head;
+        if(strength <= 0.0f || !obj->IsMonster() || !obj->GetMesh() ||
+           !((const CModelMD5*)obj->GetMesh())->GetIdleMatrix("head", &head, (const md5_state_t*)obj->GetMeshState()))
+            continue;
+        head = GetModelMatrix(obj) * head;
+        // In the coordinates of the model: x is forward, y left and z up
+        const vec3_t local[3] = { vec3_t(EYES_X, EYES_Y, EYES_Z), vec3_t(EYES_X, -EYES_Y, EYES_Z), vec3_t(0.0f, 0.0f, EYES_Z) };
+        vec3_t pos[3];
+        for(int i=0;i<3;i++)
+            head.MultiplyVec3Fast(&pos[i], &local[i]);
+        const vec3_t forward = (0.5f*(pos[0] + pos[1]) - pos[2]).Normalized();
+        const float front = forward*(campos - pos[2]).Normalized(); // nothing from behind
+        if(front <= 0.2f)
+            continue;
+        // Never smaller than a few pixels, or it would sparkle. It gets darker instead
+        const float size = std::max(EYES_SIZE, 2.5f*pixel*dist);
+        const float alpha = EYES_ALPHA*strength*std::min((front - 0.2f)/0.4f, 1.0f)*std::max(EYES_SIZE/size, 0.35f);
+        const vec3_t X = side*size, Y = up*size;
+        for(int i=0;i<2;i++)
+        {
+            const vec3_t o = pos[i] + (campos - pos[i]).Normalized()*0.08f; // the quad is flat, but not the face
+            const draw_vertex_t quad[4] = {
+                { o + X + Y, 1.0f, 1.0f, {EYES_COLOR.x, EYES_COLOR.y, EYES_COLOR.z, alpha} },
+                { o - X + Y, 0.0f, 1.0f, {EYES_COLOR.x, EYES_COLOR.y, EYES_COLOR.z, alpha} },
+                { o - X - Y, 0.0f, 0.0f, {EYES_COLOR.x, EYES_COLOR.y, EYES_COLOR.z, alpha} },
+                { o + X - Y, 1.0f, 0.0f, {EYES_COLOR.x, EYES_COLOR.y, EYES_COLOR.z, alpha} } };
+            CDraw::AddQuad(quad);
+        }
+    }
+    CDraw::SetAdditive(true);
+    CDraw::SetSoftDistance(0.02f);
+    CDraw::Flush(m_eyetexture);
 }
 
 matrix_t CRenderer::PrepareShadowMap(const vec3_t& lightpos,
@@ -1129,6 +1183,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     // Draw the particles, the most distant ones first.
     // FIXME: this should use a frustum test
     std::sort(systems.rbegin(), systems.rend());
+    if(m_zombieeyes)
+        DrawEyes(world, campos, side, up, 2.0f/(projection.pm[5]*m_height)); // behind the smoke
     for(size_t i=0;i<systems.size();i++)
         systems[i].second->Render(side, up, campos);
     CDraw::SetAdditive(false);
