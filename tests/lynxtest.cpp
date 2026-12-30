@@ -2967,9 +2967,12 @@ static void TestPlayer()
         hud.UpdateAim(0.01f);
     CHECK(hud.aim == 0.0f && hud.GetFOV() == fov && hud.GetMouseScale() == 1.0f);
     hud.reloading = 0;
-    hud.weapon = WEAPON_SNIPER;
-    hud.UpdateAim(1.0f);
-    CHECK(hud.aim == 0.0f);
+    for(const int type : { WEAPON_SNIPER, WEAPON_ROCKET, WEAPON_GRENADE })
+    {
+        hud.weapon = type;
+        hud.UpdateAim(1.0f);
+        CHECK(hud.aim == 0.0f && hud.aimzoom == 0.0f && hud.GetFOV() == fov);
+    }
 
     // After a shot, the pistol aims without the key, but the view doesn't change
     hud.aimkey = false;

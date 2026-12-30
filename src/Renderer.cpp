@@ -21,6 +21,7 @@
 // The field of view is vertical: 90 degree are 121 degree from left to right on a
 // 16:9 screen. This looks like a wide-angle lens on things close to the eye, so the
 // weapon has its own one, and is a bit further away to have the same size.
+#define AIM_CLEAR           0.45f   // so much of the fog is gone while aiming
 #define PISTOL_BOB          0.55f   // the light pistol is close to the crosshair
 #define GHOST_TIME          0.28f   // in s, see UpdateGhosts
 #define WEAPON_FOV          60.0f
@@ -1203,8 +1204,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             if(m_fogflow.IsActive())
                 m_fogflow.Bind(fog);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
-            fog.SetFog(levellights.fogcolor, levellights.fogdensity*(1.0f + 0.25f*m_rain.GetRain()), fogsteps, m_time, m_occlusion);
-            fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? levellights.groundfogdensity : 0.0f);
+            // The eye looks into the distance while aiming
+            const float clear = 1.0f - AIM_CLEAR*(m_world->m_hud.zoom > 0 ? 1.0f : m_world->m_hud.aimzoom);
+            fog.SetFog(levellights.fogcolor, clear*levellights.fogdensity*(1.0f + 0.25f*m_rain.GetRain()), fogsteps, m_time, m_occlusion);
+            fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? clear*levellights.groundfogdensity : 0.0f);
             fog.SetDynLights(dynlights, dynlightcount, viewinverse);
             fog.SetShadowMatrix(shadowmatrix * viewinverse);
             setspot(fog);
@@ -1424,7 +1427,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     {
         const float hurt = std::max(0.0f, std::min(1.0f - (playerhud.health - 10)/30.0f, 1.0f)); // below 40
         m_hurt += (hurt - m_hurt)*std::min(4.0f*dt, 1.0f);
-        m_post.End(m_filmlook, m_filmlook > 0.0f ? m_hurt : 0.0f, m_time);
+        m_post.End(m_filmlook, m_filmlook > 0.0f ? m_hurt : 0.0f, m_time, m_world->m_hud.aimzoom);
     }
 
     // Draw HUD

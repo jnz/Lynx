@@ -4,7 +4,7 @@
 
 uniform sampler2D tex;
 uniform sampler2D bloom;
-uniform vec3 film; // x: strength of the film look, y: 0..1 the player is badly hurt, z: time in s
+uniform vec4 film; // x: strength of the film look, y: 0..1 the player is badly hurt, z: time in s, w: 0..1 aiming
 
 in vec2 fragtexcoord;
 out vec4 fragcolor;
@@ -44,6 +44,7 @@ void main()
         graded += noise*(0.012 + 0.02*sqrt(max(brightness, 0.0))*(1.0 - min(brightness, 1.0)));
         c = mix(c, graded, film.x);
     }
+    c *= 1.0 - 0.62*film.w*smoothstep(0.12, 0.95, corner); // the eye looks through the sights
     if(film.y > 0.0)
     {
         // Less color, and the view gets narrow with every heartbeat

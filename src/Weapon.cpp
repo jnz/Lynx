@@ -57,10 +57,10 @@ static const sight_t g_sights[] =
     { -0.102f, 0.0422f, 0.275f, 0.0420f, 0.115f, 0.75f, 0.45f }, // MP5: through the hole of the drum, on the post in its ring
     {  0.005f, 0.0335f, 0.430f, 0.0285f, 0.28f }, // shotgun: the bead
     { -0.060f, 0.0520f, 0.381f, 0.0205f, 0.34f }, // double shotgun: over the hand, on the bead
-    { -0.030f, 0.1080f, 0.400f, 0.0750f, 0.28f }, // rocket launcher: over the box
+    {},                                           // rocket launcher: nothing to aim, it has no spread
     {},                                           // sniper rifle: it has a scope
     {  0.114f, 0.0400f, 0.528f, 0.0382f, 0.18f, 0.52f }, // K98: the hands are not in the picture, more zoom
-    {  0.148f, 0.0590f, 0.593f, 0.0575f, 0.30f }  // grenade launcher: over the drum
+    {}                                            // grenade launcher: the same
 };
 static_assert(sizeof(g_sights)/sizeof(g_sights[0]) == WEAPON_COUNT, "sight table is not complete");
 

@@ -488,7 +488,7 @@ void CClient::InputGetCmdList(std::vector<std::string>* clcmdlist, bool* forcese
     m_zoomdown = zoomdown;
     hud.aimkey = zoomdown; // only for the other weapons
     // Less spread and slower
-    if(hud.zoom > 0 || (zoomdown && !hud.GetWeapon()->scope && !hud.reloading && hud.health > 0))
+    if(hud.zoom > 0 || (zoomdown && sight_t::Get(hud.weapon) && !hud.reloading && hud.health > 0))
         clcmdlist->push_back("+zoom");
 
     hud.showscores = CSettings::GetState(ACTION_SCORES) != 0;

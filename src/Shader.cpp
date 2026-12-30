@@ -404,9 +404,9 @@ void CShader::SetRain(const float rain, const float wet) const
     glUniform2f(m_rain, rain, wet);
 }
 
-void CShader::SetFilm(const float look, const float hurt, const float time) const
+void CShader::SetFilm(const float look, const float hurt, const float time, const float aim) const
 {
-    glUniform3f(m_film, look, hurt, time);
+    glUniform4f(m_film, look, hurt, time, aim);
 }
 
 void CShader::SetDimLamps(const float* lamps, const int count) const

@@ -117,8 +117,8 @@ public:
     // Height map of the level, see CRain. area: x, z of the corner and the size
     void SetRainMap(const float* area, const float top, const float range, const float wet) const;
     void SetRain(const float rain, const float wet) const; // puddles, 0..1
-    // look: strength of the film look, hurt: 0..1. See tonemapfshader.txt
-    void SetFilm(const float look, const float hurt, const float time) const;
+    // look: strength of the film look, hurt and aim: 0..1. See tonemapfshader.txt
+    void SetFilm(const float look, const float hurt, const float time, const float aim) const;
     // Lamps that are darker at the moment. xyz: position in eye space, w: brightness 0..1
     void SetDimLamps(const float* lamps, const int count) const;
     void SetViewScale(const float x, const float y) const;
