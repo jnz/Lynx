@@ -2319,6 +2319,30 @@ static void TestGrime()
     }
 }
 
+// Who starts on the street stands in the fog. The others are in a building or in a pit
+static void TestGroundFog()
+{
+    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    {
+        CBSPLevel level;
+        CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
+        const level_lights_t lights = level_lights_t::Load(CLynx::GetDirectory(CLynx::GetBaseDirLevel() + path) + "lights.txt");
+        CHECK(lights.active && lights.fogdensity > 0.0f && lights.groundfogdensity > 0.0f);
+        int count = 0;
+        for(int i=0;i<level.GetSpawnPointCount();i++)
+        {
+            bsp_sphere_trace_t trace;
+            trace.start = level.GetSpawnPoint(i).point;
+            trace.dir = vec3_t(0.0f, -20.0f, 0.0f);
+            trace.radius = 0.05f;
+            level.TraceSphere(&trace);
+            if(trace.f < 1.0f && fabsf(trace.start.y + trace.dir.y*trace.f - lights.groundfogheight) < 1.0f)
+                count++;
+        }
+        CHECK(count >= 5);
+    }
+}
+
 // After a fire: black floor, coals that go out one after another, and black bodies
 static void TestCoals()
 {
@@ -4255,6 +4279,7 @@ int main(int argc, char** argv)
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
         { "Grime", TestGrime },
+        { "GroundFog", TestGroundFog },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },

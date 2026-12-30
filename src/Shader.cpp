@@ -146,6 +146,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_ambient = glGetUniformLocation(m_program, "ambient");
     m_fog = glGetUniformLocation(m_program, "fog");
     m_fogsteps = glGetUniformLocation(m_program, "fogsteps");
+    m_groundfog = glGetUniformLocation(m_program, "groundfog");
     m_time = glGetUniformLocation(m_program, "time");
     m_occlusion = glGetUniformLocation(m_program, "occlusion");
     m_viewscale = glGetUniformLocation(m_program, "viewscale");
@@ -344,6 +345,11 @@ void CShader::SetFog(const vec3_t& color, const float density, const int steps, 
     glUniform1i(m_fogsteps, steps);
     glUniform1f(m_time, time);
     glUniform1f(m_occlusion, occlusion);
+}
+
+void CShader::SetGroundFog(const float floor, const float density) const
+{
+    glUniform2f(m_groundfog, floor, density);
 }
 
 void CShader::SetFilm(const float look, const float hurt, const float time) const

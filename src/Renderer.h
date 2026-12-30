@@ -111,6 +111,7 @@ protected:
     float        m_filmlook;            // 0 = off
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog
+    int          m_groundfog;           // on/off switch
     int          m_lampflicker;         // on/off switch
     int          m_movingsky;           // on/off switch
     int          m_zombieeyes;          // on/off switch

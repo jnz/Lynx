@@ -21,15 +21,19 @@ struct dynlight_t
 //   light x y z radius r g b
 //   ambient brightness          the light map is only used as indirect light
 //   fog density r g b           density per meter
+//   groundfog height density    wisps on the street, height: of the street
 //   glass texture               surfaces with this texture have no shadow
 struct level_lights_t
 {
-    level_lights_t() : active(false), ambient(1.0f), fogdensity(0.0f) {}
+    level_lights_t() : active(false), ambient(1.0f), fogdensity(0.0f), groundfogheight(0.0f), groundfogdensity(0.0f) {}
+    static level_lights_t Load(const std::string& path); // of the lights.txt
 
     bool    active; // is there a lights.txt
     float   ambient;
     float   fogdensity;
     vec3_t  fogcolor;
+    float   groundfogheight;
+    float   groundfogdensity;
     std::vector<dynlight_t> lights;
     std::vector<std::string> glass;
 };

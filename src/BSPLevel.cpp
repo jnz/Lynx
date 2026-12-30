@@ -88,7 +88,7 @@ static surface_t FindSurface(const std::string& material)
     return SURFACE_STONE;
 }
 
-static level_lights_t LoadLights(const std::string& path)
+level_lights_t level_lights_t::Load(const std::string& path)
 {
     level_lights_t result;
     std::istringstream file(CLynx::ReadCompleteFile(path));
@@ -107,6 +107,8 @@ static level_lights_t LoadLights(const std::string& path)
             in >> result.ambient;
         else if(key == "fog")
             in >> result.fogdensity >> result.fogcolor.x >> result.fogcolor.y >> result.fogcolor.z;
+        else if(key == "groundfog")
+            in >> result.groundfogheight >> result.groundfogdensity;
         else if(key == "glass" && in >> key)
             result.glass.push_back(key);
     }
@@ -403,7 +405,7 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
         return false;
     }
 
-    m_lights = LoadLights(CLynx::GetDirectory(file) + "lights.txt");
+    m_lights = level_lights_t::Load(CLynx::GetDirectory(file) + "lights.txt");
 
     uint32_t vertexindex = 0;
     for(i=0;i<m_texcount;i++)

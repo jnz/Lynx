@@ -82,6 +82,7 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_waves*: 1 = waves, 0 = always the same number of zombies
 - *sv_zombies*: size of the first wave (or the constant number)
 - *volumetricfog*: 0 = off, 1 = fast, 2 = best
+- *groundfog*: 1 = wisps of fog on the street (needs *volumetricfog*), 0 = off
 - *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
 - *sv_maxzombies*: max. number of zombies in the level at the same time
 - *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
@@ -326,6 +327,7 @@ then only used as indirect light. A new level only needs this file, no lightmap:
 
 > ambient 0.9
 > fog density r g b
+> groundfog height density (wisps on the street, height: of the street)
 > light x y z radius r g b
 > glass texture (this surface has no shadow, e.g. a window in the roof)
 

@@ -8,6 +8,7 @@ uniform sampler2D scenedepth;
 uniform vec2 softplanes; // near and far plane
 uniform vec2 viewscale;  // size of the view at a distance of 1 m
 uniform vec4 fog;        // rgb: color without any light, a: density per m
+uniform vec2 groundfog;  // x: height of the street, y: density per m, 0 = none
 uniform float time;      // in s
 uniform int fogsteps;    // 0: no fog
 uniform float occlusion; // strength of the ambient occlusion
@@ -90,6 +91,31 @@ float Noise(vec3 p)
                mix(mix(Hash(i + vec3(0,0,1)), Hash(i + vec3(1,0,1)), f.x), mix(Hash(i + vec3(0,1,1)), Hash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 
+const float GROUND_HEIGHT = 0.95; // of the fog above the street, it gets thinner
+
+// Integral of the density from far below up to y
+float GroundIntegral(float y)
+{
+    return y < 0.0 ? y : GROUND_HEIGHT*(1.0 - exp(-y/GROUND_HEIGHT));
+}
+
+// Wisps on the ground, that move through the street. a, b: start and end of a
+// step. The layer is thinner than a step, so this has to be the average.
+float GroundFog(vec3 a, vec3 b)
+{
+    float y0 = a.y - groundfog.x, y1 = b.y - groundfog.x;
+    float height = abs(y1 - y0) > 0.01 ? (GroundIntegral(y1) - GroundIntegral(y0))/(y1 - y0) :
+                                         exp(-max(0.5*(y0 + y1), 0.0)/GROUND_HEIGHT);
+    if(height < 0.01)
+        return 0.0;
+    vec3 p = 0.5*(a + b);
+    vec2 wind = vec2(0.55, 0.30)*time;
+    // The large noise bends the small one, that looks like swirls
+    float large = Noise(vec3((p.xz + wind)*0.10, 0.030*time));
+    float small = Noise(vec3((p.xz + 1.6*wind)*vec2(0.42, 0.34) + 4.5*large, 0.07*time - 0.35*p.y));
+    return groundfog.y*height*smoothstep(0.42, 0.74, 0.55*large + 0.45*small);
+}
+
 void main()
 {
     float pattern = Pattern();
@@ -108,6 +134,7 @@ void main()
         vec3 dir = normalize(pos);
         float transmittance = 1.0;
         float last = 0.0;
+        vec3 lastworld = (eyetoworld*vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         for(int i=0;i<fogsteps;i++)
         {
             // more samples near the eye
@@ -119,6 +146,15 @@ void main()
 
             vec3 world = (eyetoworld*vec4(p, 1.0)).xyz;
             float density = fog.a*(0.35 + 1.3*Noise(world*0.22 + vec3(0.25, -0.05, 0.15)*time));
+
+            float ground = 0.0;
+            if(groundfog.y > 0.0)
+            {
+                vec3 nextworld = (eyetoworld*vec4(dir*next, 1.0)).xyz;
+                ground = GroundFog(lastworld, nextworld);
+                density += ground;
+                lastworld = nextworld;
+            }
 
             vec3 light = fog.rgb;
             for(int j=0;j<dynlightcount;j++)
@@ -133,6 +169,8 @@ void main()
             }
             if(spotlight > 0)
                 light += 0.35*SpotColor(p);
+            // Cold and wet, without this it looks like sand in the light of the lamps
+            light *= mix(vec3(1.0), vec3(0.52, 0.62, 0.78), ground/density);
 
             float absorbed = 1.0 - exp(-density*dt);
             sum += transmittance*absorbed*light;

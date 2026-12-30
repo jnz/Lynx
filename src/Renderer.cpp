@@ -98,6 +98,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_specular = CLynx::cfg.GetVarAsInt("specular", 1) ? 0.6f : 0.0f;
     const int fog = CLynx::cfg.GetVarAsInt("volumetricfog", 2);
     m_fogsteps = fog <= 0 ? 0 : fog == 1 ? 16 : 32;
+    m_groundfog = CLynx::cfg.GetVarAsInt("groundfog", 1);
     m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
     m_filmlook = CLynx::cfg.GetVarAsInt("filmlook", 1) ? 1.0f : 0.0f;
     m_hurt = 0.0f;
@@ -1079,6 +1080,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             const CShader& fog = m_post.BeginFog(PLANE_NEAR, PLANE_FAR);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
             fog.SetFog(levellights.fogcolor, levellights.fogdensity, fogsteps, m_time, m_occlusion);
+            fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? levellights.groundfogdensity : 0.0f);
             fog.SetDynLights(dynlights, dynlightcount, viewinverse);
             fog.SetShadowMatrix(shadowmatrix * viewinverse);
             setspot(fog);

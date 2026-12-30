@@ -90,6 +90,7 @@ public:
     // Flashlight. The position is in eye space, the direction is the view direction
     void SetSpotLight(const bool active, const vec3_t& pos, const vec3_t& color, const float radius, const float ambient) const;
     void SetFog(const vec3_t& color, const float density, const int steps, const float time, const float occlusion) const;
+    void SetGroundFog(const float floor, const float density) const; // see fogfshader.txt
     // look: strength of the film look, hurt: 0..1. See tonemapfshader.txt
     void SetFilm(const float look, const float hurt, const float time) const;
     // Lamps that are darker at the moment. xyz: position in eye space, w: brightness 0..1
@@ -125,7 +126,7 @@ private:
     int m_dynlightcolor;
     int m_eyetoworld;
     int m_spotlight, m_spotpos, m_spotcolor, m_spotradius, m_ambient;
-    int m_fog, m_fogsteps, m_time, m_occlusion, m_viewscale, m_film;
+    int m_fog, m_fogsteps, m_groundfog, m_time, m_occlusion, m_viewscale, m_film;
     int m_dimlamps, m_dimlampcount;
 
     // Rule of three
