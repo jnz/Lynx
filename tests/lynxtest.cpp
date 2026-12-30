@@ -2286,6 +2286,30 @@ static int CountEffects(CWorld* world, const std::string& name)
     return count;
 }
 
+// Every zombie has its own colors, but the same ones for every player
+static void TestZombieLooks()
+{
+    std::set<std::vector<float> > looks;
+    for(int id=1;id<=100;id++)
+    {
+        const md5_look_t look = md5_look_t::Create(id, "zombie/zombie.md5mesh");
+        const md5_look_t same = md5_look_t::Create(id, "zombie/zombie.md5mesh");
+        std::vector<float> values;
+        for(const float* color : { look.skin, look.shirt, look.pants })
+            for(int i=0;i<4;i++)
+            {
+                CHECK(color[i] > 0.0f && color[i] <= 1.0f);
+                values.push_back(color[i]);
+            }
+        CHECK(look.dirt[3] > 0.0f && look.dirt[3] <= 1.0f);
+        CHECK(memcmp(&look, &same, sizeof(look)) == 0);
+        looks.insert(values);
+        const md5_look_t burnt = md5_look_t::Create(id, "zombie/burnt.md5mesh"); // stays black, but dirty
+        CHECK(burnt.skin[3] == 0.0f && burnt.shirt[3] == 0.0f && burnt.pants[3] == 0.0f && burnt.dirt[3] > 0.0f);
+    }
+    CHECK(looks.size() == 100);
+}
+
 static void TestSurfaces()
 {
     CBSPLevel level;
@@ -4114,6 +4138,7 @@ int main(int argc, char** argv)
         { "Player", TestPlayer },
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
+        { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },
         { "Puddles", TestPuddles },
         { "Stairs", TestStairs },

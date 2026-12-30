@@ -14,6 +14,8 @@ uniform float glow;       // things to pick up, > 0
 uniform int woundcount;   // bullet holes in a body
 uniform vec4 wounds[16];  // place like fragbindpos, and radius. Same value as MAX_WOUNDS
 uniform float woundblood; // 0..1
+uniform vec4 dye[2];       // new color of a zombie above and below the belt, w: 0 = off, 1 = full
+uniform vec4 dirt;         // xyz: every zombie has other spots, w: 0 = clean, 1 = very dirty
 uniform float fade;       // 0 = solid, 1 = invisible
 uniform int uselightmap; // is a lightmap available
 uniform vec3 lightpos;   // in eye space
@@ -44,6 +46,33 @@ vec3 Environment(vec3 pos, vec3 normal, vec3 texcolor)
     vec3 f0 = mix(vec3(0.04), texcolor, metalness);
     vec3 fresnel = f0 + (max(vec3(1.0 - roughness), f0) - f0)*pow(1.0 - max(dot(-view, normal), 0.0), 5.0);
     return sky*fresnel;
+}
+
+// The folds and the blood of the texture stay, but the cloth or the skin gets
+// another color
+vec3 Dye(vec3 texcolor)
+{
+    vec4 color = mix(dye[1], dye[0], smoothstep(41.9, 42.3, fragbindpos.z)); // the belt
+    float blood = clamp((texcolor.x - 1.75*max(texcolor.y, texcolor.z))/0.22, 0.0, 1.0);
+    vec3 average = textureLod(tex, fragtexcoord, 10.0).xyz;
+    float level = clamp(dot(texcolor, vec3(1.0))/dot(average, vec3(1.0)), 0.25, 2.2);
+    return mix(texcolor, color.xyz*level, color.w*(1.0 - 0.6*blood));
+}
+
+// 0..1, large and small spots. Most of it is at the feet
+float Dirt()
+{
+    vec3 p = fragbindpos*0.35 + dirt.xyz;
+    float spots = 0.0;
+    float size = 0.5;
+    for(int i=0;i<4;i++)
+    {
+        spots += size*sin(p.x + 1.9*sin(p.z*0.8 + p.y))*sin(p.y + 1.7*sin(p.x*0.9 - p.z));
+        p = p.yzx*2.03 + vec3(1.7, 4.1, 2.9);
+        size *= 0.6;
+    }
+    float feet = 1.0 - smoothstep(0.0, 30.0, fragbindpos.z);
+    return dirt.w*smoothstep(-0.05, 0.45, spots + 0.6*feet);
 }
 
 // x: inside of a hole, y: blood
@@ -93,6 +122,14 @@ void main()
         ao = orm.x;
         roughness = orm.y;
         metalness = orm.z;
+    }
+    if(dye[0].w + dye[1].w > 0.0)
+        texcolor.xyz = Dye(texcolor.xyz);
+    if(dirt.w > 0.0)
+    {
+        float spots = Dirt();
+        texcolor.xyz = mix(texcolor.xyz, vec3(0.11, 0.085, 0.06), 0.8*spots);
+        roughness = pbr > 0 ? mix(roughness, 0.95, spots) : roughness;
     }
     if(woundcount > 0)
     {

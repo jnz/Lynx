@@ -67,6 +67,9 @@ public:
     // blood: 0..1, how much is around the holes
     void SetFade(const float fade) const; // 0 = solid, 1 = invisible
     void SetWounds(const float* wounds, const int count, const float blood) const;
+    // Colors above and below the belt and the dirt of a zombie, 4 floats each: see fshader.txt
+    void SetDye(const float* top, const float* bottom) const;
+    void SetDirt(const float* dirt) const;
     void SetInterp(const float interp) const; // MD2 interpolation 0..1
     void SetUseLightmap(const bool uselightmap) const;
     void SetSpecular(const float specular) const; // strength of the highlights
@@ -101,6 +104,7 @@ private:
     int m_interp;
     int m_skinned;
     int m_fade;
+    int m_dye, m_dirt;
     int m_wounds, m_woundcount, m_woundblood;
     int m_uselightmap;
     int m_specular;

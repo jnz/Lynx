@@ -1,6 +1,7 @@
 #include "lynx.h"
 #include <GL/glew.h>
 #include <stdio.h>
+#include <algorithm> // std::copy
 #include "math/vec3.h"
 #include "Shader.h"
 
@@ -153,6 +154,8 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_dimlampcount = glGetUniformLocation(m_program, "dimlampcount");
 
     m_fade = glGetUniformLocation(m_program, "fade");
+    m_dye = glGetUniformLocation(m_program, "dye");
+    m_dirt = glGetUniformLocation(m_program, "dirt");
     m_wounds = glGetUniformLocation(m_program, "wounds");
     m_woundcount = glGetUniformLocation(m_program, "woundcount");
     m_woundblood = glGetUniformLocation(m_program, "woundblood");
@@ -249,6 +252,19 @@ void CShader::SetWounds(const float* wounds, const int count, const float blood)
         return;
     glUniform4fv(m_wounds, used, wounds + 4*(count - used));
     glUniform1f(m_woundblood, blood);
+}
+
+void CShader::SetDye(const float* top, const float* bottom) const
+{
+    float dye[8];
+    std::copy(top, top + 4, dye);
+    std::copy(bottom, bottom + 4, dye + 4);
+    glUniform4fv(m_dye, 2, dye);
+}
+
+void CShader::SetDirt(const float* dirt) const
+{
+    glUniform4fv(m_dirt, 1, dirt);
 }
 
 void CShader::SetInterp(const float interp) const

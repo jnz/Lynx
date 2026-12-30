@@ -408,6 +408,8 @@ void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& vi
         state->woundblood = blood == BLOOD_NORMAL ? 1.0f : 0.3f;
         if(blood == BLOOD_NONE)
             state->wounds.clear();
+        if(state->look.dirt[3] <= 0.0f && (obj->GetResource().find("zombie/") != std::string::npos || obj->GetResource().find("crawler/") != std::string::npos))
+            state->look = md5_look_t::Create(obj->GetID(), obj->GetResource());
     }
     matrix_t model = GetModelMatrix(obj);
     if(obj->GetResource().find("rocket/rocket.md5mesh") != std::string::npos)

@@ -109,6 +109,18 @@ struct md5_anim_t
     std::vector<md5_bbox_t> bboxes;
 };
 
+// Makes the same model look different: 4 floats each, see CShader::SetDye
+struct md5_look_t
+{
+    // Always the same look for the same id, so every player sees the same zombie
+    static md5_look_t Create(const int id, const std::string& resource);
+
+    float skin[4]  = {};
+    float shirt[4] = {};
+    float pants[4] = {};
+    float dirt[4]  = {};
+};
+
 /* md5 animation state */
 struct md5_state_t : public model_state_t
 {
@@ -135,6 +147,7 @@ struct md5_state_t : public model_state_t
     bool headless; // draw it without the head
     std::vector<float> wounds; // 4 floats for each bullet hole, see CShader::SetWounds
     float woundblood;
+    md5_look_t look;
 };
 
 class CModelMD5 : public CModel

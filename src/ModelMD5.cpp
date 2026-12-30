@@ -216,6 +216,45 @@ void CModelMD5::RenderWeapon(const render_pass_t& pass, const matrix_t& modelvie
     RenderMeshes(GetIdleSkeleton(), pass, modelview, true);
 }
 
+md5_look_t md5_look_t::Create(const int id, const std::string& resource)
+{
+    static const float skins[][3] = {
+        {0.45f, 0.37f, 0.30f}, {0.42f, 0.45f, 0.37f}, {0.36f, 0.36f, 0.39f}, {0.43f, 0.39f, 0.32f},
+        {0.27f, 0.19f, 0.14f}, {0.40f, 0.30f, 0.32f}, {0.33f, 0.39f, 0.36f} };
+    static const float shirts[][3] = {
+        {0.15f, 0.19f, 0.26f}, {0.40f, 0.34f, 0.20f}, {0.42f, 0.41f, 0.38f}, {0.24f, 0.10f, 0.06f}, {0.10f, 0.10f, 0.11f},
+        {0.17f, 0.24f, 0.14f}, {0.28f, 0.29f, 0.31f}, {0.38f, 0.22f, 0.08f}, {0.16f, 0.23f, 0.22f}, {0.21f, 0.16f, 0.20f} };
+    static const float pants[][3] = {
+        {0.15f, 0.18f, 0.24f}, {0.09f, 0.09f, 0.10f}, {0.26f, 0.21f, 0.14f}, {0.20f, 0.20f, 0.21f}, {0.17f, 0.18f, 0.11f},
+        {0.19f, 0.12f, 0.08f} };
+
+    // The ids are consecutive numbers
+    uint32_t seed = (uint32_t)id*2654435761u ^ 0x5bd1e995u;
+    const auto next = [&seed]() { // xorshift
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        return seed;
+    };
+    const auto random = [&next](const float a, const float b) { return a + (b - a)*(float)(next() % 1000)/999.0f; };
+    const auto set = [&random](float* out, const float* color, const float strength) {
+        const float bright = random(0.8f, 1.2f);
+        for(int i=0;i<3;i++)
+            out[i] = color[i]*bright;
+        out[3] = strength;
+    };
+    next();
+    md5_look_t look;
+    const bool burnt = resource.find("burnt") != std::string::npos; // stays black
+    set(look.skin, skins[next() % (sizeof(skins)/sizeof(skins[0]))], burnt ? 0.0f : 0.75f);
+    set(look.shirt, shirts[next() % (sizeof(shirts)/sizeof(shirts[0]))], burnt ? 0.0f : 0.9f);
+    set(look.pants, pants[next() % (sizeof(pants)/sizeof(pants[0]))], burnt ? 0.0f : 0.9f);
+    for(int i=0;i<3;i++)
+        look.dirt[i] = random(0.0f, 40.0f);
+    look.dirt[3] = random(0.4f, 1.0f);
+    return look;
+}
+
 void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const render_pass_t& pass,
                              const matrix_t& modelview, const bool weapononly, const md5_state_t* state)
 {
@@ -244,6 +283,9 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         }
         pass.shader->SetWounds(wounds.data(), (int)wounds.size()/4, state->woundblood);
     }
+    const bool dyed = state && state->look.dirt[3] > 0.0f;
+    if(dyed)
+        pass.shader->SetDirt(state->look.dirt);
     pass.shader->SetSkeleton(m_skin.data(), m_num_joints);
     glBindVertexArray(m_vao);
 
@@ -259,6 +301,11 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         glBindTexture(GL_TEXTURE_2D, m_meshes[i].tex);
 
         pass.shader->SetMaterial(m_meshes[i].texorm != 0, 1.0f, 0.0f);
+        if(dyed)
+        {
+            const bool cloth = strstr(m_meshes[i].shader, "outfit") != NULL;
+            pass.shader->SetDye(cloth ? state->look.shirt : state->look.skin, cloth ? state->look.pants : state->look.skin);
+        }
         if(m_meshes[i].texorm)
         {
             glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_ORM);
@@ -272,6 +319,12 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
     }
     pass.shader->SetSkeleton(NULL, 0);
     pass.shader->SetWounds(NULL, 0, 0.0f);
+    if(dyed)
+    {
+        const md5_look_t none;
+        pass.shader->SetDye(none.skin, none.skin);
+        pass.shader->SetDirt(none.dirt);
+    }
     pass.shader->SetMaterial(false, 1.0f, 0.0f);
 
     glBindVertexArray(0);
