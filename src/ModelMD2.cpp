@@ -524,7 +524,7 @@ bool CModelMD2::AllocVertexBuffer()
                 next_vertices = m_frames[f+1].vertices;
 
             md2_vbo_start_end_t vboindextable; // remember the position in the vboindex table for this frame
-            vboindextable.start = vboindices.size();
+            vboindextable.start = (unsigned int)vboindices.size();
             // for each triangle in model
             for(i=0;i<m_trianglecount;i++)
             {
@@ -555,13 +555,13 @@ bool CModelMD2::AllocVertexBuffer()
                        vertex.tv != vbovertices[vindex].tv)
                     {
                         vbovertices.push_back(vertex);
-                        vindex = vbovertices.size()-1;
+                        vindex = (uint32_t)vbovertices.size()-1;
                     }
                     // build index buffer
                     vboindices.push_back(vindex);
                 }
             }
-            vboindextable.end = vboindices.size()-1;
+            vboindextable.end = (unsigned int)vboindices.size()-1;
             assert(vboindextable.end > vboindextable.start);
 
             assert(f < m_vbo_frame_table.size());

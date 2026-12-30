@@ -336,8 +336,8 @@ static void kdbin_create_tangents(std::vector<bspbin_vertex_t>& vertices,
                                   const std::vector<bspbin_triangle_t>& triangles,
                                   const std::vector<int>& smoothgroups)
 {
-    const unsigned int vertexcount = vertices.size();
-    const unsigned int trianglecount = triangles.size();
+    const unsigned int vertexcount = (unsigned int)vertices.size();
+    const unsigned int trianglecount = (unsigned int)triangles.size();
     std::vector<vec3_t> normals;
     std::vector<vec3_t> tangents;
     std::vector<vec3_t> bitangents;
@@ -425,7 +425,7 @@ static int kdbin_addtexture(std::vector<bspbin_texture_t>& textures, const char*
     memset(&thistexture, 0, sizeof(thistexture));
     strcpy(thistexture.name, texpath);
     textures.push_back(thistexture);
-    return textures.size()-1;
+    return (int)textures.size()-1;
 }
 
 static int kdbin_pushleaf(const CKDTree& tree,
@@ -487,10 +487,10 @@ static int kdbin_getnodes(const CKDTree& tree,
     }
 
     planes.push_back(bspplane);
-    const int planeindex = planes.size()-1;
+    const int planeindex = (int)planes.size()-1;
 
     bspbin_node_t thisnode;
-    const int curpos = nodes.size();
+    const int curpos = (int)nodes.size();
     thisnode.plane = planeindex;
     thisnode.radius = node->m_sphere;
     thisnode.sphere_origin = node->m_sphere_origin;
@@ -522,7 +522,7 @@ static void WriteLeafs(FILE* f, const std::vector<bspbin_leaf_t>& leafs)
     std::vector<bspbin_leaf_t>::const_iterator iter;
     for(iter = leafs.begin();iter != leafs.end();iter++)
     {
-        trianglecount = (*iter).triangles.size();
+        trianglecount = (uint32_t)(*iter).triangles.size();
         fwrite(&trianglecount, sizeof(trianglecount), 1, f);
         for(i = 0; i < trianglecount; i++)
         {
@@ -620,7 +620,7 @@ bool CKDTree::WriteToBinary(const std::string filepath)
 
             // try to reuse vertices for several faces
             int smooth = -1;
-            for(k = vertices.size()-1; k >= 0; k--)
+            for(k = (int)vertices.size()-1; k >= 0; k--)
             {
                 if(kdbin_compare_vertex_and_uv(vertices[k],
                                                thisvertex,
@@ -635,7 +635,7 @@ bool CKDTree::WriteToBinary(const std::string filepath)
             if((size_t)k >= vertices.size()) // no matching vertex found
             {
                 vertices.push_back(thisvertex);
-                k = vertices.size()-1;
+                k = (int)vertices.size()-1;
                 smoothgroups.push_back(smooth < 0 ? k : smooth);
             }
             thistriangle.v[j] = k;
@@ -713,20 +713,20 @@ bool CKDTree::WriteToBinary(const std::string filepath)
     unsigned int headeroffset = BSPBIN_HEADER_LEN;
 
     dirplane.offset = headeroffset;
-    dirplane.length = planes.size() * sizeof(bspbin_plane_t);
+    dirplane.length = (uint32_t)(planes.size() * sizeof(bspbin_plane_t));
     dirtextures.offset = dirplane.length + dirplane.offset;
-    dirtextures.length = textures.size() * sizeof(bspbin_texture_t);
+    dirtextures.length = (uint32_t)(textures.size() * sizeof(bspbin_texture_t));
     dirnodes.offset = dirtextures.length + dirtextures.offset;
-    dirnodes.length = nodes.size() * sizeof(bspbin_node_t);
+    dirnodes.length = (uint32_t)(nodes.size() * sizeof(bspbin_node_t));
     dirpoly.offset = dirnodes.length + dirnodes.offset;
-    dirpoly.length = triangles.size() * sizeof(bspbin_triangle_t);
+    dirpoly.length = (uint32_t)(triangles.size() * sizeof(bspbin_triangle_t));
     dirvertices.offset = dirpoly.length + dirpoly.offset;
-    dirvertices.length = vertices.size() * sizeof(bspbin_vertex_t);
+    dirvertices.length = (uint32_t)(vertices.size() * sizeof(bspbin_vertex_t));
     dirspawnpoints.offset = dirvertices.length + dirvertices.offset;
-    dirspawnpoints.length = spawnpoints.size() * sizeof(bspbin_spawn_t);
+    dirspawnpoints.length = (uint32_t)(spawnpoints.size() * sizeof(bspbin_spawn_t));
 
     dirleafs.offset = dirspawnpoints.length + dirspawnpoints.offset;
-    dirleafs.length = leafs.size(); // this is not the length in bytes, but the leaf count
+    dirleafs.length = (uint32_t)leafs.size(); // this is not the length in bytes, but the leaf count
 
     // Header
     fwrite(&header, sizeof(header), 1, f);
@@ -811,8 +811,8 @@ CKDTree::CKDNode::CKDNode(CKDTree* tree, const std::vector<int>& trianglesIn, co
                                 *splitlist[i],
                                 plane[i]);
 
-        const unsigned int flsize = (*frontlist[i]).size();
-        const unsigned int blsize = (*backlist[i]).size();
+        const unsigned int flsize = (unsigned int)frontlist[i]->size();
+        const unsigned int blsize = (unsigned int)backlist[i]->size();
         if(flsize > blsize)
             ratioFrontBack[i] = (float)blsize / (float)flsize;
         else
@@ -870,7 +870,7 @@ void CKDTree::CKDNode::SplitTrianglesAlongAxis(const CKDTree* tree,
     std::vector<int>& splitlist,
     plane_t& splitplane) const
 {
-    int trianglecount = trianglesIn.size();
+    int trianglecount = (int)trianglesIn.size();
     // find a good (tm) splitting plane now
     // attention: don't write FindSpittingPlane
     splitplane = FindSplittingPlane(tree, trianglesIn, kdAxis);

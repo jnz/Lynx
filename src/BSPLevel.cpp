@@ -701,7 +701,7 @@ void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview) c
         glBindTexture(GL_TEXTURE_2D, m_lightmap);
     }
 
-    const uint32_t batchcount = m_texturebatch.size();
+    const uint32_t batchcount = (uint32_t)m_texturebatch.size();
     for(uint32_t i=0; i<batchcount; i++)
     {
         if(m_texturebatch[i].texidsky && pass.shadersky)

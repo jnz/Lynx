@@ -310,7 +310,7 @@ unsigned int CStream::StringSize(const std::string& value)
         assert(0);
         return 0;
     }
-    return sizeof(uint16_t) + value.size();
+    return (unsigned int)(sizeof(uint16_t) + value.size());
 }
 
 void CStream::ReadAdvance(unsigned int bytes)

@@ -206,7 +206,7 @@ void CMenu::DrawMenu() const
     const menu_t& menu = m_menus[m_cur_menu];
 
     // Draw static images
-    const int images = menu.images.size();
+    const int images = (int)menu.images.size();
     for(i = 0; i < images; i++)
     {
         const menu_item_t& item = menu.images[i];
@@ -217,7 +217,7 @@ void CMenu::DrawMenu() const
     }
 
     // Draw selectable (active) items
-    const int items = menu.items.size();
+    const int items = (int)menu.items.size();
     for(i = 0; i < items; i++)
     {
         const menu_item_t& item = menu.items[i];
@@ -573,7 +573,7 @@ void CMenu::SetTextFieldValue(const std::string fieldid, const std::string text)
     {
         menu_t& menu = m_menus[i];
 
-        const int items = menu.items.size();
+        const int items = (int)menu.items.size();
         for(j = 0; j < items; j++)
         {
             menu_item_t& item = menu.items[j];
@@ -596,7 +596,7 @@ std::string CMenu::GetTextFieldValue(const std::string fieldid)
     {
         const menu_t& menu = m_menus[i];
 
-        const int items = menu.items.size();
+        const int items = (int)menu.items.size();
         for(j = 0; j < items; j++)
         {
             const menu_item_t& item = menu.items[j];
@@ -628,7 +628,7 @@ void CMenu::DisplayError(const std::string errormsg)
     m_cur_menu = MENU_ERROR_SCREEN;
     // select last item:
     const menu_t& menu = m_menus[m_cur_menu];
-    m_cursor = menu.items.size()-1;
+    m_cursor = (int)menu.items.size()-1;
 
     // "errormsg" is the id of the error text field
     // and std::string errormsg is what we want
@@ -857,7 +857,7 @@ void CMenu::KeyBackspace()
     if(item.readonly)
         return;
 
-    int textlen = item.text.length();
+    int textlen = (int)item.text.length();
     if(textlen > 0)
         item.text = item.text.substr(0, textlen-1);
 }

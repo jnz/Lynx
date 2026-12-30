@@ -47,13 +47,17 @@ else()
         HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
 endif()
 
+if(MSVC)
+    target_compile_options(enet PRIVATE /wd5287) # different enums are combined with |
+endif()
+
 # ---------------------------------------------------------------------------
 # Lynx
 
 add_library(lynxflags INTERFACE)
 if(MSVC)
     target_compile_options(lynxflags INTERFACE /W3 /utf-8 /wd4244 /wd4305)
-    target_compile_definitions(lynxflags INTERFACE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+    target_compile_definitions(lynxflags INTERFACE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS NOMINMAX)
 else()
     target_compile_options(lynxflags INTERFACE -Wall -Wextra -Wno-unused-parameter)
 endif()

@@ -128,8 +128,8 @@ void CServer::Update(const float dt, const uint32_t ticks)
 
         case ENET_EVENT_TYPE_RECEIVE:
             stream.SetBuffer(event.packet->data,
-                             event.packet->dataLength,
-                             event.packet->dataLength);
+                             (unsigned int)event.packet->dataLength,
+                             (unsigned int)event.packet->dataLength);
             OnReceive(&stream, (CClientInfo*)event.peer->data);
             enet_packet_destroy (event.packet);
             break;

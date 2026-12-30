@@ -133,8 +133,8 @@ void CClient::Update(const float dt, const uint32_t ticks)
             //}
 
             stream.SetBuffer(event.packet->data,
-                             event.packet->dataLength,
-                             event.packet->dataLength);
+                             (unsigned int)event.packet->dataLength,
+                             (unsigned int)event.packet->dataLength);
             if(event.channelID == 0)
             {
                 OnReceive(&stream);
