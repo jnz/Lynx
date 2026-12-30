@@ -14,6 +14,7 @@ struct menu_engine_callback_t
     void (*menu_func_quit) ();
     bool (*menu_func_ingame) (); // is there a game behind the menu?
     void (*menu_func_fullscreen) (const bool fullscreen);
+    void (*menu_func_vsync) (const bool vsync);
 };
 
 // every menu item has a func (function) value from here

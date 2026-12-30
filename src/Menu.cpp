@@ -115,6 +115,8 @@ void CMenu::ChangeOption(const int step)
             CSettings::Set(name, on ? "1" : "0");
             if(name == "fullscreen")
                 m_callback.menu_func_fullscreen(on);
+            else if(name == "vsync")
+                m_callback.menu_func_vsync(on);
         }
         else
             return;
@@ -415,12 +417,12 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     static const struct { const char* label; const char* var; } settinglist[] = {
         { "Mouse speed", "m_sensitiviy" }, { "Invert mouse", "m_invert" }, { "Volume", "volume" },
         { "Field of view", "fov" }, { "Player name", "playername" }, { "Fullscreen", "fullscreen" },
-        { "Blood", "blood" } };
+        { "VSync", "vsync" }, { "Blood", "blood" } };
     for(const auto& setting : settinglist)
     {
-        settings.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 40.0f, setting.label, setting.var));
+        settings.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 35.0f, setting.label, setting.var));
         settings.items.back().textoffset_x = SETTING_COLUMN;
-        y += 40.0f;
+        y += 35.0f;
     }
     y += 6.0f;
     settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_KEYS, x, y, 62.0f, "Keys")); y += 66.0f;

@@ -25,6 +25,7 @@ struct obj_state_t;
 // The animation of a death ends with a body that sinks into the floor (SINK in
 // tools/zombie/animate.py). It waits at this time in s for OBJ_FLAGS_SINK.
 #define BODY_REST_TIME          (5.2f)
+#define BODY_FADE_TIME          0.75f    // in s, it is gone before it reaches the floor
 #define BODY_SINK_TIME          1300     // ms, until nothing is visible any more
 
 #define OBJFLAGTYPE             uint8_t
@@ -118,6 +119,7 @@ public:
     void        CopyObjStateFrom(const CObj* source);
     // One of the living dead. Also works for the client, it only knows the state
     bool        IsMonster() const;
+    float GetSunk() const; // a body that sinks into the floor: 0 = visible, 1 = gone
 
     const vec3_t&       GetOrigin() const { return state.origin; }
     void                SetOrigin(const vec3_t& origin) { state.origin = origin; }

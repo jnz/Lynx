@@ -301,9 +301,8 @@ void CGibs::RenderModels(const render_pass_t& pass, const matrix_t& view, const 
         const float left = std::min(1.0f, piece.lifetime/(piece.splinter ? 0.35f*GIB_FADE_TIME : GIB_FADE_TIME));
         scale.SetScale(piece.size*(0.45f + 0.55f*left));
         pass.shader->Bind();
-        pass.shader->SetFade(1.0f - left);
-        m_models[piece.model]->Render(&m_state, pass, view * translation * rotation * scale);
+        pass.shader->DrawFaded(1.0f - left, [&]() {
+            m_models[piece.model]->Render(&m_state, pass, view * translation * rotation * scale);
+        });
     }
-    pass.shader->Bind();
-    pass.shader->SetFade(0.0f);
 }

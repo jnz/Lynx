@@ -99,9 +99,9 @@ void CCasings::Render(const render_pass_t& pass, const matrix_t& view, const CFr
         matrix_t translation, rotation;
         translation.SetTranslation(casing.pos.x, casing.pos.y, casing.pos.z);
         casing.rot.ToMatrix(rotation);
-        pass.shader->SetFade(1.0f - std::min(1.0f, casing.lifetime/CASING_FADE_TIME));
-        m_models[casing.type]->Render(&m_states[casing.type], pass, view * translation * rotation);
+        pass.shader->DrawFaded(1.0f - std::min(1.0f, casing.lifetime/CASING_FADE_TIME), [&]() {
+            m_models[casing.type]->Render(&m_states[casing.type], pass, view * translation * rotation);
+        });
         pass.shader->Bind();
     }
-    pass.shader->SetFade(0.0f);
 }

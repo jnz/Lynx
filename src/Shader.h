@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include "math/vec3.h"
 #include "math/matrix.h"
@@ -79,7 +80,9 @@ public:
     void SetSkeleton(const float* rows, const int joints) const;
     // Bullet holes: position in the bind pose and radius. The last MAX_WOUNDS are used.
     // blood: 0..1, how much is around the holes
-    void SetFade(const float fade) const; // 0 = solid, 1 = invisible
+    // Draw something half transparent, 0 = solid, 1 = invisible. The first pass is only for the
+    // depth, so that the back and the inside of the model can't be seen through the front
+    void DrawFaded(const float fade, const std::function<void()>& draw) const;
     void SetWounds(const float* wounds, const int count, const float blood) const;
     // Colors above and below the belt and the dirt of a zombie, 4 floats each: see fshader.txt
     void SetDye(const float* top, const float* bottom) const;

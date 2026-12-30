@@ -56,6 +56,7 @@ bool menu_func_join(const char *svaddr, const int port);
 void menu_func_quit();
 bool menu_func_ingame();
 void menu_func_fullscreen(const bool fullscreen);
+void menu_func_vsync(const bool vsync);
 
 bool initSDLvideo(int width, int height, int fullscreen);
 void shutdownSDLvideo();
@@ -156,6 +157,7 @@ int main(int argc, char** argv)
     callback.menu_func_quit = menu_func_quit;
     callback.menu_func_ingame = menu_func_ingame;
     callback.menu_func_fullscreen = menu_func_fullscreen;
+    callback.menu_func_vsync = menu_func_vsync;
     if(!g_menu.Init(g_width, g_height, callback))
     {
         fprintf(stderr, "Failed to load menu. Is the working directory the game folder?\n");
@@ -659,6 +661,8 @@ bool initSDLvideo(int width, int height, int fullscreen)
         return false;
     }
 
+    menu_func_vsync(CLynx::cfg.GetVarAsInt("vsync", 1) != 0);
+
     // In fullscreen mode we get the desktop resolution, and a tiling window
     // manager might also have its own opinion about our size.
     SDL_SyncWindow(g_window);
@@ -857,6 +861,12 @@ void menu_func_fullscreen(const bool fullscreen)
 {
     if(!SDL_SetWindowFullscreen(g_window, fullscreen)) // the window size event follows
         fprintf(stderr, "Failed to change the window: %s\n", SDL_GetError());
+}
+
+void menu_func_vsync(const bool vsync)
+{
+    if(!SDL_GL_SetSwapInterval(vsync ? 1 : 0)) // the driver might have its own opinion
+        fprintf(stderr, "Failed to change VSync: %s\n", SDL_GetError());
 }
 
 bool menu_func_ingame()

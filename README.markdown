@@ -49,7 +49,7 @@ Controls
 - The key next to the 1 (^ or ~): console
 
 *Settings* in the menu changes the keys, mouse, volume, field of view, player
-name, fullscreen mode and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
+name, fullscreen mode, VSync and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
 *game/game.cfg*.
 
 Type *help* in the console for a list of the commands. The name of a setting
@@ -100,6 +100,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_weapons*: weapons to find in the pause, plus one for every other player
 - *sv_zombiesizes*: 1 = small and tall zombies. Tall ones have more health
 - *sv_bodies*: number of dead zombies that stay until the pause
+- *vsync*: 1 = no torn picture, 0 = the mouse reacts a bit faster (up to 100 frames per
+  second)
 - *weaponbob*: 1 = the weapon moves with your steps, 0 = off
 - *volume*: 0 to 100, the default is 80
 - *showfps*: 1 = frames per second in the upper right corner

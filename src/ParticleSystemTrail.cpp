@@ -4,12 +4,11 @@
 #include <algorithm>
 #include <math.h>
 
-#define SPIRAL_STRENGTH     0.8f    // weaker trails are only a beam
-#define BEAM_LIFETIME       1.1f    // in s, without a spiral it is so faint that it has to stay longer
-#define SPIRAL_LENGTH       110.0f
-#define SPIRAL_STEP         0.22f   // distance between two dots
-#define SPIRAL_PITCH        3.0f    // length of one turn
-#define SPIRAL_RADIUS       0.20f
+#define SMOKE_STRENGTH      0.8f    // weaker trails are only a beam
+#define BEAM_STRENGTH       0.4f    // the brightest beam
+#define BEAM_LIFETIME       1.1f    // in s, it is so faint that it has to stay longer
+#define SMOKE_LENGTH        110.0f
+#define SMOKE_STEP          0.35f   // distance between two clouds
 
 CParticleSystemTrail::CParticleSystemTrail(const PROPERTYMAP& properties, CResourceManager* resman, const vec3_t& ownerpos)
 {
@@ -25,15 +24,15 @@ CParticleSystemTrail::CParticleSystemTrail(const PROPERTYMAP& properties, CResou
     m_exact = exact > 0.0f;
     m_end = ownerpos;
     m_start = ownerpos - path;
-    m_lifetime = m_strength >= SPIRAL_STRENGTH ? 0.25f + 0.6f*m_strength : BEAM_LIFETIME;
+    m_lifetime = BEAM_LIFETIME;
     m_placed = false;
     m_beam = AddLayer(resman, "glow.tga", true, 0.1f);
-    m_dots = AddLayer(resman, "dot.tga", true, 0.1f);
-    if(m_strength >= SPIRAL_STRENGTH)
-        CreateSpiral();
+    m_smoke = AddLayer(resman, "smoke.tga", false, 0.1f);
+    if(m_strength >= SMOKE_STRENGTH)
+        CreateSmoke();
 }
 
-void CParticleSystemTrail::CreateSpiral()
+void CParticleSystemTrail::CreateSmoke()
 {
     m_particles.clear();
     vec3_t dir = m_end - m_start;
@@ -41,25 +40,22 @@ void CParticleSystemTrail::CreateSpiral()
     if(length < 0.1f)
         return;
     dir = dir*(1.0f/length);
-    const vec3_t side = (dir ^ (fabsf(dir.y) < 0.9f ? vec3_t::yAxis : vec3_t::xAxis)).Normalized();
-    const vec3_t up = side ^ dir;
 
-    const float visible = std::min(length, SPIRAL_LENGTH);
-    for(float way=1.0f;way<visible;way+=SPIRAL_STEP)
+    const float visible = std::min(length, SMOKE_LENGTH);
+    for(float way=1.0f;way<visible;way+=SMOKE_STEP*Random(0.7f, 1.3f))
     {
-        const float angle = way*2.0f*lynxmath::PI/SPIRAL_PITCH;
-        const vec3_t out = side*cosf(angle) + up*sinf(angle);
         particle_t p;
-        p.layer = m_dots;
-        p.origin = m_start + dir*way + out*SPIRAL_RADIUS;
-        p.vel = out*0.25f;
-        p.startsize = 0.09f;
-        p.endsize = 0.05f;
-        p.startcolor = vec3_t(0.45f, 0.7f, 1.1f);
-        p.endcolor = vec3_t(0.2f, 0.3f, 0.5f);
-        p.alpha = 0.32f*m_strength*std::min(1.0f, 2.0f*(1.0f - way/SPIRAL_LENGTH));
-        p.fadein = 0.02f;
-        AddParticle(p, Random(0.7f, 1.0f));
+        p.layer = m_smoke;
+        p.origin = m_start + dir*way;
+        p.vel = vec3_t(Random(-0.12f, 0.12f), Random(0.02f, 0.16f), Random(-0.12f, 0.12f));
+        p.startsize = 0.05f;
+        p.endsize = Random(0.20f, 0.34f);
+        p.startcolor = vec3_t(0.62f, 0.62f, 0.64f);
+        p.endcolor = vec3_t(0.48f, 0.48f, 0.50f);
+        p.alpha = 0.16f*std::min(1.0f, 2.0f*(1.0f - way/SMOKE_LENGTH));
+        p.fadein = 0.05f;
+        p.rotation = Random(0.0f, 6.28f);
+        AddParticle(p, Random(0.8f, 1.4f));
     }
 }
 
@@ -72,8 +68,8 @@ void CParticleSystemTrail::MoveTo(const vec3_t& pos)
     if((m_end - pos)*(m_end - m_start) <= 0.0f)
         return;
     m_start = pos;
-    if(m_strength >= SPIRAL_STRENGTH)
-        CreateSpiral();
+    if(m_strength >= SMOKE_STRENGTH)
+        CreateSmoke();
 }
 
 void CParticleSystemTrail::Render(const vec3_t& side, const vec3_t& up, const vec3_t& campos)
@@ -84,7 +80,7 @@ void CParticleSystemTrail::Render(const vec3_t& side, const vec3_t& up, const ve
     {
         const float fade = 1.0f - m_age/m_lifetime;
         const vec3_t color = vec3_t::Lerp(vec3_t(0.35f, 0.5f, 0.75f), vec3_t(0.9f, 0.95f, 1.0f), fade);
-        const float alpha = std::min(0.66f*m_strength*(m_strength >= SPIRAL_STRENGTH ? fade*fade : fade), 1.0f);
+        const float alpha = std::min(0.66f*std::min(m_strength, BEAM_STRENGTH)*fade, 1.0f);
 
         // Short pieces at the barrel, long ones far away
         vec3_t lastpos, lastoffset;
@@ -93,7 +89,7 @@ void CParticleSystemTrail::Render(const vec3_t& side, const vec3_t& up, const ve
         {
             const vec3_t pos = m_start + path*(way/length);
             const vec3_t view = campos - pos;
-            const float size = std::max(0.05f*std::max(1.0f, m_strength), 0.0016f*view.Abs()); // at least a pixel
+            const float size = std::max(0.05f, 0.0016f*view.Abs()); // at least a pixel
             vec3_t offset = view ^ path;
             offset = offset.AbsSquared() > 1e-6f ? offset.Normalized()*size : side*size;
             if(!first)
@@ -117,7 +113,7 @@ void CParticleSystemTrail::Render(const vec3_t& side, const vec3_t& up, const ve
         CDraw::SetSoftDistance(m_layers[m_beam].softdistance);
         CDraw::Flush(m_layers[m_beam].texture);
     }
-    CParticleSystem::Render(side, up, campos); // the spiral
+    CParticleSystem::Render(side, up, campos); // the smoke
 }
 
 std::string CParticleSystemTrail::GetConfigString(const vec3_t& path, const float strength, const int shooter, const bool exact)

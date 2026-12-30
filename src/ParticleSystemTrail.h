@@ -2,7 +2,7 @@
 #include "ParticleSystem.h"
 
 // Trail of a bullet: a thin beam between the barrel and the hit point. With full
-// strength there is also a faint spiral around it, like a small railgun.
+// strength there is also a thin line of smoke, that slowly drifts apart.
 // The position of the object is the end of the trail.
 class CParticleSystemTrail :
     public CParticleSystem
@@ -24,13 +24,13 @@ public:
     static std::string GetConfigString(const vec3_t& path, const float strength, const int shooter, const bool exact);
 
 private:
-    void CreateSpiral();
+    void CreateSmoke();
 
     vec3_t m_start, m_end;
     float  m_strength;
     float  m_lifetime; // of the beam in [s]
     int    m_shooter;
-    int    m_beam, m_dots; // layers
+    int    m_beam, m_smoke; // layers
     bool   m_exact;
     bool   m_placed;
 };

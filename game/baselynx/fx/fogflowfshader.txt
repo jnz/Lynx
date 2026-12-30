@@ -39,6 +39,14 @@ float SplatDist(int i, vec2 pos, out vec2 away)
     return dist/splatmotion[i].z;
 }
 
+// 0 in front of the way and behind it
+float Beside(int i, vec2 pos)
+{
+    vec2 way = splatline[i].zw - splatline[i].xy;
+    float t = dot(pos - splatline[i].xy, way);
+    return t >= 0.0 && t <= dot(way, way) ? 1.0 : 0.0;
+}
+
 // Random swirls without any source of air, about 1 m/s
 vec2 Swirl(vec2 p)
 {
@@ -88,7 +96,7 @@ void main()
                 continue;
             float w = exp(-dist*dist);
             v.xy = mix(v.xy, splatmotion[i].xy, w*splatmotion[i].w);
-            // An explosion is never round, and there are swirls behind a rocket
+            // An explosion is never round
             v.xy += splateffect[i].x*dist*w*Swirl(pos + 7.0*splatline[i].xy);
             source += splateffect[i].y*w;
         }
@@ -147,9 +155,15 @@ void main()
             // An explosion lifts the border, a body the fog around it
             bool blast = splatmotion[i].w == 0.0 && splateffect[i].x > 0.0;
             float lift = splateffect[i].w*exp(-8.0*(dist - 1.3)*(dist - 1.3));
-            fog.w = max(fog.w, lift);
             // The fog that is gone from the center is there now
-            fog.z = blast ? fog.z + lift : max(fog.z, 1.4*lift);
+            if(blast)
+                fog.z += 0.3*lift;
+            else
+            {
+                lift *= Beside(i, pos); // the way behind it stays open
+                fog.z = max(fog.z, 1.6*lift/(0.8 + lift));
+            }
+            fog.w = max(fog.w, lift);
         }
         fog.xy *= min(1.0, 14.0/max(length(fog.xy), 0.001));
         vec2 border = smoothstep(vec2(0.0), vec2(0.06), min(uv, 1.0 - uv));

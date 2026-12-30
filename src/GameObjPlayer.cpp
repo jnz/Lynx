@@ -290,7 +290,7 @@ void CGameObjPlayer::CmdFire(bool active, bool click)
     UpdateReload();
 
     // A short click with an automatic weapon is one shot
-    const bool automatic = weapon->automatic && (!m_shotdone || now - m_burststart >= SINGLE_SHOT_TIME);
+    const bool automatic = weapon->automatic && !(weapon->aimsingle && m_zoom) && (!m_shotdone || now - m_burststart >= SINGLE_SHOT_TIME);
     const bool wanted = (active && (automatic || !m_shotdone)) || now < m_clickend;
     if(wanted && weapon->IsSidearm() && !m_zoom && now >= m_sidearmaim && now >= m_nextfire &&
        m_clip[m_weapon] >= weapon->pershot && !IsReloading())

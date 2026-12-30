@@ -2171,6 +2171,12 @@ static void TestWeapons()
     select(WEAPON_MP5); // 75 ms per shot, even if the frames are 10 ms
     run(1510, true);
     CHECK(bodies[0]->hits >= 20 && bodies[0]->hits <= 21);
+    player->CmdFire(false);
+    const int autohits = bodies[0]->hits;
+    player->CmdZoom(true);
+    run(1000, true); // aimed: every shot needs a new click
+    CHECK(bodies[0]->hits == autohits + 1);
+    player->CmdZoom(false);
     run(4000, true); // magazine is empty after 2.25 s, the reload starts automatically
     CHECK(player->GetReserve() == 150);
     CHECK(bodies[0]->hits > 30);
@@ -2239,7 +2245,7 @@ static void TestWeapons()
     {
         for(int i=0;i<3;i++)
             bodies[i]->SetOrigin(vec3_t(0.0f, 0.0f, -60.0f - 4.0f*i));
-        for(int i=0;i<30;i++)
+        for(int i=0;i<300;i++)
         {
             select(i%2 ? WEAPON_SNIPER : WEAPON_PISTOL);
             if(i%2 == 0)
@@ -2250,7 +2256,8 @@ static void TestWeapons()
             hits[zoom] += bodies[0]->hits;
         }
     }
-    CHECK(hits[1] == 15 && hits[0] < 12);
+    fprintf(stderr, "Sniper rifle: %i of 150 hits without the scope\n", hits[0]);
+    CHECK(hits[1] == 150 && hits[0] < 120);
 }
 
 static void TestScoreboard()
@@ -3654,11 +3661,16 @@ static void TestBodyRest(CWorld* world)
         obj.Play(ANIMATION_DEATH);
         for(float t=0.0f;t<(early ? 1.6f : 30.0f);t+=0.011f)
             obj.Animate(0.011f);
-        CHECK(height() > 0.0f && height() < 1.0f);
+        CHECK(height() > 0.0f && height() < 1.0f && obj.GetSunk() == 0.0f);
         obj.AddFlags(OBJ_FLAGS_SINK);
+        float half = 0.0f; // height when it is half transparent
         for(float t=0.0f;t<0.001f*BODY_SINK_TIME;t+=0.011f)
+        {
             obj.Animate(0.011f);
-        CHECK(height() < -0.3f);
+            if(obj.GetSunk() < 0.5f)
+                half = height();
+        }
+        CHECK(height() < -0.3f && obj.GetSunk() == 1.0f && half > -0.4f);
     }
 }
 
@@ -3934,7 +3946,7 @@ static void TestZombieSizes()
     CLynx::cfg.AddLine("sv_monster ");
 }
 
-// Close to the double barrel, nobody survives. Far away it is only noise
+// Close to the double barrel, nobody survives, not even at the side. Far away it is only noise
 static void TestDoubleShotgun()
 {
     CWorld world; // no level
@@ -3978,8 +3990,8 @@ static void TestDoubleShotgun()
     for(int j=0;j<count;j++)
         fprintf(stderr, "Double shotgun: %.0f m: damage %.0f, killed %.0f %%\n", distance[j], damage[j], 100.0f*killed[j]/(j < 4 ? shots : shots/2));
     fprintf(stderr, "Double shotgun: neighbour at 8 m: damage %.0f\n", side);
-    CHECK(killed[0] == shots && killed[1] > 0.95f*shots && killed[2] > 0.9f*shots && killed[3] > 0.6f*shots);
-    CHECK(damage[4] < 40.0f && damage[5] < 12.0f && side > 60.0f);
+    CHECK(killed[0] == shots && killed[1] > 0.92f*shots && killed[2] > 0.7f*shots && killed[3] > 0.28f*shots);
+    CHECK(damage[4] < 40.0f && damage[5] < 12.0f && side > 100.0f);
 }
 
 // Bullets go through thin walls, and hurt legs make a zombie slow

@@ -283,6 +283,15 @@ bool CObj::IsMonster() const
            (state.resource.find("zombie/") != std::string::npos || state.resource.find("crawler/") != std::string::npos);
 }
 
+float CObj::GetSunk() const
+{
+    if((state.flags & (OBJ_FLAGS_BODY|OBJ_FLAGS_SINK)) != (OBJ_FLAGS_BODY|OBJ_FLAGS_SINK) || !m_mesh || !m_mesh_state ||
+       (state.animation != ANIMATION_DEATH && state.animation != ANIMATION_DEATH_FRONT))
+        return 0.0f;
+    const float t = std::max(0.0f, std::min((m_mesh->GetTime(m_mesh_state) - BODY_REST_TIME)/BODY_FADE_TIME, 1.0f));
+    return t*t*(3.0f - 2.0f*t);
+}
+
 void CObj::Animate(const float dt)
 {
     if(!m_mesh || !m_mesh_state || dt <= 0.0f)

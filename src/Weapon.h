@@ -58,6 +58,7 @@ struct weapon_t
     const char*     sound;      // sound/weapon/*.ogg for a shot, *_out.ogg and *_in.ogg to reload
     const reloadsound_t* reloadsounds = NULL; // NULL: *_out.ogg at the start, *_in.ogg shortly before the end
     const reloadsound_t* emptysounds = NULL; // with an empty magazine, NULL: the same
+    bool            aimsingle = false; // no automatic fire while aiming
 
     static const weapon_t* Get(int type); // never NULL
     // Damage of one bullet
@@ -99,6 +100,7 @@ struct sight_t
     float           frontx, frontz;
     float           eye;        // distance from the eye to the rear sight
     float           zoom = 0.75f; // size of the picture
+    float           calm = 0.0f;  // 0..1, less movement of the weapon while aiming
 
     static const sight_t* Get(int type); // NULL: this weapon has none
 };

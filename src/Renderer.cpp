@@ -21,6 +21,7 @@
 // The field of view is vertical: 90 degree are 121 degree from left to right on a
 // 16:9 screen. This looks like a wide-angle lens on things close to the eye, so the
 // weapon has its own one, and is a bit further away to have the same size.
+#define PISTOL_BOB          0.55f   // the light pistol is close to the crosshair
 #define GHOST_TIME          0.28f   // in s, see UpdateGhosts
 #define WEAPON_FOV          60.0f
 static const vec3_t WEAPON_OFFSET(-0.03f, 0.02f, -0.16f);
@@ -276,6 +277,7 @@ void CRenderer::DrawScene(const CFrustum& frustum,
         if(!generateShadowMap && !frustum.TestSphere(obj->GetOrigin(), std::max(obj->GetRadius(), 2.0f)*(2.0f*std::max(obj->GetScale(), 1.0f) - 1.0f)))
             continue;
 
+        const float sunk = obj->GetSunk();
         const bool glow = !generateShadowMap && (obj->GetFlags() & OBJ_FLAGS_ITEM);
         if(glow) // slow pulse
         {
@@ -288,10 +290,17 @@ void CRenderer::DrawScene(const CFrustum& frustum,
             matrix_t move;
             move.SetTranslation(way.x, way.y, way.z);
             pass.shader->Bind();
-            pass.shader->SetFade(ghost->second.age/GHOST_TIME);
-            DrawObj(obj, pass, view * move);
-            pass.shader->Bind();
-            pass.shader->SetFade(0.0f);
+            pass.shader->DrawFaded(ghost->second.age/GHOST_TIME, [&]() { DrawObj(obj, pass, view * move); });
+        }
+        else if(sunk > 0.0f)
+        {
+            if(!generateShadowMap)
+            {
+                pass.shader->Bind();
+                pass.shader->DrawFaded(sunk, [&]() { DrawObj(obj, pass, view); });
+            }
+            else if(sunk < 0.5f)
+                DrawObj(obj, pass, view);
         }
         else
             DrawObj(obj, pass, view);
@@ -543,12 +552,14 @@ void CRenderer::UpdateFogFlow(CWorld* world, const float height, const vec3_t& c
             fires.push_back({ fuel.pos, fuel.amount });
         if(!obj->GetMesh() || (obj->GetFlags() & (OBJ_FLAGS_GHOST|OBJ_FLAGS_ITEM)))
             continue;
-        // A rocket flies above the fog, but it drags the air behind it
+        // A rocket flies above the fog, but it drags the air behind it. A grenade is too small
         const bool projectile = obj->GetRadius() < 1.0f;
+        if(projectile && obj->GetResource().find("rocket/") == std::string::npos)
+            continue;
         const float above = std::max(0.0f, pos.y - obj->GetRadius() - height);
-        const float strength = expf(-above/(projectile ? 5.0f : 1.5f));
+        const float strength = expf(-above/(projectile ? 9.0f : 1.5f));
         if(strength > 0.1f && pos.y > height - 4.0f)
-            moving.push_back(std::make_pair(dist, CFogFlow::body_t{ obj->GetID(), pos, projectile ? 2.0f : 1.3f, strength }));
+            moving.push_back(std::make_pair(dist, CFogFlow::body_t{ obj->GetID(), pos, projectile ? 1.6f : 1.1f, strength, projectile ? 0.0f : 0.6f }));
     }
     std::sort(moving.begin(), moving.end(), [](const std::pair<float, CFogFlow::body_t>& a, const std::pair<float, CFogFlow::body_t>& b) {
         return a.first < b.first; });
@@ -870,7 +881,9 @@ matrix_t CRenderer::GetViewModelMatrix() const
     {
         // Left and right with every step, and down when a foot touches the floor
         const float side = sinf(m_bobphase);
-        const float strength = m_bobstrength*(1.0f - 0.8f*hud.aim);
+        const sight_t* aimed = sight_t::Get(hud.weapon);
+        const float strength = m_bobstrength*(1.0f - 0.8f*hud.aim)*(1.0f - (aimed ? aimed->calm : 0.0f)*hud.aim)*
+                               (hud.weapon == WEAPON_PISTOL ? PISTOL_BOB : 1.0f);
         pos += strength*vec3_t(0.045f*side, -0.035f*side*side, 0.02f*side*side);
         pos.y += m_bobdip*(1.0f - 0.6f*hud.aim);
         roll.SetRotationZ(-0.9f*strength*side);
@@ -888,7 +901,24 @@ matrix_t CRenderer::GetViewModelMatrix() const
     calm.SetTranslation(pos.x - WEAPON_OFFSET.x, pos.y - WEAPON_OFFSET.y, pos.z - WEAPON_OFFSET.z);
     matrix_t offset;
     offset.SetTranslation(WEAPON_OFFSET.x, WEAPON_OFFSET.y, WEAPON_OFFSET.z);
-    return calm * GetAimMatrix(model, *sight, offset * roll, hud.aim*hud.aim*(3.0f - 2.0f*hud.aim));
+    const matrix_t aimed = calm * GetAimMatrix(model, *sight, offset * roll, hud.aim*hud.aim*(3.0f - 2.0f*hud.aim));
+    matrix_t now, idle;
+    if(sight->calm <= 0.0f || !model->GetIdleMatrix("body", &now, state) || !model->GetIdleMatrix("body", &idle))
+        return aimed;
+    // Take away a part of the breathing and of the recoil: now -> between now and idle
+    quaternion_t nowrot, idlerot;
+    nowrot.FromMatrix(now);
+    idlerot.FromMatrix(idle);
+    const vec3_t center(0.0f, 0.0f, 0.0f);
+    vec3_t nowpos, idlepos;
+    now.MultiplyVec3Fast(&nowpos, &center);
+    idle.MultiplyVec3Fast(&idlepos, &center);
+    const vec3_t between = vec3_t::Lerp(nowpos, idlepos, sight->calm*hud.aim);
+    matrix_t to, rotation, from;
+    to.SetTranslation(between.x, between.y, between.z);
+    (quaternion_t(nowrot, idlerot, sight->calm*hud.aim)*nowrot.Inverse()).ToMatrix(rotation);
+    from.SetTranslation(-nowpos.x, -nowpos.y, -nowpos.z);
+    return aimed * to * rotation * from;
 }
 
 matrix_t CRenderer::GetAimMatrix(const CModelMD5* model, const sight_t& sight, const matrix_t& hip, const float aim)
@@ -1514,6 +1544,8 @@ void CRenderer::DrawScoreboard(const float top, const float size)
     DrawPanel(x, y, width, line*(entries.size() + 2) + border, vec3_t(0.0f, 0.0f, 0.0f), 0.72f);
     DrawPanel(x, y, width, line, vec3_t(0.35f, 0.02f, 0.02f), 0.8f);
     m_font.DrawGL(x + border, y + 0.07f*size, size, "LYNX", white);
+    snprintf(text, sizeof(text), "Your headshots: %i", hud.headshots);
+    m_font.DrawGL(0.5f*(m_width - m_font.GetWidth(text, size)), y + 0.07f*size, size, text, white);
     if(hud.wavestate != WAVE_OFF && hud.wave > 0)
     {
         snprintf(text, sizeof(text), "Wave %i", hud.wave);
@@ -1612,21 +1644,18 @@ void CRenderer::DrawHUD(const float dt)
     const float healpulse = GetPulse(healing), supplypulse = GetPulse(supplying);
 
     // Everything is near the center, nobody looks at the corners of a wide screen.
-    // Left: score and health
+    // Left: health. The score is on the scoreboard
     const float big = 2.0f*size, border = std::max(0.6f*size, cx - HUD_WIDTH*m_height);
     const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.85f, 0.85f, 0.85f), red(1.0f, 0.3f, 0.22f);
     const float bottom = m_height - 0.3f*size;
     const vec3_t black(0.0f, 0.0f, 0.0f);
     const float space = 0.4f*size; // around the text
-    snprintf(text, sizeof(text), "Frags %i   Headshots %i", hud.score, hud.headshots);
-    DrawPanel(border - space, bottom - big - size, m_font.GetWidth(text, size) + 2.0f*space, big + 1.3f*size, black, 0.35f);
-    snprintf(text, sizeof(text), "%i", hud.health);
     const float icon = 0.82f*big; // height
+    snprintf(text, sizeof(text), "%i", hud.health);
+    DrawPanel(border - space, bottom - big, icon*m_iconaspect[ICON_HEALTH] + m_font.GetWidth("100", big) + 3.0f*space, big + 0.3f*size, black, 0.35f);
     const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, healpulse);
     m_font.DrawGL(border + crosswidth + space, bottom - big, big, text,
                   vec3_t::Lerp(hud.health <= 25 ? red : white, vec3_t(0.3f, 1.0f, 0.4f), healpulse));
-    snprintf(text, sizeof(text), "Frags %i   Headshots %i", hud.score, hud.headshots);
-    m_font.DrawGL(border, bottom - big - 0.9f*size, size, text, grey);
 
     // Right: weapon and ammo
     if(hud.weapon != WEAPON_NONE && hud.health > 0)

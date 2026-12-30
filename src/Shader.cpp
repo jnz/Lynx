@@ -252,9 +252,23 @@ void CShader::SetSkeleton(const float* rows, const int joints) const
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
-void CShader::SetFade(const float fade) const
+void CShader::DrawFaded(const float fade, const std::function<void()>& draw) const
 {
+    if(fade >= 1.0f)
+        return;
+    if(fade <= 0.0f)
+    {
+        draw();
+        return;
+    }
+    glColorMask(false, false, false, false);
+    draw();
+    glColorMask(true, true, true, true);
+    Bind();
     glUniform1f(m_fade, fade);
+    draw();
+    Bind();
+    glUniform1f(m_fade, 0.0f);
 }
 
 void CShader::SetWounds(const float* wounds, const int count, const float blood) const

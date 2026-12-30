@@ -32,6 +32,7 @@ public:
         vec3_t pos;      // the feet, or the center of a projectile
         float  radius;
         float  strength; // 0..1
+        float  lift;     // of the fog beside it, 1 = twice as high as the fog
     };
     struct fire_t
     {
