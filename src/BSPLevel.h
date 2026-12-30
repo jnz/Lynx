@@ -129,6 +129,7 @@ protected:
     vertexindex_t*      m_indices;
     std::vector<bsp_texture_batch_t> m_texturebatch;
     level_lights_t m_lights;
+    void           FindBrokenLamps(); // some of the lamps flicker
     std::vector<ladder_t> m_ladders;
 
     void        LoadLadders(const std::string& path);

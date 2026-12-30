@@ -8,6 +8,8 @@ uniform sampler2D lightmap;
 uniform sampler2D ormmap; // ambient occlusion, roughness, metalness
 uniform int pbr;          // is there an ormmap
 uniform float emissive;   // the bright parts of a lamp
+uniform int dimlampcount; // lamps that flicker at the moment
+uniform vec4 dimlamps[8]; // xyz: position in eye space, w: brightness. Same value as MAX_DIMLAMPS
 uniform float glow;       // things to pick up, > 0
 uniform int woundcount;   // bullet holes in a body
 uniform vec4 wounds[16];  // place like fragbindpos, and radius. Same value as MAX_WOUNDS
@@ -142,7 +144,12 @@ void main()
     if(dynlightcount > 0 || spotlight > 0)
         fragcolor.xyz += DynLight(frageyepos, eyenormal, texcolor.xyz);
     if(emissive > 0.0)
-        fragcolor.xyz += emissive*texcolor.xyz*smoothstep(0.45, 0.7, max(texcolor.x, max(texcolor.y, texcolor.z)));
+    {
+        float brightness = 1.0;
+        for(int i=0;i<dimlampcount;i++)
+            brightness = min(brightness, mix(dimlamps[i].w, 1.0, smoothstep(3.0, 5.0, distance(frageyepos, dimlamps[i].xyz)))); // LAMP_SIZE
+        fragcolor.xyz += brightness*emissive*texcolor.xyz*smoothstep(0.45, 0.7, max(texcolor.x, max(texcolor.y, texcolor.z)));
+    }
     if(glow > 0.0)
     {
         float rim = 1.0 - max(dot(-normalize(frageyepos), eyenormal), 0.0);

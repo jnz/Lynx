@@ -101,6 +101,7 @@ protected:
     float        m_filmlook;            // 0 = off
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog
+    int          m_lampflicker;         // on/off switch
     float        m_occlusion;           // strength of the ambient occlusion
     float        m_time;                // in s
     float        m_muzzleflash;         // brightness

@@ -149,6 +149,8 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_occlusion = glGetUniformLocation(m_program, "occlusion");
     m_viewscale = glGetUniformLocation(m_program, "viewscale");
     m_film = glGetUniformLocation(m_program, "film");
+    m_dimlamps = glGetUniformLocation(m_program, "dimlamps");
+    m_dimlampcount = glGetUniformLocation(m_program, "dimlampcount");
 
     m_fade = glGetUniformLocation(m_program, "fade");
     m_wounds = glGetUniformLocation(m_program, "wounds");
@@ -325,6 +327,14 @@ void CShader::SetFog(const vec3_t& color, const float density, const int steps, 
 void CShader::SetFilm(const float look, const float hurt, const float time) const
 {
     glUniform3f(m_film, look, hurt, time);
+}
+
+void CShader::SetDimLamps(const float* lamps, const int count) const
+{
+    assert(count <= MAX_DIMLAMPS);
+    glUniform1i(m_dimlampcount, count);
+    if(count > 0)
+        glUniform4fv(m_dimlamps, count, lamps);
 }
 
 void CShader::SetViewScale(const float x, const float y) const

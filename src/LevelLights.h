@@ -10,7 +10,12 @@ struct dynlight_t
     vec3_t pos;
     vec3_t color;  // can be larger than 1.0
     float  radius; // no light beyond this distance
+    float  flicker = 0.0f; // broken lamp: 0..1, every one has another rhythm. 0 = it is fine
 };
+
+// The bright surface of a lamp is not farther away from its light than this.
+// Same value as in fshader.txt
+#define LAMP_SIZE           5.0f
 
 // "lights.txt" in the folder of a level (optional). Every line is one of:
 //   light x y z radius r g b

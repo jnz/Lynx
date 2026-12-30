@@ -99,6 +99,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   the snapshots (red: lost, yellow: late), interpolation and lag compensation
 - *puddles*: 1 = water on the floor with reflections (needs *hdr*), 0 = off
 - *dust*: 1 = dust in the air, visible in the light of the lamps (needs *hdr*), 0 = off
+- *lampflicker*: 1 = some of the lamps are broken and flicker now and then (needs
+  *dynamiclights*), 0 = off
 - *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
   color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting

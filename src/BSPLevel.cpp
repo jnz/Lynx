@@ -447,6 +447,7 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
         m_texturebatch.push_back(thisbatch);
     }
     assert(indexcount == vertexindex);
+    FindBrokenLamps();
 
     while(glGetError() != GL_NO_ERROR) {} // we only want to know about our own errors
 
@@ -491,6 +492,23 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     }
 
     return true;
+}
+
+void CBSPLevel::FindBrokenLamps()
+{
+    for(dynlight_t& light : m_lights.lights)
+    {
+        // Always the same lamps, about every third one
+        const float random = fabsf(sinf(light.pos.x*12.9898f + light.pos.y*37.719f + light.pos.z*78.233f))*437.585f;
+        const float number = random - floorf(random);
+        if(number > 0.35f)
+            continue;
+        // Without a lamp that we can see, nobody knows why it flickers
+        for(const bsp_texture_batch_t& batch : m_texturebatch)
+            for(uint32_t i=batch.start;i<batch.start+batch.count && batch.emissive > 0.0f && light.flicker == 0.0f;i++)
+                if((m_vertex[m_indices[i]].v - light.pos).Abs() < LAMP_SIZE)
+                    light.flicker = std::max(number/0.35f, 0.01f);
+    }
 }
 
 void CBSPLevel::Unload()

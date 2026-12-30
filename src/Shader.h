@@ -24,6 +24,7 @@ enum
 #define MAX_JOINTS          128 // same value as in skin.txt
 #define MAX_WOUNDS          16  // same value as in fshader.txt
 #define MAX_DYNLIGHTS       8 // same value as in dynlight.txt
+#define MAX_DIMLAMPS        8  // same value as in fshader.txt
 #define PUDDLE_DIRECTIONS   16  // same value as in puddlefshader.txt
 
 // Texture units, OpenGL 3.3 guarantees 16
@@ -86,6 +87,8 @@ public:
     void SetFog(const vec3_t& color, const float density, const int steps, const float time, const float occlusion) const;
     // look: strength of the film look, hurt: 0..1. See tonemapfshader.txt
     void SetFilm(const float look, const float hurt, const float time) const;
+    // Lamps that are darker at the moment. xyz: position in eye space, w: brightness 0..1
+    void SetDimLamps(const float* lamps, const int count) const;
     void SetViewScale(const float x, const float y) const;
     void SetDynLights(const dynlight_t* lights, const int count, const matrix_t& eyetoworld) const; // positions in eye space
 
@@ -117,6 +120,7 @@ private:
     int m_eyetoworld;
     int m_spotlight, m_spotpos, m_spotcolor, m_spotradius, m_ambient;
     int m_fog, m_fogsteps, m_time, m_occlusion, m_viewscale, m_film;
+    int m_dimlamps, m_dimlampcount;
 
     // Rule of three
     CShader(const CShader&);

@@ -91,6 +91,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
     m_filmlook = CLynx::cfg.GetVarAsInt("filmlook", 1) ? 1.0f : 0.0f;
     m_hurt = 0.0f;
+    m_lampflicker = CLynx::cfg.GetVarAsInt("lampflicker", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -529,6 +530,33 @@ matrix_t CRenderer::PrepareSpotShadowMap(const vec3_t& lightpos, const quaternio
     return g_shadowBias * projection * view;
 }
 
+// Brightness of a broken lamp, 0..1. Most of the time it is fine, and then the
+// light gets weak for a moment, up to three times within a second.
+static float GetLampBrightness(const dynlight_t& lamp, const float time)
+{
+    if(lamp.flicker <= 0.0f)
+        return 1.0f;
+    const auto random = [](const float n) {
+        const float x = fabsf(sinf(n*12.9898f))*437.585f;
+        return x - floorf(x);
+    };
+    const float period = 12.0f + 12.0f*lamp.flicker; // in s
+    const float t = time + 100.0f*lamp.flicker;
+    const float number = floorf(t/period);
+    const float seed = number + 31.7f*lamp.flicker;
+    const float now = t - number*period - random(seed)*(period - 1.5f);
+    float brightness = 1.0f;
+    for(int i=0;i<3;i++)
+    {
+        const float start = 0.4f*i + 0.1f*random(seed + 3.1f*i);
+        const float length = 0.08f + 0.14f*random(seed + 5.3f*i);
+        const float depth = 0.5f*random(seed + 7.7f*i);
+        const float edge = std::min(now - start, start + length - now)/0.02f; // the glow needs some time
+        brightness -= depth*std::max(0.0f, std::min(edge, 1.0f));
+    }
+    return brightness;
+}
+
 int CRenderer::FindDynLights(const CFrustum& frustum, const vec3_t& campos,
                              CWorld* world, dynlight_t* lights)
 {
@@ -583,6 +611,8 @@ int CRenderer::FindDynLights(const CFrustum& frustum, const vec3_t& campos,
     {
         dynlight_t lamp = *lamps[i].second;
         lamp.color *= std::min((maxdist - lamps[i].first)/6.0f, 1.0f);
+        if(m_lampflicker)
+            lamp.color *= GetLampBrightness(lamp, m_time);
         found.push_back(lamp);
     }
 
@@ -896,6 +926,19 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_shader.SetLightPos(lighteye);
     m_shader.SetSpecular(m_specular);
     m_shader.SetDynLights(dynlights, dynlightcount, viewinverse);
+    float dimlamps[4*MAX_DIMLAMPS];
+    int dimlampcount = 0;
+    for(const dynlight_t& lamp : levellights.lights)
+    {
+        const float brightness = m_lampflicker && m_dynlightsactive ? GetLampBrightness(lamp, m_time) : 1.0f;
+        if(brightness >= 1.0f || dimlampcount >= MAX_DIMLAMPS)
+            continue;
+        vec3_t eye;
+        m.MultiplyVec3Fast(&eye, &lamp.pos);
+        const float values[4] = { eye.x, eye.y, eye.z, brightness };
+        std::copy(values, values + 4, dimlamps + 4*dimlampcount++);
+    }
+    m_shader.SetDimLamps(dimlamps, dimlampcount);
     const bool flashlight = playerhud.flashlight && playerhud.health > 0;
     const vec3_t spotcolor = flashlight ? vec3_t(1.8f, 1.7f, 1.5f) : vec3_t(0.0f, 0.0f, 0.0f);
     const auto setspot = [&](const CShader& shader) {
