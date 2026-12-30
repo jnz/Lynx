@@ -134,6 +134,7 @@ add_executable(lynx3d
     src/Console.cpp
     src/Dust.cpp
     src/Font.cpp
+    src/Grime.cpp
     src/Haze.cpp
     src/main.cpp
     src/Menu.cpp
@@ -163,7 +164,7 @@ add_custom_target(run
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/NetStats.cpp src/WorldClient.cpp)
+    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/Grime.cpp src/NetStats.cpp src/WorldClient.cpp)
     target_link_libraries(lynxtest PRIVATE lynxcore)
     add_test(NAME lynxtest COMMAND lynxtest
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game)

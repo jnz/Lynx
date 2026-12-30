@@ -106,6 +106,7 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *movingsky*: 1 = the clouds are moving, with some lightning far away, 0 = off
 - *zombieeyes*: 1 = the eyes of the zombies glow a little in the dark, but not if you
   are close, 0 = off
+- *grime*: 1 = cracks, stains, old blood and posters on the walls and floors, 0 = off
 - *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
   color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting

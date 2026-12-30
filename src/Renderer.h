@@ -9,6 +9,7 @@
 #include "Gibs.h"
 #include "Puddles.h"
 #include "Dust.h"
+#include "Grime.h"
 #include "Haze.h"
 #include "Shader.h"
 #include "PostProcess.h"
@@ -102,6 +103,8 @@ protected:
     CPuddles     m_puddles;
     CDust        m_dust;
     CHaze        m_haze;
+    CGrime       m_grime;
+    int          m_grimeactive;         // on/off switch
     float        m_filmlook;            // 0 = off
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog

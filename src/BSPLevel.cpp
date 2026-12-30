@@ -374,9 +374,16 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     LoadLadders(CLynx::GetDirectory(file) + "ladders.txt");
     const std::map<std::string, material_t> materials = LoadMaterials(CLynx::GetDirectory(file) + "materials.txt");
     m_surface.assign(m_texcount, SURFACE_STONE);
+    m_plain.assign(m_texcount, false);
     for(i=0;i<m_texcount;i++)
         if(materials.count(m_tex[i].name))
-            m_surface[i] = FindSurface(materials.at(m_tex[i].name).name);
+        {
+            const std::string& material = materials.at(m_tex[i].name).name;
+            m_surface[i] = FindSurface(material);
+            m_plain[i] = (m_surface[i] == SURFACE_STONE || material.find("Rust") != std::string::npos) &&
+                         !m_skytex[i] && material.find("_window") == std::string::npos &&
+                         material.find("_lamp") == std::string::npos && material.find("_sky") == std::string::npos;
+        }
 
     // Rendering stuff, if we are running as a server,
     // we can return now.

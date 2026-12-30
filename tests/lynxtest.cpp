@@ -8,6 +8,7 @@
 #include "GameObjItem.h"
 #include "GameZombie.h"
 #include "Settings.h"
+#include "Grime.h"
 #include "GameObjRocket.h"
 #include "GameObjThrown.h"
 #include "GameObjZombie.h"
@@ -2286,6 +2287,37 @@ static int CountEffects(CWorld* world, const std::string& name)
     return count;
 }
 
+// Cracks, stains and posters on the walls: the same for every player, not on windows
+static void TestGrime()
+{
+    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    {
+        CBSPLevel level;
+        CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
+        CGrime grime, same;
+        grime.Create(&level);
+        rand(); // has no influence
+        same.Create(&level);
+        const std::vector<CGrime::spot_t>& spots = grime.GetSpots();
+        CHECK(spots.size() > 100 && spots.size() == same.GetSpots().size());
+        int count[5] = {};
+        for(size_t i=0;i<spots.size() && i<same.GetSpots().size();i++)
+        {
+            const CGrime::spot_t& spot = spots[i];
+            CHECK(spot.pos == same.GetSpots()[i].pos && spot.type == same.GetSpots()[i].type);
+            CHECK(level.GetSurface(spot.pos, spot.normal) != SURFACE_WOOD);
+            CHECK(!spot.vertices.empty() && spot.vertices.size() % 3 == 0);
+            for(const draw_vertex_t& v : spot.vertices)
+                CHECK((v.pos - spot.pos).Abs() < spot.radius + 0.2f && v.u >= -0.001f && v.u <= 1.001f && v.v >= -0.001f && v.v <= 1.001f);
+            CHECK(spot.type != CGrime::POSTER || fabsf(spot.normal.y) < 0.3f);
+            CHECK(spot.type != CGrime::BLOOD || spot.normal.y > 0.3f || spot.normal.y < -0.3f);
+            count[spot.type]++;
+        }
+        for(const int n : count)
+            CHECK(n > 5);
+    }
+}
+
 // Every zombie has its own colors, but the same ones for every player
 static void TestZombieLooks()
 {
@@ -4160,6 +4192,7 @@ int main(int argc, char** argv)
         { "Player", TestPlayer },
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
+        { "Grime", TestGrime },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },
         { "Puddles", TestPuddles },

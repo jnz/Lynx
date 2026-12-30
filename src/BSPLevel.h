@@ -77,6 +77,9 @@ public:
     // The sky is a surface with "sky" in the name of its texture
     bool        IsSky(const uint32_t triangle) const { return m_skytex[m_triangle[triangle].tex]; }
 
+    // Concrete, bricks, asphalt or a rusty wall: dirt fits on it, unlike on a window or a lamp
+    bool        IsPlain(const uint32_t triangle) const { return m_plain[m_triangle[triangle].tex]; }
+
     unsigned int GetSkyTexture() const; // panorama, 0 = there is no sky
     uint32_t    GetTriangleCount() const { return m_trianglecount; }
     void        GetTriangle(const uint32_t triangle, vec3_t v[3]) const;
@@ -126,6 +129,7 @@ protected:
     bspbin_texture_t*   m_tex;
     std::vector<bool>   m_skytex; // for every texture
     std::vector<surface_t> m_surface; // for every texture
+    std::vector<bool>   m_plain;  // for every texture
     int*                m_texid;
     bspbin_node_t*      m_node;
     bspbin_triangle_t*  m_triangle;

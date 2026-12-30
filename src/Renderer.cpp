@@ -105,6 +105,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_movingsky = CLynx::cfg.GetVarAsInt("movingsky", 1);
     m_zombieeyes = CLynx::cfg.GetVarAsInt("zombieeyes", 1);
     m_eyetexture = 0;
+    m_grimeactive = CLynx::cfg.GetVarAsInt("grime", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -158,7 +159,7 @@ bool CRenderer::Init(int width, int height)
     // load the particle textures now, and not during the first explosion
     const char* fxtextures[] = { "smoke.tga", "fire.tga", "glow.tga", "blood.tga",
                                  "scorch.tga", "bullethole.tga", "embers.tga",
-                                 "dot.tga", "drop.tga", "bloodstain.tga" };
+                                 "dot.tga", "drop.tga", "bloodstain.tga", "grime.png" };
     for(const char* name : fxtextures)
         m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + name);
     m_eyetexture = m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + "glow.tga");
@@ -1044,6 +1045,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     // Particle Draw
     CDraw::SetMatrix(projection * m);
+    if(m_grimeactive && world->GetBSP()->IsLoaded())
+        m_grime.Render(world->GetBSP(), frustum, campos, m_world->GetResourceManager());
     m_decals.Render(dt, world->GetBSP(), m_world->GetResourceManager());
     unsigned int depth = 0;
     if(m_post.IsActive())

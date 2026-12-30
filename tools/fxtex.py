@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Makes some small pictures of the game: python3 tools/fxtex.py (needs numpy, Pillow)
 
-fx/blood.tga is calculated. The others are made of our CC0 materials
+fx/blood.tga and fx/grime.png are calculated. The others are made of our CC0 materials
 (game/baselynx/material/README.txt): the structure for surfaces without a normal
 map, the cube behind the menu and the textures of the level testlvl.
 """
 import os
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 GAME = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'baselynx'))
 
@@ -39,8 +39,148 @@ def blood(size=256):
     save(Image.fromarray(np.dstack([np.clip(rgb, 0, 255), alpha*255]).astype('uint8'), 'RGBA'), 'fx', 'blood.tga')
 
 
+# fx/grime.png: 4x4 pictures, see src/Grime.cpp. The game multiplies the wall by
+# 2*color, so 128 is no change
+CELL = 256
+
+
+def clouds(rng, size):
+    """Smooth noise, size: of a spot in pixels"""
+    n = int(CELL/size) + 4
+    a = np.asarray(Image.fromarray(rng.normal(0, 1, (n, n)).astype('float32')).resize((int(n*size), int(n*size)), Image.BICUBIC))
+    a = a[int(size):int(size) + CELL, int(size):int(size) + CELL]
+    return (a - a.mean())/a.std()
+
+
+def cell(color, alpha):
+    """Nothing at the border, or the neighbours would be visible"""
+    y, x = np.mgrid[0:CELL, 0:CELL]
+    border = np.clip((np.minimum(np.minimum(x, y), np.minimum(CELL - 1 - x, CELL - 1 - y)) - 3)/6, 0, 1)
+    rgb = np.broadcast_to(np.asarray(color, float), (CELL, CELL, 3))
+    return np.dstack([np.clip(rgb, 0, 255), np.clip(alpha, 0, 1)*border*255]).astype('uint8')
+
+
+def crack(rng):
+    """Some branches that start in the middle and get thinner"""
+    scale = 3
+    image = Image.new('L', (CELL*scale, CELL*scale))
+    draw = ImageDraw.Draw(image)
+    todo = [(CELL*.5, CELL*.5, a + rng.normal(0, .3), 3.6, 105) for a in rng.uniform(0, 6.28) + np.array([0, 2.4, 3.9])]
+    while todo:
+        x, y, angle, width, length = todo.pop()
+        main = angle
+        while length > 0 and width > .5:
+            angle = main + rng.normal(0, .55)
+            step = rng.uniform(3, 9)
+            nx, ny = x + np.cos(angle)*step, y + np.sin(angle)*step
+            draw.line([x*scale, y*scale, nx*scale, ny*scale], fill=255, width=max(1, round(width*scale*rng.uniform(.6, 1.1))))
+            x, y = nx, ny
+            length -= step
+            width *= .965
+            if rng.random() < .13 and width > 1:
+                todo.append((x, y, main + rng.choice([-1, 1])*rng.uniform(.5, 1.2), width*.65, length*.6))
+    line = np.asarray(image.resize((CELL, CELL), Image.LANCZOS), float)/255
+    dirt = np.asarray(image.resize((CELL, CELL), Image.LANCZOS).filter(ImageFilter.GaussianBlur(5)), float)/255
+    return cell((26, 23, 20), np.maximum(line*.95, dirt*.9))
+
+
+def streaks(rng):
+    """Water that ran down the wall and left its dirt"""
+    y, x = np.mgrid[0:1:CELL*1j, 0:1:CELL*1j]
+    alpha = np.zeros((CELL, CELL))
+    for _ in range(26):
+        center, width, length = rng.normal(.5, .16), rng.uniform(.008, .05), rng.uniform(.3, .95)
+        way = center + .012*np.sin(y*rng.uniform(4, 14) + rng.uniform(0, 6))
+        profile = np.exp(-((x - way)/width)**2)*np.clip((length - y)/length, 0, 1)**.8
+        alpha = np.maximum(alpha, profile*rng.uniform(.35, .85))
+    alpha *= np.clip(y/.06, 0, 1)*np.clip(1 + .22*clouds(rng, 9), .3, 1.4)*np.clip((.5 - abs(x - .5))*8, 0, 1)
+    return cell((46, 40, 30), alpha)
+
+
+def stain(rng, color, strength):
+    """A dried puddle with a dark border"""
+    y, x = np.mgrid[-1:1:CELL*1j, -1:1:CELL*1j]
+    d = np.hypot(x, y) + .13*clouds(rng, 72) + .045*clouds(rng, 21)
+    inside = np.clip((.68 - d)*9, 0, 1)
+    ring = np.exp(-((d - .60)/.055)**2)
+    alpha = (inside*.55 + ring*.35)*np.clip(1 + .25*clouds(rng, 12), .4, 1.5)*strength
+    return cell(color, alpha*np.clip((.97 - np.maximum(abs(x), abs(y)))*8, 0, 1))
+
+
+def poster(rng, paper, draw):
+    """Old paper on the wall: torn border, folds and dirt"""
+    size = 1024
+    image = Image.new('RGB', (size, size), paper)
+    draw(ImageDraw.Draw(image), size)
+    rgb = np.asarray(image.resize((CELL, CELL), Image.LANCZOS), float)
+    light = 1 + .05*clouds(rng, 6) - .13*np.clip(clouds(rng, 54), 0, 2)
+    y, x = np.mgrid[0:CELL, 0:CELL]
+    for fold in (x - CELL*.5, y - CELL*.34, y - CELL*.67):
+        light = light - .16*np.exp(-(fold/1.6)**2)
+    border = np.minimum(np.minimum(x, y), np.minimum(CELL - 1 - x, CELL - 1 - y)) + 2.5*clouds(rng, 12)
+    corner = rng.choice([0, CELL], 2) # torn off
+    border = np.minimum(border, np.hypot(x - corner[0], y - corner[1]) - rng.uniform(25, 60) + 5*clouds(rng, 15))
+    result = cell(rgb*light[..., None], np.clip((border - 9)/2.5, 0, 1)*.97)
+    return result
+
+
+def write(draw, y, text, size, color):
+    """Centered, with the font of the game (texture/font.png, see tools/font.py)"""
+    font = Image.open(os.path.join(GAME, 'texture', 'font.png')).getchannel('A')
+    widths = [float(w) for w in open(os.path.join(GAME, 'texture', 'font.txt'))]
+    x = 512 - sum(widths[ord(c) - 32] for c in text)*size/2
+    for c in text:
+        i = ord(c) - 32
+        glyph = font.crop((i % 16*64, i//16*64, i % 16*64 + 64, i//16*64 + 64)).resize((round(size), round(size)), Image.LANCZOS)
+        draw.bitmap((round(x - size*6/64), round(y - size/2)), glyph, fill=color)
+        x += widths[i]*size
+
+
+def curfew(draw, size):
+    draw.rectangle([90, 90, 934, 330], fill=(150, 30, 25))
+    write(draw, 210, 'CURFEW', 330, (235, 225, 200))
+    write(draw, 460, '8 PM - 6 AM', 250, (30, 28, 26))
+    write(draw, 660, 'STAY INSIDE', 230, (30, 28, 26))
+    write(draw, 840, 'LOCK YOUR DOORS', 160, (30, 28, 26))
+
+
+def missing(draw, size):
+    write(draw, 170, 'MISSING', 330, (30, 28, 26))
+    draw.rectangle([290, 290, 734, 740], fill=(120, 112, 98))
+    draw.ellipse([410, 350, 614, 600], fill=(48, 44, 40))
+    draw.pieslice([330, 590, 694, 960], 180, 360, fill=(48, 44, 40))
+    draw.rectangle([290, 741, 734, 960], fill=(205, 196, 170))
+    write(draw, 850, 'HAVE YOU SEEN HIM?', 170, (30, 28, 26))
+
+
+def evacuation(draw, size):
+    write(draw, 190, 'EVACUATION', 260, (235, 225, 200))
+    draw.polygon([(180, 440), (590, 440), (590, 330), (850, 530), (590, 730), (590, 620), (180, 620)], fill=(235, 225, 200))
+    write(draw, 850, 'SECTOR 7', 280, (235, 225, 200))
+
+
+def cinema(draw, size):
+    draw.ellipse([300, 120, 724, 544], fill=(190, 160, 90))
+    draw.polygon([(330, 620), (380, 330), (460, 440), (564, 440), (644, 330), (694, 620), (512, 760)], fill=(22, 18, 20))
+    for x in (445, 579):
+        draw.ellipse([x - 32, 520, x + 32, 556], fill=(230, 170, 40))
+    write(draw, 850, 'NIGHT OF THE LYNX', 170, (215, 190, 130))
+    write(draw, 940, 'NOW SHOWING', 90, (190, 160, 110))
+
+
+def grime():
+    rng = np.random.default_rng(11)
+    cells = [crack(rng) for _ in range(4)] + [streaks(rng) for _ in range(4)]
+    cells += [stain(rng, (38, 34, 28), .9), stain(rng, (30, 29, 30), 1.1), stain(rng, (48, 13, 9), 1.35), stain(rng, (50, 15, 10), 1.35)]
+    cells += [poster(rng, (205, 196, 170), curfew), poster(rng, (205, 196, 170), missing),
+              poster(rng, (52, 78, 92), evacuation), poster(rng, (70, 28, 26), cinema)]
+    picture = np.concatenate([np.concatenate(cells[i:i + 4], 1) for i in range(0, 16, 4)], 0)
+    save(Image.fromarray(picture, 'RGBA'), 'fx', 'grime.png')
+
+
 if __name__ == '__main__':
     blood()
+    grime()
     save(material('dirty_concrete', 'normal', 512), 'texture', 'normal.jpg')
     save(ImageOps.autocontrast(material('city_crate', 'color', 512).convert('L'), 1).convert('RGB'), 'menu', 'cube.jpg')
     save(material('damaged_plaster', 'color', 512), 'level', 'testlvl', 'paint.jpg')
