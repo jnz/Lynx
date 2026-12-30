@@ -159,6 +159,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_dimlampcount = glGetUniformLocation(m_program, "dimlampcount");
 
     m_fade = glGetUniformLocation(m_program, "fade");
+    m_closeup = glGetUniformLocation(m_program, "closeup");
     m_dye = glGetUniformLocation(m_program, "dye");
     m_dirt = glGetUniformLocation(m_program, "dirt");
     m_burnt = glGetUniformLocation(m_program, "burnt");
@@ -190,6 +191,8 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     glUniform1i(glGetUniformLocation(m_program, "shadowmap"), SHADER_TEXUNIT_SHADOW);
     glUniform1i(glGetUniformLocation(m_program, "ormmap"), SHADER_TEXUNIT_ORM);
     glUniform1i(glGetUniformLocation(m_program, "rainmap"), SHADER_TEXUNIT_RAINMAP);
+    glUniform1i(glGetUniformLocation(m_program, "materials"), SHADER_TEXUNIT_MATERIALS);
+    glUniform1i(m_closeup, -1);
     glUniform1f(m_texscale, 1.0f);
     glUniform1i(glGetUniformLocation(m_program, "bloom"), SHADER_TEXUNIT_BLOOM);
     glUniform1i(glGetUniformLocation(m_program, "scenedepth"), SHADER_TEXUNIT_SCENEDEPTH);
@@ -275,6 +278,11 @@ void CShader::SetDye(const float* top, const float* bottom) const
 void CShader::SetDirt(const float* dirt) const
 {
     glUniform4fv(m_dirt, 1, dirt);
+}
+
+void CShader::SetCloseUp(const int layer) const
+{
+    glUniform1i(m_closeup, layer);
 }
 
 void CShader::SetBurnt(const float black, const float heat) const

@@ -3,3 +3,6 @@ https://opengameart.org/content/male-city-zombie-ready-for-use-in-game-engines
 
 Skeleton, weights, movements (tools/zombie/animate.py) and the variants (pale, fat, burnt, armless) are our own, made
 with the scripts in tools/zombie. The skeleton and the animations of the download are not used.
+
+Close-up materials (material_*.jpg): pictures by Jan Zwiener, made with ChatGPT for this game, converted with
+tools/zombie/materials.py

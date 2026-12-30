@@ -12,7 +12,7 @@ Levels
 Models
   Weapons, items, player: made for Lynx, see tools/weapons/HOWTO.md and
     game/baselynx/model/player/sources.txt (hands and body: MakeHuman, CC0)
-  Zombies: game/baselynx/model/zombie/sources.txt (CC0)
+  Zombies: game/baselynx/model/zombie/sources.txt (CC0, close-up materials by Jan Zwiener)
 
 Materials: game/baselynx/material/README.txt (ambientCG and Poly Haven, CC0)
 Other pictures: tools/fxtex.py (made of these materials, or calculated)

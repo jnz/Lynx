@@ -220,6 +220,7 @@ private:
     std::vector<md5_mesh_t>  m_meshes;
     int     m_num_joints;
     int     m_num_meshes;
+    unsigned int m_closeup; // tiled materials of a zombie, see closeup.txt. 0 = none
 
     std::vector<std::pair<int, int> > m_muzzle; // vertices at the end of the barrel: mesh, index
     vec3_t m_bindmuzzle; // the same place before the animation

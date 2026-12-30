@@ -2,6 +2,7 @@
 
 #include <string>
 #include <map>
+#include <vector>
 #include "lynx.h"
 class CResourceManager;
 #include "Model.h"
@@ -42,6 +43,9 @@ public:
     // standard normal map, too.
     unsigned int GetGeneratedNormalMap(const std::string texname, const float strength=1.0f,
                                        const bool adddetail=false);
+    // Square pictures of the same size, one layer (GL_TEXTURE_2D_ARRAY) for each file.
+    // Returns 0 if a file is missing
+    unsigned int GetTextureArray(const std::string& name, const std::vector<std::string>& files);
     unsigned int GetFlatNormalMap(); // no structure at all
     void UnloadAllTextures();
 

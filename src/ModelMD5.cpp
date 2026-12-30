@@ -41,6 +41,7 @@ CModelMD5::CModelMD5(void)
 {
     m_num_joints = 0;
     m_num_meshes = 0;
+    m_closeup = 0;
     m_vao = 0;
     m_vbo = 0;
     m_vboindex = 0;
@@ -60,6 +61,7 @@ void CModelMD5::Unload()
 
     m_num_joints = 0;
     m_num_meshes = 0;
+    m_closeup = 0;
 
     // Delete animations
     std::map<animation_t, md5_anim_t*>::iterator animiter;
@@ -308,6 +310,11 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         pass.shader->SetDirt(state->look.dirt);
     if(state && state->burnt > 0.0f)
         pass.shader->SetBurnt(state->burnt, state->heat);
+    if(dyed && m_closeup)
+    {
+        glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_MATERIALS);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_closeup);
+    }
     pass.shader->SetSkeleton(m_skin.data(), m_num_joints);
     glBindVertexArray(m_vao);
 
@@ -329,6 +336,11 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         if(dyed)
         {
             const bool cloth = strstr(m_meshes[i].shader, "outfit") != NULL;
+            if(m_closeup)
+            {
+                const bool black = strstr(m_meshes[i].shader, "burnt") != NULL;
+                pass.shader->SetCloseUp(black ? ZOMBIE_BURNT : (cloth ? ZOMBIE_CLOTH : ZOMBIE_SKIN));
+            }
             pass.shader->SetDye(cloth ? state->look.shirt : state->look.skin, cloth ? state->look.pants : state->look.skin);
         }
         if(m_meshes[i].texorm)
@@ -348,6 +360,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
     if(dyed)
     {
         const md5_look_t none;
+        pass.shader->SetCloseUp(-1);
         pass.shader->SetDye(none.skin, none.skin);
         pass.shader->SetDirt(none.dirt);
     }
@@ -1152,6 +1165,16 @@ bool CModelMD5::Load(const char *path, CResourceManager* resman, bool loadtextur
     ReadAnimation(ANIMATION_FIRE_EMPTY,  CLynx::GetDirectory(path) + "fireempty.md5anim");
     ReadAnimation(ANIMATION_RELOAD_EMPTY, CLynx::GetDirectory(path) + "reloadempty.md5anim");
     FindMuzzle();
+
+    if(resman && loadtexture && CLynx::cfg.GetVarAsInt("pbr", 1) &&
+       (strstr(path, "zombie/") || strstr(path, "crawler/")))
+    {
+        std::vector<std::string> files;
+        for(const char* suffix : { ".jpg", "_bump.jpg" })
+            for(const char* name : { "skin", "flesh", "cloth", "burnt" }) // like zombie_material_t
+                files.push_back(CLynx::GetBaseDirModel() + "zombie/material_" + name + suffix);
+        m_closeup = resman->GetTextureArray("|zombie", files);
+    }
 
     return true;
 

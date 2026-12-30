@@ -25,6 +25,8 @@ out vec3 fragnormal;  // tangent space axes in eye space
 out vec3 fragtangent;
 out vec3 fragbitangent;
 out vec3 fragbindpos; // before the animation
+out vec3 fragbindnormal;
+out vec4 fragbindtangent;
 
 void main()
 {
@@ -49,6 +51,8 @@ void main()
 
     frageyepos = eyepos.xyz;
     fragbindpos = position;
+    fragbindnormal = normal;
+    fragbindtangent = tangent;
     fragnormal = n;
     fragtangent = t;
     fragbitangent = b;

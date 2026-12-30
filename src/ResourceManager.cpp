@@ -302,6 +302,56 @@ unsigned int CResourceManager::GetGeneratedNormalMap(const std::string texname, 
     return t.id;
 }
 
+unsigned int CResourceManager::GetTextureArray(const std::string& name, const std::vector<std::string>& files)
+{
+    if(IsServer() || files.empty())
+        return 0;
+
+    std::map<std::string, texture_t>::const_iterator iter = m_texmap.find(name);
+    if(iter != m_texmap.end())
+        return iter->second.id;
+
+    texture_t t;
+    t.path = name;
+    t.id = 0; // remember a failure too
+    std::vector<uint8_t> image;
+    int size = 0;
+    for(const std::string& file : files)
+    {
+        int width, height, channels;
+        uint8_t* data = LoadPixels(file, &width, &height, &channels, 4);
+        const bool ok = data && width == height && (size == 0 || size == width);
+        if(ok)
+        {
+            size = width;
+            for(int y=size-1;y>=0;y--) // OpenGL expects the bottom row first
+                image.insert(image.end(), data + 4*y*size, data + 4*(y + 1)*size);
+        }
+        else
+            fprintf(stderr, "Texture array: failed to load %s\n", file.c_str());
+        stbi_image_free(data);
+        if(!ok)
+        {
+            m_texmap[name] = t;
+            return 0;
+        }
+    }
+
+    t.width = t.height = size;
+    glGenTextures(1, &t.id);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, t.id);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, size, size, (int)files.size(), 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, image.data());
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    m_texmap[name] = t;
+    return t.id;
+}
+
 unsigned int CResourceManager::GetFlatNormalMap()
 {
     if(IsServer())

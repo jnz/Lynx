@@ -37,12 +37,23 @@ enum
     SHADER_TEXUNIT_DYNSHADOW, // one unit for each dynamic light
     SHADER_TEXUNIT_ORM = SHADER_TEXUNIT_DYNSHADOW + MAX_DYNLIGHTS, // PBR: ambient occlusion, roughness, metalness
     SHADER_TEXUNIT_RAINMAP,
+    SHADER_TEXUNIT_MATERIALS, // close-up of the skin and cloth of a zombie
 
     // Post processing and particles, not used together with the ones above
     SHADER_TEXUNIT_BLOOM = SHADER_TEXUNIT_NORMAL,
     SHADER_TEXUNIT_SCENEDEPTH = SHADER_TEXUNIT_NORMAL,
     SHADER_TEXUNIT_SKY = SHADER_TEXUNIT_LIGHTMAP, // puddles
     SHADER_TEXUNIT_FOGFLOW = SHADER_TEXUNIT_LIGHTMAP
+};
+
+// Layers of the close-up materials, same order as in closeup.txt. Behind them are the normal maps
+enum zombie_material_t
+{
+    ZOMBIE_SKIN = 0,
+    ZOMBIE_FLESH,
+    ZOMBIE_CLOTH,
+    ZOMBIE_BURNT,
+    ZOMBIE_MATERIALS
 };
 
 // A linked GLSL program. A shader doesn't need to have all of the uniforms,
@@ -73,6 +84,8 @@ public:
     // Colors above and below the belt and the dirt of a zombie, 4 floats each: see fshader.txt
     void SetDye(const float* top, const float* bottom) const;
     void SetDirt(const float* dirt) const;
+    // Layer in SHADER_TEXUNIT_MATERIALS, see zombie_material_t. -1: none
+    void SetCloseUp(const int layer) const;
     // Skin and cloth after a fire. black: 0..1, heat: 0..1, glowing cracks
     void SetBurnt(const float black, const float heat) const;
     // Hot end of a barrel. muzzle: before the animation, x is forward. glow: 0..1
@@ -117,6 +130,7 @@ private:
     int m_interp;
     int m_skinned;
     int m_fade;
+    int m_closeup;
     int m_dye, m_dirt, m_burnt, m_barrel, m_barrelsize;
     int m_wounds, m_woundcount, m_woundblood;
     int m_uselightmap;
