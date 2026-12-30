@@ -1340,6 +1340,17 @@ static void TestCommands()
     CHECK(!second.client.IsRunning() && second.client.GetDisconnectReason() == DISCONNECT_KICKED);
     CHECK(game.server.GetClientCount() == 1);
     CHECK(has(command(game.client, "map testlvl/level1"), "Next level") && game.svgame.GetNextLevel() == "testlvl/level1.lbsp");
+    // An empty name in the menu
+    for(const char* name : { "", "  " })
+    {
+        CLynx::cfg.AddLine(std::string("playername \"") + name + "\"");
+        CHECK(CLynx::cfg.GetVarAsStr("playername", "x") == name);
+        game.Run(55);
+        CHECK(game.client.IsInGame() && FindClient(game.server, "Player"));
+        CLynx::cfg.AddLine("playername \"Anna\"");
+        game.Run(55);
+        CHECK(FindClient(game.server, "Anna"));
+    }
     game.server.Shutdown(DISCONNECT_RESTART);
     for(int i=0;i<50 && game.client.IsRunning();i++)
     {

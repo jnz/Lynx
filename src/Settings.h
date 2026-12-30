@@ -41,6 +41,7 @@ public:
     static void        Set(const std::string& name, const std::string& value); // and save it
 
     static blood_t     GetBlood();
+    static std::string GetPlayerName(); // never empty, the server needs a name
 
     // Keys: a SDL scancode, or KEY_MOUSE + number of the mouse button. 0 = none
     static const int   KEY_MOUSE = 1000;

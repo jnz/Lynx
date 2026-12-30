@@ -130,7 +130,8 @@ std::string CMenu::GetSettingText(const menu_item_t& item) const
         return m_waitkey && &item == &m_menus[m_cur_menu].items[m_cursor] ? "press a key ..." :
                CSettings::GetKeyName(CSettings::GetKey((action_t)item.action));
     if(item.fieldid == "playername")
-        return CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
+        return &item == &m_menus[m_cur_menu].items[m_cursor] ? CLynx::cfg.GetVarAsStr(item.fieldid, "") : // may be empty while typing
+               CSettings::GetPlayerName();
     if(item.fieldid == "volume")
         return "< " + std::to_string(GetPercent(item.fieldid, 80)) + " % >";
     if(item.fieldid == "fov")
@@ -805,7 +806,7 @@ void CMenu::TextInput(const char* text)
 
     if(item.type == MENU_SETTING && item.fieldid == "playername")
     {
-        std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
+        std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "");
         for(; *text; text++) // the config file does not like " and #
             if(*text >= 32 && *text <= 126 && *text != '"' && *text != '#' && name.length() < MAX_PLAYER_NAME)
                 name += *text;
@@ -841,8 +842,8 @@ void CMenu::KeyBackspace()
 
     if(item.type == MENU_SETTING && item.fieldid == "playername")
     {
-        const std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "unnamed");
-        if(name.length() > 1) // the server needs a name
+        const std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "");
+        if(!name.empty()) // see CSettings::GetPlayerName for an empty name
             CSettings::Set(item.fieldid, name.substr(0, name.length()-1));
         return;
     }

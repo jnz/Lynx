@@ -179,7 +179,7 @@ void CClient::Update(const float dt, const uint32_t ticks)
     m_wasingame = true;
     m_stats.Update(ticks, m_client->totalReceivedData, m_client->totalSentData,
                    m_client->totalReceivedPackets, m_client->totalSentPackets);
-    const std::string playername = CLynx::cfg.GetVarAsStr("playername", "unnamed");
+    const std::string playername = CSettings::GetPlayerName();
     if(m_inputactive && playername != m_playername) // changed, and the menu is closed
     {
         m_playername = playername;
@@ -322,7 +322,7 @@ void CClient::SendChallenge()
 {
     CStream stream;
     stream.SetSize(1024);
-    m_playername = CLynx::cfg.GetVarAsStr("playername", "unnamed");
+    m_playername = CSettings::GetPlayerName();
 
     CNetMsg::WriteHeader(&stream, NET_MSG_CLIENT_CHALLENGE);
     stream.WriteString(m_playername.substr(0, 200));

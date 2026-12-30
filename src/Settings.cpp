@@ -118,6 +118,12 @@ blood_t CSettings::GetBlood()
     return (blood_t)std::max((int)BLOOD_NONE, std::min(CLynx::cfg.GetVarAsInt("blood", BLOOD_NORMAL, true), (int)BLOOD_NORMAL));
 }
 
+std::string CSettings::GetPlayerName()
+{
+    const std::string name = CLynx::cfg.GetVarAsStr("playername", "");
+    return name.find_first_not_of(' ') == std::string::npos ? "Player" : name;
+}
+
 void CSettings::UpdateKeys()
 {
     for(int i=0;i<ACTION_COUNT;i++)

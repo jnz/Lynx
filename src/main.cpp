@@ -801,7 +801,7 @@ std::string connectioncommand(const std::string& cmd, const std::string& value)
             return "This name is too long";
         if(name != "")
             CSettings::Set("playername", name); // the client tells it the server
-        return "Your name is " + CLynx::cfg.GetVarAsStr("playername", "unnamed");
+        return "Your name is " + CSettings::GetPlayerName();
     }
     if(cmd == "password")
     {
