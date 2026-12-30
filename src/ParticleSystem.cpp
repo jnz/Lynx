@@ -154,6 +154,11 @@ void CParticleSystem::Update(const float dt, const uint32_t ticks, const vec3_t&
         p.vel.y -= p.gravity*dt;
         p.vel *= expf(-p.drag*dt);
         p.origin += p.vel*dt;
+        if(p.bounce > 0.0f && p.origin.y < p.floor && p.vel.y < 0.0f)
+        {
+            p.origin.y = p.floor;
+            p.vel = vec3_t(p.vel.x*0.7f, -p.vel.y*p.bounce, p.vel.z*0.7f);
+        }
         p.rotation += p.rotationspeed*dt;
         m_particles[alive++] = p;
     }

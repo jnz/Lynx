@@ -77,6 +77,17 @@ static std::map<std::string, material_t> LoadMaterials(const std::string& path)
     return materials;
 }
 
+static surface_t FindSurface(const std::string& material)
+{
+    for(const char* metal : { "metal", "Rust", "_vent", "_grate" })
+        if(material.find(metal) != std::string::npos)
+            return SURFACE_METAL;
+    for(const char* wood : { "planks", "_crate" })
+        if(material.find(wood) != std::string::npos)
+            return SURFACE_WOOD;
+    return SURFACE_STONE;
+}
+
 static level_lights_t LoadLights(const std::string& path)
 {
     level_lights_t result;
@@ -361,6 +372,11 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
 
     m_filename = file;
     LoadLadders(CLynx::GetDirectory(file) + "ladders.txt");
+    const std::map<std::string, material_t> materials = LoadMaterials(CLynx::GetDirectory(file) + "materials.txt");
+    m_surface.assign(m_texcount, SURFACE_STONE);
+    for(i=0;i<m_texcount;i++)
+        if(materials.count(m_tex[i].name))
+            m_surface[i] = FindSurface(materials.at(m_tex[i].name).name);
 
     // Rendering stuff, if we are running as a server,
     // we can return now.
@@ -381,7 +397,6 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     }
 
     m_lights = LoadLights(CLynx::GetDirectory(file) + "lights.txt");
-    const std::map<std::string, material_t> materials = LoadMaterials(CLynx::GetDirectory(file) + "materials.txt");
 
     uint32_t vertexindex = 0;
     for(i=0;i<m_texcount;i++)
@@ -567,6 +582,22 @@ bspbin_spawn_t CBSPLevel::GetRandomSpawnPoint() const
     if(m_spawnpointcount < 1)
         return s_spawn_default;
     return m_spawnpoint[rand()%m_spawnpointcount];
+}
+
+surface_t CBSPLevel::GetSurface(const vec3_t& pos, const vec3_t& normal) const
+{
+    for(uint32_t i=0;i<m_trianglecount;i++)
+    {
+        const vec3_t a = m_vertex[m_triangle[i].v[0]].v - pos;
+        const vec3_t b = m_vertex[m_triangle[i].v[1]].v - pos;
+        const vec3_t c = m_vertex[m_triangle[i].v[2]].v - pos;
+        const vec3_t n = ((b-a) ^ (c-a)).Normalized();
+        if(n*normal < 0.7f || fabsf(a*n) > 0.15f)
+            continue;
+        if((a ^ b)*n >= 0.0f && (b ^ c)*n >= 0.0f && (c ^ a)*n >= 0.0f)
+            return m_surface[m_triangle[i].tex];
+    }
+    return SURFACE_STONE;
 }
 
 void CBSPLevel::GetTrianglesInBox(const vec3_t& pos, const vec3_t axis[3], const float half[3],

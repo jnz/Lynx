@@ -1078,7 +1078,19 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
         decal_t decal;
         if(obj->GetParticleSystem()->TakeDecal(obj->GetOrigin(), &decal))
+        {
             m_decals.Add(world->GetBSP(), decal);
+            if(decal.type == decal_t::BULLETHOLE)
+            {
+                bsp_sphere_trace_t trace;
+                trace.start = decal.pos + decal.normal*0.3f; // in front of the wall
+                trace.dir = vec3_t(0.0f, -20.0f, 0.0f);
+                trace.radius = 0.01f;
+                world->GetBSP()->TraceSphere(&trace);
+                obj->GetParticleSystem()->HitSurface(obj->GetOrigin(), world->GetBSP()->GetSurface(decal.pos, decal.normal),
+                                                     trace.start.y + trace.dir.y*std::min(trace.f, 1.0f));
+            }
+        }
         wounds_t wounds;
         if(obj->GetParticleSystem()->TakeWounds(&wounds))
             AddWounds(world, obj->GetOrigin(), wounds);

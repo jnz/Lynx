@@ -20,6 +20,9 @@ struct bsp_sphere_trace_t
     bool    sky; // is the impact plane the sky
 };
 
+// What is a wall made of? See materials.txt, everything is stone without it
+enum surface_t { SURFACE_STONE = 0, SURFACE_METAL, SURFACE_WOOD };
+
 struct bsp_texture_batch_t
 {
     uint32_t start; // vertex index start
@@ -67,6 +70,9 @@ public:
     // out: 3 vertices for each triangle
     void        GetTrianglesInBox(const vec3_t& pos, const vec3_t axis[3], const float half[3],
                                   std::vector<vec3_t>* out) const;
+
+    // Surface at a point on a wall with this normal
+    surface_t   GetSurface(const vec3_t& pos, const vec3_t& normal) const;
 
     // The sky is a surface with "sky" in the name of its texture
     bool        IsSky(const uint32_t triangle) const { return m_skytex[m_triangle[triangle].tex]; }
@@ -119,6 +125,7 @@ protected:
     plane_t*            m_plane;
     bspbin_texture_t*   m_tex;
     std::vector<bool>   m_skytex; // for every texture
+    std::vector<surface_t> m_surface; // for every texture
     int*                m_texid;
     bspbin_node_t*      m_node;
     bspbin_triangle_t*  m_triangle;

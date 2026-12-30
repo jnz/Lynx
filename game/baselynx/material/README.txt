@@ -9,6 +9,10 @@ Every folder contains three files:
 The files have to be baseline JPEGs (not progressive). The level file
 "materials.txt" says where a material is used.
 
+The name also says what happens when a bullet hits it: "metal", "Rust", "_vent" and
+"_grate" are metal (sparks), "planks" and "_crate" are wood (splinters), everything
+else is stone (dust).
+
 All materials are published under the CC0 license (public domain):
 - Tiles141, Bricks108A (brighter), Rust004 (darker): https://ambientcg.com
 - marble_01, damaged_plaster, red_brick_03, asphalt_02, cracked_concrete_wall,

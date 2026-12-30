@@ -2286,6 +2286,38 @@ static int CountEffects(CWorld* world, const std::string& name)
     return count;
 }
 
+static void TestSurfaces()
+{
+    CBSPLevel level;
+    CHECK(level.Load(CLynx::GetBaseDirLevel() + "urban2/urban2.lbsp", NULL));
+    int count[3] = {};
+    for(uint32_t i=0;i<level.GetTriangleCount();i++)
+    {
+        vec3_t v[3];
+        level.GetTriangle(i, v);
+        const vec3_t normal = ((v[1]-v[0]) ^ (v[2]-v[0])).Normalized();
+        count[level.GetSurface((v[0]+v[1]+v[2])*(1.0f/3.0f), normal)]++;
+    }
+    CHECK(count[SURFACE_STONE] > 100 && count[SURFACE_METAL] > 100 && count[SURFACE_WOOD] > 20);
+    CHECK(level.GetSurface(vec3_t(0.0f, 5000.0f, 0.0f), vec3_t::yAxis) == SURFACE_STONE);
+
+    // Sparks on metal, they stay above the floor. No sparks on wood
+    CWorld world;
+    const vec3_t pos(0.0f, 1.0f, 0.0f);
+    int particles[3];
+    for(const surface_t surface : { SURFACE_STONE, SURFACE_METAL, SURFACE_WOOD })
+    {
+        const std::unique_ptr<CParticleSystem> hit(CParticleSystem::CreateSystem("dust", PROPERTYMAP(), world.GetResourceManager(), pos));
+        CHECK(hit->GetParticleCount() == 0);
+        hit->HitSurface(pos, surface, 0.0f);
+        particles[surface] = hit->GetParticleCount();
+        for(int i=0;i<150;i++)
+            hit->Update(0.01f, 0, pos, false);
+        CHECK(hit->GetParticleCount() == 0);
+    }
+    CHECK(particles[SURFACE_METAL] > particles[SURFACE_STONE] && particles[SURFACE_STONE] >= particles[SURFACE_WOOD]);
+}
+
 static void TestPuddles()
 {
     const char* levels[] = { "urban/urban.lbsp", "urban2/urban2.lbsp", "testlvl/level1.lbsp" };
@@ -4082,6 +4114,7 @@ int main(int argc, char** argv)
         { "Player", TestPlayer },
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
+        { "Surfaces", TestSurfaces },
         { "Puddles", TestPuddles },
         { "Stairs", TestStairs },
         { "WallFall", TestWallFall },

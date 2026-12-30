@@ -7,6 +7,7 @@
 #include <vector>
 #include "ResourceManager.h"
 #include "Shader.h"
+#include "BSPLevel.h"
 
 /*
  * The basic principle is, that the server creates a particlesystem
@@ -90,6 +91,8 @@ struct particle_t
         drag = 0.0f;
         rotation = rotationspeed = 0.0f;
         streak = 0.0f;
+        bounce = 0.0f;
+        floor = 0.0f;
     }
 
     int     layer;          // index of particle_layer_t
@@ -106,6 +109,8 @@ struct particle_t
     float   rotation;       // in [rad]
     float   rotationspeed;
     float   streak;         // > 0: stretched along the velocity (sparks), in [s]
+    float   bounce;         // > 0: part of the speed that is left after hitting the floor
+    float   floor;          // height of it
 };
 
 typedef std::map<std::string, float> PROPERTYMAP;
@@ -134,6 +139,10 @@ public:
 
     // Where is the air hot? Adds to the list
     virtual void GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const {}
+
+    // A bullet has hit something at ownerpos. Called before the first Update
+    // floor: height of the floor below
+    virtual void HitSurface(const vec3_t& ownerpos, const surface_t surface, const float floor) {}
 
     // Does this particle system leave a mark on the wall? This is only true for
     // the first call, so there is only one mark.

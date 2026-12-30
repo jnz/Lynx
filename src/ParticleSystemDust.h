@@ -8,6 +8,8 @@ public:
     CParticleSystemDust(const PROPERTYMAP& properties, CResourceManager* resman, const vec3_t& ownerpos);
     ~CParticleSystemDust(void);
 
+    void HitSurface(const vec3_t& ownerpos, const surface_t surface, const float floor);
+
     static std::string GetConfigString(const vec3_t& dir);
 
 protected:
@@ -15,4 +17,5 @@ protected:
 
 private:
     vec3_t m_dir; // away from the wall
+    int    m_dust, m_splinter, m_glow; // layers
 };
