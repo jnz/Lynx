@@ -14,7 +14,7 @@
 // VBO index buffer?
 typedef uint32_t vertexindex_t; // if you change this, change MY_GL_VERTEXINDEX_TYPE too
 #define MY_GL_VERTEXINDEX_TYPE  GL_UNSIGNED_INT
-#define BUFFER_OFFSET(i)    ((char *)NULL + (i)) // VBO Index Access
+#define BUFFER_OFFSET(i)    ((const void *)(uintptr_t)(i)) // VBO Index Access
 
 #pragma pack(push, 1) // manual padding
 

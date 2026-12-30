@@ -259,7 +259,7 @@ bool matrix_t::Inverse(matrix_t* out)
 
     det = ( - det3_201_123 * m[3][0] + det3_201_023 * m[3][1] - det3_201_013 * m[3][2] + det3_201_012 * m[3][3] );
 
-    if(fabsf(det) < lynxmath::EPSILON)
+    if(fabs(det) < lynxmath::EPSILON)
         return false;
 
     invDet = 1.0f / det;

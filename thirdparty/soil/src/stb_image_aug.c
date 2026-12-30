@@ -2275,7 +2275,7 @@ static int parse_png_file(png *z, int scan, int req_comp)
                if (!(s->img_n & 1)) return e("tRNS with alpha","Corrupt PNG");
                if (c.length != (uint32) s->img_n*2) return e("bad tRNS len","Corrupt PNG");
                has_trans = 1;
-               for (k=0; k < s->img_n; ++k)
+               for (k=0; k < s->img_n && k < 3; ++k) // img_n is 1 or 3 here
                   tc[k] = (uint8) get16(s); // non 8-bit images will be larger
             }
             break;
@@ -2819,6 +2819,12 @@ static stbi_uc *tga_load(stbi *s, int *x, int *y, int *comp, int req_comp)
 	if( tga_indexed )
 	{
 		tga_bits_per_pixel = tga_palette_bits;
+		//	raw_data has only space for 4 bytes
+		if( (tga_bits_per_pixel != 8) && (tga_bits_per_pixel != 16) &&
+			(tga_bits_per_pixel != 24) && (tga_bits_per_pixel != 32) )
+		{
+			return NULL;
+		}
 	}
 
 	//	tga info

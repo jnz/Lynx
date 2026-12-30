@@ -22,7 +22,7 @@ static const vec3array g_bytedirs[NUMVERTEXNORMALS] = // quake 2 normal table
 #define MD2_FILE_MAGIC  844121161
 #define MD2_FILE_VER    8
 
-#define BUFFER_OFFSET(i)    ((char *)NULL + (i)) // VBO Index Access
+#define BUFFER_OFFSET(i)    ((const void *)(uintptr_t)(i)) // VBO Index Access
 
 // structs with _file_ in name are packed to match the layout in the file
 #pragma pack(push, 1)
