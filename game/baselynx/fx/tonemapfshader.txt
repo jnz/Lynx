@@ -4,12 +4,20 @@
 
 uniform sampler2D tex;
 uniform sampler2D bloom;
+uniform vec3 film; // x: strength of the film look, y: 0..1 the player is badly hurt, z: time in s
 
 in vec2 fragtexcoord;
 out vec4 fragcolor;
 
 // Everything below this value is not changed, the range above is compressed
 const float SHOULDER = 0.8;
+
+float Hash(vec3 p)
+{
+    p = fract(p*0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y)*p.z);
+}
 
 void main()
 {
@@ -21,5 +29,28 @@ void main()
 
     vec3 x = (c - SHOULDER)/(1.0 - SHOULDER);
     vec3 compressed = SHOULDER + (1.0 - SHOULDER) * x/(1.0 + max(x, 0.0));
-    fragcolor = vec4(mix(c, compressed, greaterThan(c, vec3(SHOULDER))), 1.0);
+    c = mix(c, compressed, greaterThan(c, vec3(SHOULDER)));
+
+    vec2 p = fragtexcoord*2.0 - 1.0;
+    float corner = 0.5*dot(p, p); // 1 in the corners
+    float brightness = dot(c, vec3(0.30, 0.59, 0.11));
+    if(film.x > 0.0)
+    {
+        // Cold shadows, warm lights, darker corners
+        vec3 graded = c*mix(vec3(0.92, 0.99, 1.10), vec3(1.04, 1.00, 0.93), smoothstep(0.05, 0.55, brightness));
+        graded *= 1.0 - 0.30*corner*corner;
+        // The noise also hides the steps between the dark colors of the fog
+        float noise = Hash(vec3(gl_FragCoord.xy, floor(film.z*24.0))) - 0.5;
+        graded += noise*(0.012 + 0.02*sqrt(max(brightness, 0.0))*(1.0 - min(brightness, 1.0)));
+        c = mix(c, graded, film.x);
+    }
+    if(film.y > 0.0)
+    {
+        // Less color, and the view gets narrow with every heartbeat
+        float t = fract(film.z*1.15);
+        float beat = exp(-9.0*t) + 0.6*exp(-9.0*fract(t + 0.78));
+        c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), 0.65*film.y);
+        c *= 1.0 - film.y*(0.45 + 0.25*min(beat, 1.0))*smoothstep(0.15, 1.0, corner);
+    }
+    fragcolor = vec4(c, 1.0);
 }

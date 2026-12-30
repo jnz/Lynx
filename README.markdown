@@ -98,6 +98,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *netgraph*: 1 = state of the connection: ping, lost packets, traffic, size of
   the snapshots (red: lost, yellow: late), interpolation and lag compensation
 - *puddles*: 1 = water on the floor with reflections (needs *hdr*), 0 = off
+- *dust*: 1 = dust in the air, visible in the light of the lamps (needs *hdr*), 0 = off
+- *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
+  color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting
 
 The sounds are made by *tools/sounds.py* from free recordings (CC0), see

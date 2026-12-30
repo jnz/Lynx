@@ -14,6 +14,7 @@
 #define PLANE_NEAR          0.1f
 #define PLANE_NEAR_WEAPON   0.01f   // the weapon is so close, we would see the inside
 #define PLANE_FAR           800.0f
+#define ROCKET_SPIN_TIME    800     // ms for one turn
 #define RENDERER_FOV        90.0f
 #define DYNLIGHT_NEAR       0.05f   // same value as in dynlight.txt
 #define DYNSHADOW_SIZE      512     // cube map size in pixel
@@ -88,6 +89,8 @@ CRenderer::CRenderer(CWorldClient* world)
     const int fog = CLynx::cfg.GetVarAsInt("volumetricfog", 2);
     m_fogsteps = fog <= 0 ? 0 : fog == 1 ? 16 : 32;
     m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
+    m_filmlook = CLynx::cfg.GetVarAsInt("filmlook", 1) ? 1.0f : 0.0f;
+    m_hurt = 0.0f;
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -117,6 +120,8 @@ bool CRenderer::Init(int width, int height)
         m_post.Shutdown(); // not critical, the game also works without it
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("puddles", 1) && !m_puddles.Init())
         m_puddles.Shutdown();
+    if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("dust", 1) && !m_dust.Init())
+        m_dust.Shutdown();
 
     // loading the crosshair
     std::string pathcross = CLynx::GetBaseDirTexture() + "crosshair.tga";
@@ -153,6 +158,7 @@ void CRenderer::Shutdown()
 {
     m_post.Shutdown();
     m_puddles.Shutdown();
+    m_dust.Shutdown();
     m_shader.Unload();
     m_shadermd2.Unload();
     m_shadersky.Unload();
@@ -385,7 +391,15 @@ void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& vi
         if(blood == BLOOD_NONE)
             state->wounds.clear();
     }
-    obj->GetMesh()->Render(obj->GetMeshState(), pass, view * GetModelMatrix(obj));
+    matrix_t model = GetModelMatrix(obj);
+    if(obj->GetResource().find("rocket/rocket.md5mesh") != std::string::npos)
+    {
+        // Spin around the long axis. Only for the eye, the server does not know it
+        matrix_t spin;
+        spin.SetRotationZ(-360.0f*(CLynxSys::GetTicks() % ROCKET_SPIN_TIME)/ROCKET_SPIN_TIME);
+        model = model * spin;
+    }
+    obj->GetMesh()->Render(obj->GetMeshState(), pass, view * model);
     DrawWeapon(obj, pass, view);
 }
 
@@ -953,6 +967,15 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             setspot(fog);
             m_post.EndFog(PLANE_NEAR, PLANE_FAR);
         }
+        if(m_dust.IsActive() && levellights.active)
+        {
+            const CShader& dust = m_dust.Begin(projection, m, m_width, m_height);
+            dust.SetFog(levellights.fogcolor, 0.0f, 0, m_time, 0.0f);
+            dust.SetDynLights(dynlights, dynlightcount, viewinverse);
+            dust.SetShadowMatrix(shadowmatrix * viewinverse);
+            setspot(dust);
+            m_dust.End();
+        }
         CDraw::SetSoftDepth(depth, PLANE_NEAR, PLANE_FAR);
     }
     glDepthMask(false);
@@ -1089,7 +1112,11 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     glActiveTexture(GL_TEXTURE0);
 
     if(m_post.IsActive())
-        m_post.End();
+    {
+        const float hurt = std::max(0.0f, std::min(1.0f - (playerhud.health - 10)/30.0f, 1.0f)); // below 40
+        m_hurt += (hurt - m_hurt)*std::min(4.0f*dt, 1.0f);
+        m_post.End(m_filmlook, m_filmlook > 0.0f ? m_hurt : 0.0f, m_time);
+    }
 
     // Draw HUD
     glDisable(GL_DEPTH_TEST);

@@ -1,0 +1,12 @@
+#version 330 core
+
+// Dust in the air, see dustvshader.txt
+
+flat in vec3 dustcolor;
+out vec4 fragcolor;
+
+void main()
+{
+    vec2 p = gl_PointCoord*2.0 - 1.0;
+    fragcolor = vec4(dustcolor*max(1.0 - dot(p, p), 0.0), 0.0);
+}

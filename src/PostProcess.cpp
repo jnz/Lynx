@@ -251,7 +251,7 @@ void CPostProcess::EndFog(const float nearplane, const float farplane) const
     glEnable(GL_DEPTH_TEST);
 }
 
-void CPostProcess::End() const
+void CPostProcess::End(const float filmlook, const float hurt, const float time) const
 {
     if(m_msfbo) // mix the samples
     {
@@ -297,6 +297,7 @@ void CPostProcess::End() const
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, m_width, m_height);
     m_shadertonemap.Bind();
+    m_shadertonemap.SetFilm(filmlook, hurt, time);
     glBindTexture(GL_TEXTURE_2D, m_color);
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_BLOOM);
     glBindTexture(GL_TEXTURE_2D, m_bloom[0]);

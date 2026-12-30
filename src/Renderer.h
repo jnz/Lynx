@@ -8,6 +8,7 @@
 #include "Casings.h"
 #include "Gibs.h"
 #include "Puddles.h"
+#include "Dust.h"
 #include "Shader.h"
 #include "PostProcess.h"
 #include "Decals.h"
@@ -96,6 +97,9 @@ protected:
     CCasings     m_casings;
     void         EjectCasing(const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
     CPuddles     m_puddles;
+    CDust        m_dust;
+    float        m_filmlook;            // 0 = off
+    float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog
     float        m_occlusion;           // strength of the ambient occlusion
     float        m_time;                // in s

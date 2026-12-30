@@ -23,7 +23,7 @@ public:
     bool IsActive() const { return m_fbo != 0; }
 
     void Begin() const;
-    void End() const;
+    void End(const float filmlook, const float hurt, const float time) const; // see CShader::SetFilm
 
     // Smooth the edges of the geometry. Has to be set before Init.
     void SetSamples(int samples) { m_samples = samples; }

@@ -128,6 +128,7 @@ target_link_libraries(lynxcore PUBLIC
 add_executable(lynx3d
     src/Client.cpp
     src/Console.cpp
+    src/Dust.cpp
     src/Font.cpp
     src/main.cpp
     src/Menu.cpp
