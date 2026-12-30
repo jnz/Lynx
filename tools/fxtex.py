@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes some small pictures of the game: python3 tools/fxtex.py (needs numpy, Pillow)
 
-fx/blood.tga, fx/grime.png and fx/coals.png are calculated. The others are made of our CC0 materials
+fx/blood.tga, fx/grime.png, fx/coals.png and fx/litter.png are calculated. The others are made of our CC0 materials
 (game/baselynx/material/README.txt): the structure for surfaces without a normal
 map, the cube behind the menu and the textures of the level testlvl.
 """
@@ -193,10 +193,58 @@ def coals():
     save(Image.fromarray(picture, 'RGBA'), 'fx', 'coals.png')
 
 
+def newspaper(draw, size):
+    ink = (52, 50, 48)
+    write(draw, 90, 'THE DAILY LYNX', 190, ink)
+    draw.rectangle([50, 165, 974, 171], fill=ink)
+    write(draw, 270, 'DEAD RISE', 300, ink)
+    draw.rectangle([370, 400, 974, 720], fill=(104, 101, 95))
+    draw.ellipse([560, 450, 700, 610], fill=(66, 63, 60))
+    draw.pieslice([500, 590, 760, 850], 180, 360, fill=(66, 63, 60))
+    for x in (50, 370, 690):
+        for y in range(410 if x == 50 else 750, 980, 24): # too small to read
+            draw.rectangle([x, y, x + 284 - 97*(y*x % 3 == 1), y + 9], fill=(120, 117, 110))
+
+
+def note(draw, size):
+    for y in range(120, 1000, 62):
+        draw.rectangle([0, y, 1024, y + 4], fill=(150, 165, 185))
+    draw.rectangle([130, 0, 135, 1024], fill=(190, 120, 110))
+    for y in range(160, 720, 62):
+        draw.line([(170 + 26*i, y + (17*i*i + y) % 23) for i in range(18 + y % 11)], fill=(50, 55, 90), width=7)
+
+
+def leaf(rng, color, second):
+    y, x = np.mgrid[-1:1:CELL*1j, -1:1:CELL*1j]
+    spots = np.clip(.5 + .45*clouds(rng, 34), 0, 1)[..., None]
+    rgb = np.array(color)*(1 - spots) + np.array(second)*spots
+    veins = np.exp(-(x/.022)**2) + .6*np.exp(-(np.mod(y + .9*abs(x), .26) - .13)**2/.00022)*(abs(x) < .8)
+    light = 1 + .10*clouds(rng, 7) + .28*np.clip(veins, 0, 1)
+    dry = np.clip(1.25*clouds(rng, 14) - 1.6, 0, .7) # dark holes
+    return np.clip(1.35*rgb*(light*(1 - dry))[..., None], 0, 255).astype('uint8')
+
+
+def litter():
+    """Paper and leaves in the wind, 4x2 pictures without a border, see src/Litter.cpp"""
+    rng = np.random.default_rng(31)
+    cells = []
+    for paper, draw in ((( 176, 170, 152), newspaper), ((205, 196, 170), curfew), ((200, 194, 176), missing), ((196, 194, 184), note)):
+        image = Image.new('RGB', (1024, 1024), paper)
+        draw(ImageDraw.Draw(image), 1024)
+        rgb = np.asarray(image.resize((CELL, CELL), Image.LANCZOS), float)
+        light = 1 + .05*clouds(rng, 6) - .14*np.clip(clouds(rng, 50), 0, 2) - .10*np.clip(1 - abs(clouds(rng, 60))*9, 0, 1)
+        cells.append(np.clip(rgb*light[..., None], 0, 255).astype('uint8'))
+    cells += [leaf(rng, (128, 74, 30), (92, 54, 28)), leaf(rng, (160, 104, 34), (122, 62, 26)),
+              leaf(rng, (112, 90, 44), (84, 60, 34)), leaf(rng, (134, 50, 26), (90, 44, 26))]
+    picture = np.concatenate([np.concatenate(cells[i:i + 4], 1) for i in (0, 4)], 0)
+    save(Image.fromarray(picture, 'RGB'), 'fx', 'litter.png')
+
+
 if __name__ == '__main__':
     blood()
     grime()
     coals()
+    litter()
     save(material('dirty_concrete', 'normal', 512), 'texture', 'normal.jpg')
     save(ImageOps.autocontrast(material('city_crate', 'color', 512).convert('L'), 1).convert('RGB'), 'menu', 'cube.jpg')
     save(material('damaged_plaster', 'color', 512), 'level', 'testlvl', 'paint.jpg')

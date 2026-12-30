@@ -12,6 +12,7 @@
 #include "FogFlow.h"
 #include "Grime.h"
 #include "HotBarrel.h"
+#include "Litter.h"
 #include "GameObjRocket.h"
 #include "GameObjThrown.h"
 #include "GameObjZombie.h"
@@ -2431,6 +2432,81 @@ static void TestFogFlow()
     }
 }
 
+// Paper and leaves: on the floor, until there is wind, an explosion, somebody who walks or a fire
+static void TestLitter()
+{
+    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    {
+        CBSPLevel level;
+        CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
+        CLitter litter;
+        litter.Create(&level);
+        const std::vector<CLitter::piece_t>& pieces = litter.GetPieces();
+        CHECK(pieces.size() > 500);
+        int types[3] = {};
+        const auto onfloor = [&](const CLitter::piece_t& piece) {
+            bsp_sphere_trace_t trace;
+            trace.start = piece.pos + vec3_t(0.0f, 0.5f, 0.0f);
+            trace.dir = vec3_t(0.0f, -1.0f, 0.0f);
+            trace.radius = 0.01f;
+            level.TraceSphere(&trace);
+            return trace.f > 0.3f && trace.f < 0.7f;
+        };
+        for(const CLitter::piece_t& piece : pieces)
+        {
+            CHECK(piece.state == CLitter::LYING && piece.outside && onfloor(piece));
+            types[piece.type]++;
+        }
+        CHECK(types[CLitter::LEAF] > 0 && types[CLitter::NOTE] > 0 && types[CLitter::NEWSPAPER] > 0);
+
+        const auto count = [&](const CLitter::state_t state) {
+            return std::count_if(pieces.begin(), pieces.end(), [&](const CLitter::piece_t& piece) { return piece.state == state; });
+        };
+        // An explosion next to one of them
+        const vec3_t place = pieces[pieces.size()/2].pos;
+        const float dt = 0.016f;
+        litter.Move(dt, 0.0f, &level, place);
+        CHECK(pieces[pieces.size()/2].state == CLitter::LYING);
+        litter.AddBurst(place + vec3_t(0.5f, 0.5f, 0.0f), 6.0f);
+        CHECK(pieces[pieces.size()/2].state == CLitter::FLYING && pieces[pieces.size()/2].vel.y > 1.0f);
+
+        // Some minutes of wind: they fly, they land again and nothing leaves the level
+        int flying = 0;
+        float time = 0.0f;
+        for(;time<120.0f;time+=dt)
+        {
+            litter.Move(dt, time, &level, place);
+            flying = std::max(flying, (int)count(CLitter::FLYING));
+        }
+        CHECK(flying > 5);
+        int wrong = 0;
+        for(const CLitter::piece_t& piece : pieces)
+        {
+            CHECK(piece.pos.AbsSquared() < 1e7f && piece.rot.IsNormalized());
+            wrong += piece.state == CLitter::LYING && !onfloor(piece);
+        }
+        CHECK(wrong <= (int)pieces.size()/100);
+        CHECK(count(CLitter::GONE) < 10); // only the ones that burnt
+
+        // Nobody walks: nothing happens. Then somebody runs through them
+        const auto next = std::find_if(pieces.begin(), pieces.end(), [&](const CLitter::piece_t& piece) {
+            return piece.state == CLitter::LYING && (piece.pos - place).Abs() < 60.0f; });
+        CHECK(next != pieces.end());
+        litter.AddMotion(next->pos, vec3_t(0.5f, 0.0f, 0.0f), 1.3f, dt);
+        CHECK(next->state == CLitter::LYING);
+        for(int i=0;i<200 && next->state == CLitter::LYING;i++)
+            litter.AddMotion(next->pos, vec3_t(8.0f, 0.0f, 0.0f), 1.3f, dt);
+        CHECK(next->state == CLitter::FLYING && next->vel.x > 0.0f);
+
+        // Fire
+        const vec3_t fire = next->pos;
+        litter.AddFire(fire, 1.0f, dt);
+        for(int i=0;i<200;i++)
+            litter.Move(dt, time, &level, place);
+        CHECK(next->state == CLitter::GONE);
+    }
+}
+
 // After a fire: black floor, coals that go out one after another, and black bodies
 static void TestCoals()
 {
@@ -4370,6 +4446,7 @@ int main(int argc, char** argv)
         { "HotBarrel", TestHotBarrel },
         { "GroundFog", TestGroundFog },
         { "FogFlow", TestFogFlow },
+        { "Litter", TestLitter },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },

@@ -13,6 +13,7 @@
 #include "Grime.h"
 #include "FogFlow.h"
 #include "Haze.h"
+#include "Litter.h"
 #include "HotBarrel.h"
 #include "Shader.h"
 #include "PostProcess.h"
@@ -106,6 +107,9 @@ protected:
     CPuddles     m_puddles;
     CDust        m_dust;
     CHaze        m_haze;
+    CLitter      m_litter;
+    int          m_litteractive;        // on/off switch
+    void         MoveLitter(CWorld* world, const CFrustum& frustum, const vec3_t& campos, const float dt);
     CGrime       m_grime;
     int          m_grimeactive;         // on/off switch
     CCoals       m_coals;

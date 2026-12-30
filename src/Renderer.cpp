@@ -41,6 +41,7 @@ static const matrix_t g_shadowBias(0.5f, 0.0f, 0.0f, 0.5f,
                                    0.0f, 0.0f, 0.5f, 0.5f,
                                    0.0f, 0.0f, 0.0f, 1.0f);
 
+#define LITTER_DIST         60.0f   // nobody beyond this distance moves the paper on the street
 #define FOGFLOW_DIST        45.0f   // nobody beyond this distance moves the ground fog
 
 // Eyes of the zombies, see DrawEyes
@@ -109,6 +110,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_zombieeyes = CLynx::cfg.GetVarAsInt("zombieeyes", 1);
     m_eyetexture = 0;
     m_grimeactive = CLynx::cfg.GetVarAsInt("grime", 1);
+    m_litteractive = CLynx::cfg.GetVarAsInt("litter", 1);
     m_embers = CLynx::cfg.GetVarAsInt("embers", 1);
     m_hotbarrelactive = CLynx::cfg.GetVarAsInt("hotbarrel", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
@@ -166,7 +168,7 @@ bool CRenderer::Init(int width, int height)
     // load the particle textures now, and not during the first explosion
     const char* fxtextures[] = { "smoke.tga", "fire.tga", "glow.tga", "blood.tga",
                                  "scorch.tga", "bullethole.tga", "embers.tga",
-                                 "dot.tga", "drop.tga", "bloodstain.tga", "grime.png", "coals.png" };
+                                 "dot.tga", "drop.tga", "bloodstain.tga", "grime.png", "coals.png", "litter.png" };
     for(const char* name : fxtextures)
         m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + name);
     m_eyetexture = m_world->GetResourceManager()->GetTexture(CLynx::GetBaseDirFX() + "glow.tga");
@@ -188,6 +190,7 @@ void CRenderer::Shutdown()
     m_dust.Shutdown();
     m_haze.Shutdown();
     m_fogflow.Shutdown();
+    m_litter.Shutdown();
     m_shader.Unload();
     m_shadermd2.Unload();
     m_shadersky.Unload();
@@ -489,6 +492,27 @@ void CRenderer::DrawWeapon(CObj* obj, const render_pass_t& pass, const matrix_t&
     matrix_t matrix;
     if(GetWeaponMatrix(obj, &model, &matrix))
         model->RenderWeapon(pass, view * matrix);
+}
+
+// Wind, bodies and fire. Explosions are added when their decal is drawn
+void CRenderer::MoveLitter(CWorld* world, const CFrustum& frustum, const vec3_t& campos, const float dt)
+{
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        CObj* obj = (*iter).second;
+        const vec3_t pos = obj->GetOrigin();
+        if((pos - campos).AbsSquared() > LITTER_DIST*LITTER_DIST)
+            continue;
+        fuel_t fuel;
+        if(obj->GetParticleSystem() && obj->GetParticleSystem()->GetFuel(pos, &fuel))
+            m_litter.AddFire(fuel.pos, fuel.amount, dt);
+        if(!obj->GetMesh() || (obj->GetFlags() & (OBJ_FLAGS_GHOST|OBJ_FLAGS_ITEM|OBJ_FLAGS_BODY)))
+            continue;
+        const bool projectile = obj->GetRadius() < 1.0f;
+        m_litter.AddMotion(pos - vec3_t(0.0f, obj->GetRadius(), 0.0f), obj->GetVel(), projectile ? 3.5f : 1.3f, dt);
+    }
+    m_litter.Move(dt, m_time, world->GetBSP(), campos);
+    m_litter.Restore(frustum, campos);
 }
 
 // Everything that can move the ground fog
@@ -1096,6 +1120,12 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     DrawScene(frustum, world, localctrlid, pass, m, false);
     m_gibs.RenderModels(pass, m, frustum);
     m_casings.Render(pass, m, frustum);
+    if(m_litteractive && world->GetBSP()->IsLoaded())
+    {
+        MoveLitter(world, frustum, campos, dt);
+        m_litter.Render(m_shader, m, frustum, campos, m_world->GetResourceManager());
+        m_shader.SetSpecular(m_specular);
+    }
 
     // Particle Draw
     CDraw::SetMatrix(projection * m);
@@ -1211,7 +1241,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             if(m_embers)
                 m_coals.Add(world->GetBSP(), decal);
             if(decal.type == decal_t::SCORCH && decal.places.empty())
+            {
                 m_fogflow.AddBurst(decal.pos, decal.size);
+                m_litter.AddBurst(decal.pos, decal.size);
+            }
             if(decal.type == decal_t::BULLETHOLE)
             {
                 bsp_sphere_trace_t trace;
