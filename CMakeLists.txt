@@ -94,6 +94,7 @@ add_library(lynxcore STATIC
     src/GameZombie.cpp
     src/Casings.cpp
     src/Gibs.cpp
+    src/HotBarrel.cpp
     src/Puddles.cpp
     src/LagCompensation.cpp
     src/lynxsys.cpp

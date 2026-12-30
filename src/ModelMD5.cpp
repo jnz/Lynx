@@ -323,6 +323,8 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         glBindTexture(GL_TEXTURE_2D, m_meshes[i].tex);
 
         pass.shader->SetMaterial(m_meshes[i].texorm != 0, 1.0f, 0.0f);
+        if(state && state->barrelglow > 0.0f) // not the hands
+            pass.shader->SetBarrel(m_bindmuzzle, IsWeaponMesh(m_meshes[i]) ? state->barrelglow : 0.0f);
         if(dyed)
         {
             const bool cloth = strstr(m_meshes[i].shader, "outfit") != NULL;
@@ -349,6 +351,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         pass.shader->SetDirt(none.dirt);
     }
     pass.shader->SetBurnt(0.0f, 0.0f);
+    pass.shader->SetBarrel(vec3_t::origin, 0.0f);
     pass.shader->SetMaterial(false, 1.0f, 0.0f);
 
     glBindVertexArray(0);
@@ -406,6 +409,9 @@ void CModelMD5::FindMuzzle()
                 else if(x > front - 0.5f)
                     m_muzzle.push_back(std::make_pair(i, j));
             }
+    m_bindmuzzle = vec3_t::origin;
+    for(const auto& vertex : m_muzzle)
+        m_bindmuzzle += GetVertex(m_meshes[vertex.first], vertex.second, m_baseSkel)*(1.0f/m_muzzle.size());
 }
 
 bool CModelMD5::GetMuzzle(const md5_state_t* state, vec3_t* pos) const

@@ -12,6 +12,7 @@
 #include "Dust.h"
 #include "Grime.h"
 #include "Haze.h"
+#include "HotBarrel.h"
 #include "Shader.h"
 #include "PostProcess.h"
 #include "Decals.h"
@@ -108,6 +109,8 @@ protected:
     int          m_grimeactive;         // on/off switch
     CCoals       m_coals;
     int          m_embers;              // on/off switch
+    CHotBarrel   m_hotbarrel;
+    int          m_hotbarrelactive;     // on/off switch
     float        m_filmlook;            // 0 = off
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog

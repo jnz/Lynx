@@ -108,6 +108,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_eyetexture = 0;
     m_grimeactive = CLynx::cfg.GetVarAsInt("grime", 1);
     m_embers = CLynx::cfg.GetVarAsInt("embers", 1);
+    m_hotbarrelactive = CLynx::cfg.GetVarAsInt("hotbarrel", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -170,6 +171,7 @@ bool CRenderer::Init(int width, int height)
         return false;
     m_gibs.Init(m_world->GetResourceManager());
     m_coals.Init(m_world->GetResourceManager());
+    m_hotbarrel.Init(m_world->GetResourceManager());
     m_casings.Init(m_world->GetResourceManager());
 
     return true;
@@ -899,8 +901,12 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     // Muzzle flash
     const CClientHUD& playerhud = m_world->m_hud;
+    m_hotbarrel.Cool(dt);
+    if(playerhud.health <= 0)
+        m_hotbarrel.Reset();
     if(playerhud.shots != m_lastshots)
     {
+        m_hotbarrel.Shoot(playerhud.weapon);
         m_muzzleflash = 1.0f;
         const port_t* port = port_t::Get(playerhud.weapon);
         m_ejecttime = port ? port->delay : 0.0f;
@@ -1208,6 +1214,14 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         m_trail->Update(dt, ticks, campos, false);
         systems.push_back(std::make_pair(0.2f, m_trail.get()));
     }
+    if(m_hotbarrelactive)
+    {
+        const bool visible = playerhud.zoom == 0 && playerhud.health > 0 && m_weaponlower <= 0.0f;
+        m_hotbarrel.Update(dt, ticks, campos, false);
+        m_hotbarrel.Smoke(dt, playerhud.weapon, barrel, m_world->GetLocalController()->GetVel(),
+                          visible ? 1.0f - 0.8f*playerhud.aim : 0.0f);
+        systems.push_back(std::make_pair(0.05f, &m_hotbarrel));
+    }
     // Draw the particles, the most distant ones first.
     // FIXME: this should use a frustum test
     std::sort(systems.rbegin(), systems.rend());
@@ -1244,6 +1258,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         weaponprojection.Perspective(WEAPON_FOV, (float)m_width/(float)m_height, PLANE_NEAR_WEAPON, 50.0f);
         m_shader.Bind();
         m_shader.SetProjection(weaponprojection);
+        viewmodelstate->barrelglow = m_hotbarrelactive ? m_hotbarrel.GetGlow(hud.weapon) : 0.0f;
         viewmodel->Render(viewmodelstate, pass, GetViewModelMatrix());
         m_world->m_hud.Animate(dt);
     }

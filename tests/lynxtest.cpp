@@ -10,6 +10,7 @@
 #include "Settings.h"
 #include "Coals.h"
 #include "Grime.h"
+#include "HotBarrel.h"
 #include "GameObjRocket.h"
 #include "GameObjThrown.h"
 #include "GameObjZombie.h"
@@ -2319,6 +2320,49 @@ static void TestGrime()
     }
 }
 
+// The barrel gets hot, but only from many shots
+static void TestHotBarrel()
+{
+    CHotBarrel barrel;
+    const auto wait = [&barrel](const float time) {
+        for(int i=0;i<(int)(time*100.0f);i++)
+            barrel.Cool(0.01f);
+    };
+    const weapon_t* mp5 = weapon_t::Get(WEAPON_MP5);
+    float glow[3];
+    for(float& g : glow) // magazines
+    {
+        for(int i=0;i<mp5->clip;i++)
+        {
+            barrel.Shoot(WEAPON_MP5);
+            wait(0.001f*mp5->firespeed);
+        }
+        g = barrel.GetGlow(WEAPON_MP5);
+        wait(0.001f*mp5->reloadtime);
+    }
+    CHECK(glow[0] < 0.25f && glow[1] > 0.4f && glow[2] > glow[1] && glow[2] <= 1.0f);
+    CHECK(barrel.GetHeat(WEAPON_PISTOL) == 0.0f);
+
+    for(int i=0;i<100;i++)
+        barrel.Shoot(WEAPON_SHOTGUN);
+    CHECK(barrel.GetHeat(WEAPON_SHOTGUN) < 1.5f && barrel.GetGlow(WEAPON_SHOTGUN) == 0.0f);
+
+    barrel.Smoke(0.1f, WEAPON_SHOTGUN, vec3_t::origin, vec3_t::origin, 1.0f);
+    CHECK(barrel.GetParticleCount() == 0); // still shooting
+    wait(0.5f);
+    barrel.Smoke(0.1f, WEAPON_SHOTGUN, vec3_t::origin, vec3_t::origin, 0.0f);
+    barrel.Smoke(0.1f, WEAPON_PISTOL, vec3_t::origin, vec3_t::origin, 1.0f);
+    CHECK(barrel.GetParticleCount() == 0); // in the scope, or cold
+    barrel.Smoke(0.1f, WEAPON_SHOTGUN, vec3_t::origin, vec3_t::origin, 1.0f);
+    CHECK(barrel.GetParticleCount() > 0);
+
+    wait(20.0f);
+    CHECK(barrel.GetGlow(WEAPON_MP5) == 0.0f && barrel.GetHeat(WEAPON_SHOTGUN) < 0.2f);
+    barrel.Shoot(WEAPON_MP5);
+    barrel.Reset();
+    CHECK(barrel.GetHeat(WEAPON_MP5) == 0.0f);
+}
+
 // Who starts on the street stands in the fog. The others are in a building or in a pit
 static void TestGroundFog()
 {
@@ -4279,6 +4323,7 @@ int main(int argc, char** argv)
         { "Scoreboard", TestScoreboard },
         { "Gibs", TestGibs },
         { "Grime", TestGrime },
+        { "HotBarrel", TestHotBarrel },
         { "GroundFog", TestGroundFog },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },

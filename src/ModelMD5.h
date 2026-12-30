@@ -151,6 +151,7 @@ struct md5_state_t : public model_state_t
     md5_look_t look;
     float burnt = 0.0f; // 0..1, how black the fire has made it
     float heat  = 0.0f; // 0..1, it still glows
+    float barrelglow = 0.0f; // 0..1, only for a weapon
     void Burn(const bool burning, const float dt); // once per frame
 };
 
@@ -220,6 +221,7 @@ private:
     int     m_num_meshes;
 
     std::vector<std::pair<int, int> > m_muzzle; // vertices at the end of the barrel: mesh, index
+    vec3_t m_bindmuzzle; // the same place before the animation
 
     vec3_t  m_weaponmin, m_weaponmax; // without the arms, see RenderWeapon
 

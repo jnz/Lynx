@@ -109,6 +109,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   are close, 0 = off
 - *grime*: 1 = cracks, stains, old blood and posters on the walls and floors, 0 = off
 - *embers*: 1 = the floor and the bodies still glow for a while after a fire, 0 = off
+- *hotbarrel*: 1 = the barrel of your weapon smokes after some shots, and the one of the
+  MP5 glows after about two magazines, 0 = off
 - *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
   color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting

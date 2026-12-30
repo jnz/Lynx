@@ -72,6 +72,8 @@ public:
     void SetDirt(const float* dirt) const;
     // Skin and cloth after a fire. black: 0..1, heat: 0..1, glowing cracks
     void SetBurnt(const float black, const float heat) const;
+    // Hot end of a barrel. muzzle: before the animation, x is forward. glow: 0..1
+    void SetBarrel(const vec3_t& muzzle, const float glow) const;
     void SetInterp(const float interp) const; // MD2 interpolation 0..1
     void SetUseLightmap(const bool uselightmap) const;
     void SetSpecular(const float specular) const; // strength of the highlights
@@ -107,7 +109,7 @@ private:
     int m_interp;
     int m_skinned;
     int m_fade;
-    int m_dye, m_dirt, m_burnt;
+    int m_dye, m_dirt, m_burnt, m_barrel;
     int m_wounds, m_woundcount, m_woundblood;
     int m_uselightmap;
     int m_specular;
