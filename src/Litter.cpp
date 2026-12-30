@@ -235,15 +235,16 @@ void CLitter::AddBurst(const vec3_t& pos, const float size)
     }
 }
 
-void CLitter::AddMotion(const vec3_t& pos, const vec3_t& vel, const float radius, const float dt)
+void CLitter::AddMotion(const vec3_t& pos, const vec3_t& vel, const float radius, const float dt, const float wet)
 {
     const float speed = vel.Abs();
     if(speed < 2.0f)
         return;
-    const float chance = 1.0f - expf(-0.9f*speed*dt); // for one step or two
+    const float dry = 1.0f - expf(-0.9f*speed*dt); // for one step or two
     for(const int i : m_near)
     {
         piece_t& piece = m_pieces[i];
+        const float chance = piece.outside ? dry*(1.0f - 0.9f*wet) : dry;
         const vec3_t diff = piece.pos - pos;
         if(piece.state != LYING || fabsf(diff.x) > radius || fabsf(diff.z) > radius || diff.AbsSquared() > radius*radius ||
            Random(0.0f, 1.0f) > chance)
@@ -268,7 +269,7 @@ void CLitter::AddFire(const vec3_t& pos, const float amount, const float dt)
     }
 }
 
-void CLitter::Move(const float dt, const float time, const CBSPLevel* level, const vec3_t& campos)
+void CLitter::Move(const float dt, const float time, const CBSPLevel* level, const vec3_t& campos, const float wet)
 {
     if(m_level != level->GetFilename())
         Create(level);
@@ -293,6 +294,7 @@ void CLitter::Move(const float dt, const float time, const CBSPLevel* level, con
         }
         const vec3_t wind = piece.outside ? GetWind(piece.pos, time) : vec3_t::origin;
         const float speed = wind.Abs();
+        const float weight = piece.weight*(1.0f + 3.0f*wet);
         if(piece.state == LYING)
         {
             if(piece.rot != piece.restrot)
@@ -301,7 +303,7 @@ void CLitter::Move(const float dt, const float time, const CBSPLevel* level, con
                 piece.rot.Normalize();
             }
             // Not all at the same time
-            if(speed > piece.weight && Random(0.0f, 1.0f) < 1.5f*dt)
+            if(speed > weight && Random(0.0f, 1.0f) < 1.5f*dt)
                 Fly(piece, wind*Random(0.2f, 0.5f) + vec3_t(0.0f, Random(1.0f, 4.5f), 0.0f));
             continue;
         }
@@ -332,7 +334,7 @@ void CLitter::Move(const float dt, const float time, const CBSPLevel* level, con
             piece.vel -= normal*std::min(0.0f, piece.vel*normal);
             if(normal.y > 0.7f)
             {
-                if(speed > 1.1f*piece.weight && piece.time < 6.0f) // it jumps along the street
+                if(speed > 1.1f*weight && piece.time < 6.0f) // it jumps along the street
                 {
                     piece.vel.y += Random(0.8f, 2.5f);
                     piece.vel *= 0.8f;

@@ -1,0 +1,33 @@
+#version 330 core
+
+// Drops of rain, see rainvshader.txt
+
+in vec2 fragplace;
+flat in vec3 dropcolor;
+flat in vec2 dropstate;
+out vec4 fragcolor;
+
+void main()
+{
+    float bright = 0.0;
+    if(dropstate.x < 0.0)
+        bright = (1.0 - fragplace.x*fragplace.x)*(1.0 - fragplace.y*fragplace.y);
+    else
+    {
+        // Some small drops jump up from the floor and fall down again
+        vec2 p = vec2(fragplace.x, 0.5*fragplace.y + 0.5);
+        float age = dropstate.x;
+        for(int i=0;i<5;i++)
+        {
+            float random = fract(dropstate.y*17.3 + float(i)*0.618);
+            float other = fract(dropstate.y*41.7 + float(i)*0.377);
+            vec2 drop = vec2((float(i) - 2.0 + 1.6*(random - 0.5))*0.42*age, (0.8 + 2.6*random)*age - 2.8*age*age);
+            vec2 diff = (p - drop)/(vec2(0.13, 0.11)*(0.5 + other));
+            float spot = max(1.0 - dot(diff, diff), 0.0);
+            bright += 0.8*spot*spot;
+        }
+        vec2 foot = p/vec2(0.15 + 0.7*age, 0.10);
+        bright += 0.6*max(1.0 - dot(foot, foot), 0.0);
+    }
+    fragcolor = vec4(dropcolor*bright, 0.0);
+}

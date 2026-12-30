@@ -13,6 +13,7 @@
 #include "Grime.h"
 #include "HotBarrel.h"
 #include "Litter.h"
+#include "Rain.h"
 #include "GameObjRocket.h"
 #include "GameObjThrown.h"
 #include "GameObjZombie.h"
@@ -4093,6 +4094,101 @@ static void TestWallShots()
     CHECK(!zombie->IsLimping() && zombie->GetSpeed() == speed);
 }
 
+static void TestRain()
+{
+    // Some days: showers with dry pauses, and nothing changes from one moment to the next
+    const double start = 1.8e9;
+    CRain::weather_t last = CRain::GetWeather(start);
+    int raining = 0, dry = 0, showers = 0;
+    const int count = 400000;
+    for(int i=1;i<=count;i++)
+    {
+        const CRain::weather_t weather = CRain::GetWeather(start + 0.5*i);
+        CHECK(weather.rain >= 0.0f && weather.rain <= 1.0f && weather.wet >= 0.0f && weather.wet <= 1.0f);
+        CHECK(fabsf(weather.rain - last.rain) < 0.07f && fabsf(weather.wet - last.wet) < 0.03f);
+        raining += weather.rain > 0.0f;
+        dry += weather.wet <= 0.0f;
+        showers += weather.rain > 0.0f && last.rain <= 0.0f;
+        last = weather;
+    }
+    CHECK(raining > count/5 && raining < count/2 && dry > count/5);
+    CHECK(showers > 500 && showers < 850);
+
+    // Not without a level, and not if it is switched off
+    CBSPLevel level;
+    CHECK(CRain::GetWeather(&level).rain == 0.0f);
+    CHECK(level.Load(CLynx::GetBaseDirLevel() + "urban/urban.lbsp", NULL));
+    CHECK(level.HasSky());
+    CHECK(CRain::GetWeather(&level).rain == 0.0f);
+    CLynx::cfg.AddLine("rain 2");
+    CHECK(CRain::GetWeather(&level).rain > 0.5f && CRain::GetWeather(&level).wet == 1.0f);
+
+    // The places with litter are on the street
+    CLitter litter;
+    litter.Create(&level);
+    const std::vector<CLitter::piece_t>& pieces = litter.GetPieces();
+    const vec3_t street = pieces[pieces.size()/2].pos;
+    CHECK(CRain::IsOpenSky(&level, street + vec3_t(0.0f, 0.5f, 0.0f)));
+
+    // Wet paper stays where it is
+    const auto blown = [&](const float wet) {
+        litter.Create(&level);
+        int flying = 0;
+        for(float time=0.0f;time<60.0f;time+=0.05f)
+        {
+            litter.Move(0.05f, time, &level, street, wet);
+            flying += (int)std::count_if(pieces.begin(), pieces.end(), [](const CLitter::piece_t& piece) { return piece.state == CLitter::FLYING; });
+        }
+        return flying;
+    };
+    CHECK(blown(0.0f) > 100 && blown(1.0f) == 0);
+
+    // The coals go out earlier
+    decal_t fire;
+    fire.type = decal_t::SCORCH;
+    fire.pos = street;
+    fire.size = 7.0f;
+    fire.time = 1.0f;
+    fire.places = { vec3_t(0.0f, 0.0f, 0.0f), vec3_t(0.5f, 0.0f, 0.0f) };
+    float life[2];
+    for(int i=0;i<2;i++)
+    {
+        CCoals coals;
+        coals.Add(&level, fire);
+        CHECK(coals.GetCount() > 0);
+        coals.SetRain((float)i);
+        for(life[i]=0.0f;life[i]<60.0f && coals.GetCount()>0;life[i]+=0.1f)
+            coals.Update(0.1f, 0, vec3_t::origin, true);
+    }
+    CHECK(life[0] > 9.0f && life[1] < 9.5f);
+
+    // A Molotov cocktail burns shorter, but not in a building. The clients get the time from the server
+    const CPuddles::puddle_t* indoor = NULL;
+    const std::vector<CPuddles::puddle_t> puddles = CPuddles::FindPlaces(&level);
+    for(const CPuddles::puddle_t& puddle : puddles)
+        if(!puddle.outdoor)
+            indoor = &puddle;
+    CHECK(indoor && !CRain::IsOpenSky(&level, indoor->pos + vec3_t(0.0f, 0.5f, 0.0f)));
+    wavegame_t g("urban/urban.lbsp");
+    const auto burntime = [&](const vec3_t& pos) {
+        CGameObjFire* obj = new CGameObjFire(&g.world, pos + vec3_t(0.0f, 1.0f, 0.0f), 0);
+        PROPERTYMAP properties;
+        CParticleSystem::SetPropertyMap(obj->GetParticleSystemName().substr(5), properties);
+        g.world.AddObj(obj, true);
+        const int id = obj->GetID();
+        float time = 0.0f;
+        for(;time<10.0f && g.world.GetObj(id);time+=0.1f)
+            g.Run(0.1f);
+        CHECK(fabsf(time - properties["t"]) < 1.0f);
+        return properties["t"];
+    };
+    CHECK(burntime(street) < 4.0f && burntime(street) > 2.0f);
+    if(indoor)
+        CHECK(burntime(indoor->pos) == 7.0f);
+    CLynx::cfg.AddLine("rain 0");
+    CHECK(burntime(street) == 7.0f);
+}
+
 static CGameObjFire* FindFire(CWorld* world)
 {
     for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();iter++)
@@ -4446,6 +4542,7 @@ int main(int argc, char** argv)
     CLynx::cfg.AddLine("sv_zombiesizes 0"); // everyone needs the same number of hits
     CLynx::cfg.AddLine("sv_waves 0"); // the other tests need a constant number of zombies
     CLynx::cfg.AddLine("sv_zombies 3");
+    CLynx::cfg.AddLine("rain 0"); // it depends on the clock, see TestRain
     const std::vector<std::pair<std::string, std::function<void()>>> tests = {
         { "Math", TestMath },
         { "Stream", TestStream },
@@ -4472,6 +4569,7 @@ int main(int argc, char** argv)
         { "GroundFog", TestGroundFog },
         { "FogFlow", TestFogFlow },
         { "Litter", TestLitter },
+        { "Rain", TestRain },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },

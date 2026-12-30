@@ -38,7 +38,7 @@ public:
     void Unload();
 
     // pitch: 1.0 = like the recording
-    bool Play(sound_state_t* state, const float gain=1.0f, const float pitch=1.0f) const;
+    bool Play(sound_state_t* state, const float gain=1.0f, const float pitch=1.0f, const bool loop=false) const;
 
     static bool IsPlaying(const sound_state_t& state);
     static void FadeOut(const sound_state_t& state, const int ms);

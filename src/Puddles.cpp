@@ -9,6 +9,7 @@
 #include "Draw.h"
 #include "PostProcess.h"
 #include "Puddles.h"
+#include "Rain.h"
 #include "math/mathconst.h"
 
 #define MAX_PUDDLES         24
@@ -246,7 +247,8 @@ CPuddles::fuelplace_t CPuddles::FindFuelPlace(const CBSPLevel* level, const fuel
 void CPuddles::Render(const CBSPLevel* level, const CPostProcess& post, const unsigned int depth,
                       const matrix_t& projection, const matrix_t& view, const matrix_t& viewinverse,
                       const float nearplane, const float farplane, const float time,
-                      const vec3_t& skycolor, const std::vector<fuel_t>& fuels, const bool movingsky)
+                      const vec3_t& skycolor, const std::vector<fuel_t>& fuels, const bool movingsky,
+                      const CRain& rain)
 {
     if(!m_vao || !level->IsLoaded())
         return;
@@ -274,6 +276,7 @@ void CPuddles::Render(const CBSPLevel* level, const CPostProcess& post, const un
     m_shader.SetSoftPlanes(nearplane, farplane, 1.0f);
     m_shader.SetFog(skycolor, 0.0f, 0, time, 0.0f);
     m_shader.SetGlow(sky ? (movingsky ? 2.0f : 1.0f) : 0.0f); // is there a sky
+    m_shader.SetRain(rain.GetRain(), rain.GetWet());
 
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SKY);
     glBindTexture(GL_TEXTURE_2D, sky);

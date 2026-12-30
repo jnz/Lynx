@@ -4,6 +4,7 @@
 #include "GameObjPlayer.h"
 #include "GameObjZombie.h"
 #include "ParticleSystemFire.h"
+#include "Rain.h"
 
 #define GRENADE_TIME        2600    // ms until it explodes
 #define GRENADE_EXPLOSION   10.0f
@@ -97,8 +98,8 @@ void CGameObjMolotov::Break(const vec3_t& location)
 class CThinkFuncFire : public CThinkFunc
 {
 public:
-    CThinkFuncFire(uint32_t time, CWorld* world, CObj* obj) :
-      CThinkFunc(time, world, obj), m_end(time + CGameObjFire::GetBurnTime()) {}
+    CThinkFuncFire(uint32_t time, uint32_t end, CWorld* world, CObj* obj) :
+      CThinkFunc(time, world, obj), m_end(end) {}
     virtual bool DoThink(uint32_t leveltime)
     {
         if(leveltime >= m_end) // nothing burns any more, but there is still some smoke
@@ -149,11 +150,13 @@ CGameObjFire::CGameObjFire(CWorld* world, const vec3_t& location, const int owne
         }
 
     SetOrigin(center);
-    SetParticleSystem("fire|" + CParticleSystemFire::GetConfigString(center, m_flames, 0.001f*GetBurnTime()));
+    const float rain = CRain::GetWeather(bsp).rain;
+    const uint32_t burntime = GetBurnTime(rain > 0.0f && CRain::IsOpenSky(bsp, center + vec3_t(0.0f, 1.0f, 0.0f)) ? rain : 0.0f);
+    SetParticleSystem("fire|" + CParticleSystemFire::GetConfigString(center, m_flames, 0.001f*burntime));
     CreateSoundObj(center, CLynx::GetBaseDirSound() + "fire.ogg", 300);
     const uint32_t now = GetWorld()->GetLeveltime();
-    m_think.AddFunc(new CThinkFuncFire(now, GetWorld(), this));
-    m_think.AddFunc(new CThinkFuncRemoveMe(now + GetBurnTime() + FIRE_FADE_TIME, GetWorld(), this));
+    m_think.AddFunc(new CThinkFuncFire(now, now + burntime, GetWorld(), this));
+    m_think.AddFunc(new CThinkFuncRemoveMe(now + burntime + FIRE_FADE_TIME, GetWorld(), this));
 }
 
 bool CGameObjFire::IsInside(const CObj* obj) const

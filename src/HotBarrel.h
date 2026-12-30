@@ -20,7 +20,8 @@ public:
     void  Cool(const float dt);
     void  Reset(); // new weapons
     // pos: end of the barrel. strength: 0..1, less smoke in front of the sights, 0 = none
-    void  Smoke(const float dt, const int weapon, const vec3_t& pos, const vec3_t& vel, const float strength);
+    // rain: 0..1, the drops turn to steam
+    void  Smoke(const float dt, const int weapon, const vec3_t& pos, const vec3_t& vel, const float strength, const float rain=0.0f);
 
     float GetHeat(const int weapon) const { return m_heat[weapon]; } // 1 = very hot
     float GetGlow(const int weapon) const; // 0..1

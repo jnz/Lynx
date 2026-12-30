@@ -48,11 +48,11 @@ public:
     void Shutdown();
 
     void Create(const CBSPLevel* level);
-    // Only the ones next to the camera are moving
-    void Move(const float dt, const float time, const CBSPLevel* level, const vec3_t& campos);
+    // Only the ones next to the camera are moving. wet: 0..1, they stick to the floor after the rain
+    void Move(const float dt, const float time, const CBSPLevel* level, const vec3_t& campos, const float wet=0.0f);
     void AddBurst(const vec3_t& pos, const float size);
     // Somebody walks, or a rocket flies. This and the fire only work next to the camera
-    void AddMotion(const vec3_t& pos, const vec3_t& vel, const float radius, const float dt);
+    void AddMotion(const vec3_t& pos, const vec3_t& vel, const float radius, const float dt, const float wet=0.0f);
     void AddFire(const vec3_t& pos, const float amount, const float dt);
     // Nobody looks: some of them are back at their old place, or the streets would be empty after some time
     void Restore(const CFrustum& frustum, const vec3_t& campos);

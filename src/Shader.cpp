@@ -148,6 +148,9 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_fogsteps = glGetUniformLocation(m_program, "fogsteps");
     m_groundfog = glGetUniformLocation(m_program, "groundfog");
     m_flowarea = glGetUniformLocation(m_program, "flowarea");
+    m_rainarea = glGetUniformLocation(m_program, "rainarea");
+    m_rain = glGetUniformLocation(m_program, "rainwater");
+    m_rainheight = glGetUniformLocation(m_program, "rainheight");
     m_time = glGetUniformLocation(m_program, "time");
     m_occlusion = glGetUniformLocation(m_program, "occlusion");
     m_viewscale = glGetUniformLocation(m_program, "viewscale");
@@ -186,6 +189,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     glUniform1i(glGetUniformLocation(m_program, "lightmap"), SHADER_TEXUNIT_LIGHTMAP);
     glUniform1i(glGetUniformLocation(m_program, "shadowmap"), SHADER_TEXUNIT_SHADOW);
     glUniform1i(glGetUniformLocation(m_program, "ormmap"), SHADER_TEXUNIT_ORM);
+    glUniform1i(glGetUniformLocation(m_program, "rainmap"), SHADER_TEXUNIT_RAINMAP);
     glUniform1f(m_texscale, 1.0f);
     glUniform1i(glGetUniformLocation(m_program, "bloom"), SHADER_TEXUNIT_BLOOM);
     glUniform1i(glGetUniformLocation(m_program, "scenedepth"), SHADER_TEXUNIT_SCENEDEPTH);
@@ -365,6 +369,17 @@ void CShader::SetGroundFog(const float floor, const float density) const
 void CShader::SetFlowArea(const float x, const float z, const float size) const
 {
     glUniform3f(m_flowarea, x, z, size);
+}
+
+void CShader::SetRainMap(const float* area, const float top, const float range, const float wet) const
+{
+    glUniform4fv(m_rainarea, 1, area);
+    glUniform3f(m_rainheight, top, range, wet);
+}
+
+void CShader::SetRain(const float rain, const float wet) const
+{
+    glUniform2f(m_rain, rain, wet);
 }
 
 void CShader::SetFilm(const float look, const float hurt, const float time) const

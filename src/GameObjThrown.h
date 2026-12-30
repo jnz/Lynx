@@ -56,7 +56,8 @@ public:
     bool             IsInside(const CObj* obj) const;
     const std::vector<vec3_t>& GetFlames() const { return m_flames; }
 
-    static uint32_t  GetBurnTime() { return 7000; } // ms
+    // In ms. rain: 0..1, see CRain
+    static uint32_t  GetBurnTime(const float rain=0.0f) { return (uint32_t)(7000.0f*(1.0f - 0.6f*rain)); }
 
 private:
     int              m_owner;

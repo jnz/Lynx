@@ -1,0 +1,11 @@
+// Height map of the level, seen from above. See CRain
+
+uniform sampler2D rainmap;
+uniform vec4 rainarea;   // x, z of the corner and the size
+uniform vec3 rainheight; // y at the top, range, 0..1: the floor is wet
+
+// The highest point of the level at this place, in world space
+float RainHeight(vec2 place)
+{
+    return rainheight.x - rainheight.y*textureLod(rainmap, (place - rainarea.xy)/rainarea.zw, 0.0).x;
+}

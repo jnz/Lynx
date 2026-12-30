@@ -99,6 +99,7 @@ add_library(lynxcore STATIC
     src/Puddles.cpp
     src/LagCompensation.cpp
     src/Litter.cpp
+    src/Rain.cpp
     src/lynxsys.cpp
     src/Model.cpp
     src/ModelMD2.cpp

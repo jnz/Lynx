@@ -680,6 +680,11 @@ std::vector<std::string> CBSPLevel::FindLevels()
     return levels;
 }
 
+bool CBSPLevel::HasSky() const
+{
+    return std::find(m_skytex.begin(), m_skytex.end(), true) != m_skytex.end();
+}
+
 unsigned int CBSPLevel::GetSkyTexture() const
 {
     for(const bsp_texture_batch_t& batch : m_texturebatch)

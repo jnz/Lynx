@@ -1,6 +1,8 @@
 #include "GameLogic.h"
 #include "lynx.h"
 #include "Mixer.h"
+#include "Rain.h"
+#include "math/mathconst.h"
 #include "Sound.h"
 #include <math.h> //atan2
 #include <algorithm> // std::min
@@ -14,6 +16,8 @@
 #define SHOT_DIST           (5.0f)           // the shooter might have moved since the last shot
 #define SHOT_FADE           90               // ms
 #define STEP_MAX_DIST       (40.0f)
+#define RAIN_GAIN           0.75f
+#define RAIN_INTERVAL       0.2f             // s between two checks
 #define GROAN_MAX_DIST      (45.0f)          // zombies you can hear all the time
 
 CMixer::CMixer(CWorldClient* world)
@@ -22,6 +26,9 @@ CMixer::CMixer(CWorldClient* world)
     m_step = 0;
     m_fallspeed = 0.0f;
     m_nextgroan = 2.0f;
+    m_raingain = 0.0f;
+    m_opensky = m_newopensky = 1.0f;
+    m_nextraincheck = 0.0f;
     m_hudvalid = false;
     m_health = m_zoom = 0;
     m_weapon = m_hits = m_headshots = m_wavestate = 0;
@@ -39,6 +46,11 @@ bool CMixer::Init()
 
 void CMixer::Shutdown()
 {
+    for(sound_state_t& rain : m_rain)
+    {
+        CSound::FadeOut(rain, 100);
+        rain.init();
+    }
 }
 
 void CMixer::Update(const float dt, const uint32_t ticks)
@@ -49,7 +61,64 @@ void CMixer::Update(const float dt, const uint32_t ticks)
     UpdateHUD();
     UpdateSteps(dt);
     UpdateZombies(dt);
+    UpdateRain(dt);
     UpdateSources(dt);
+}
+
+float CMixer::GetRain(const vec3_t& pos) const
+{
+    const float rain = CRain::GetVisibleWeather(m_world->GetBSP()).rain;
+    return rain > 0.0f && CRain::IsOpenSky(m_world->GetBSP(), pos) ? rain : 0.0f;
+}
+
+void CMixer::UpdateRain(const float dt)
+{
+    const float rain = CRain::GetVisibleWeather(m_world->GetBSP()).rain;
+    m_raingain += (rain - m_raingain)*std::min(1.0f, 2.0f*dt);
+    if(rain <= 0.0f && m_raingain < 0.01f)
+    {
+        for(sound_state_t& state : m_rain)
+            if(state.is_playing)
+            {
+                CSound::FadeOut(state, 500);
+                state.init();
+            }
+        return;
+    }
+    // It is dull in a building, but not next to a door or below a small roof
+    m_nextraincheck -= dt;
+    if(m_nextraincheck <= 0.0f)
+    {
+        m_nextraincheck = RAIN_INTERVAL;
+        const vec3_t ear = GetEar();
+        int open = CRain::IsOpenSky(m_world->GetBSP(), ear) ? 4 : 0;
+        for(int i=0;i<8 && open < 4;i++)
+        {
+            const float angle = 0.25f*lynxmath::PI*i;
+            const vec3_t next = ear + vec3_t(cosf(angle), 0.0f, sinf(angle))*8.0f;
+            if(m_world->IsVisible(ear, next) && CRain::IsOpenSky(m_world->GetBSP(), next))
+                open++;
+        }
+        m_newopensky = 0.25f*open;
+    }
+    m_opensky += (m_newopensky - m_opensky)*std::min(1.0f, 4.0f*dt);
+
+    const CSound* sound = m_world->GetResourceManager()->GetSound(CLynx::GetBaseDirSound() + "rain.ogg", true);
+    CSound::Lock();
+    for(int i=0;i<2 && sound;i++)
+    {
+        // The same sound twice, but with another speed nobody can hear that
+        if(!CSound::IsPlaying(m_rain[i]))
+        {
+            m_rain[i].init();
+            if(!sound->Play(&m_rain[i], 0.0f, i == 0 ? 1.0f : 0.91f, true))
+                continue;
+        }
+        CSound::SetPosition(m_rain[i].cur_channel, (i == 0 ? -0.5f : 0.5f)*lynxmath::PI,
+                            RAIN_GAIN*m_raingain*(0.45f + 0.55f*m_opensky));
+        CSound::SetMuffled(m_rain[i].cur_channel, 0.65f*(1.0f - m_opensky));
+    }
+    CSound::Unlock();
 }
 
 vec3_t CMixer::GetEar() const
@@ -188,7 +257,16 @@ void CMixer::UpdateObjects()
             continue;
         known.insert(obj->GetID());
         if(m_known.count(obj->GetID()) == 0)
-            m_pending.push_back({ now, obj->GetSound(), obj->GetOrigin(), IsShot(obj->GetResource()) });
+            {
+            const CSound* sound = obj->GetSound();
+            // The rain puts the fire out, see CGameObjFire
+            if(obj->GetResource() == CLynx::GetBaseDirSound() + "fire.ogg" && GetRain(obj->GetOrigin() + vec3_t(0.0f, 1.0f, 0.0f)) > 0.3f)
+            {
+                const CSound* rain = m_world->GetResourceManager()->GetSound(CLynx::GetBaseDirSound() + "firerain.ogg", true);
+                sound = rain ? rain : sound;
+            }
+            m_pending.push_back({ now, sound, obj->GetOrigin(), IsShot(obj->GetResource()) });
+        }
     }
     m_known.swap(known);
 

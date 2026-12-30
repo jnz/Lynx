@@ -35,6 +35,8 @@ private:
     void UpdateHUD();
     void UpdateSteps(const float dt);
     void UpdateZombies(const float dt);
+    void UpdateRain(const float dt);
+    float GetRain(const vec3_t& pos) const; // 0..1, 0 = there is a roof above it
     // Someone has moved. Returns true if there was a step
     bool Walk(const int id, const vec3_t& pos);
 
@@ -77,6 +79,13 @@ private:
     };
     std::vector<shot_t> m_shots;
     std::set<int> m_known;      // ids of the sound objects
+
+    // Rain on the left and on the right
+    sound_state_t m_rain[2];
+    float   m_raingain;
+    float   m_opensky;          // 0 = in a building, 1 = on the street
+    float   m_newopensky;
+    float   m_nextraincheck;    // in s
 
     // Steps
     struct walker_t

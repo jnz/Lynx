@@ -88,6 +88,44 @@ def fire(length):
     return x*np.minimum(1, t/0.15)*np.minimum(1, (length - t)/1.5)
 
 
+def rain(length):
+    """Rain on a street, made without a recording. The end fits to the start, it is played in a loop"""
+    rnd = np.random.default_rng(11)
+    n = int(length*SR)
+    f = np.fft.rfftfreq(n, 1/SR)
+    def noise(low, high):
+        x = np.fft.irfft(np.fft.rfft(rnd.normal(size=n))/np.sqrt(1 + (f/high)**4)/np.sqrt(1 + (low/np.maximum(f, 1.0))**4), n)
+        return x/x.std()
+    t = np.arange(n)/n
+    slow = 1 + 0.10*np.sin(2*np.pi*(2*t + 0.3)) + 0.07*np.sin(2*np.pi*(5*t + 0.7))
+    x = (0.55*noise(1200, 6500) + 0.40*noise(350, 1500) + 0.12*noise(90, 300))*slow
+    # Single drops next to us: a short tick, and sometimes the sound of a bubble in a puddle
+    for start in rnd.integers(0, n, int(150*length)):
+        m = int(rnd.uniform(0.001, 0.004)*SR)
+        drop = rnd.normal(size=m)*np.exp(-np.linspace(0, 6, m))*rnd.uniform(0.2, 1.0)**3*4.0
+        x[(start + np.arange(m)) % n] += drop
+    for start in rnd.integers(0, n, int(14*length)):
+        m = int(rnd.uniform(0.010, 0.030)*SR)
+        s = np.arange(m)/SR
+        pitch = rnd.uniform(900, 2600)
+        drop = np.sin(2*np.pi*(pitch*s + 6000*s*s))*np.exp(-np.linspace(0, 6, m))*np.minimum(1, s/0.001)*rnd.uniform(0.1, 1.0)**2*1.5
+        x[(start + np.arange(m)) % n] += drop
+    return x
+
+
+def firerain():
+    """The rain puts the fire out: it is shorter and hisses"""
+    x = fire(4.3)
+    rnd = np.random.default_rng(13)
+    n = len(x)
+    f = np.fft.rfftfreq(n, 1/SR)
+    hiss = np.fft.irfft(np.fft.rfft(rnd.normal(size=n))/np.sqrt(1 + (2500/np.maximum(f, 1.0))**4)/np.sqrt(1 + (f/9000)**4), n)
+    t = np.arange(n)/SR
+    level = 0.25*np.minimum(1, t/0.3) + np.exp(-((t - 3.2)/0.55)**2)
+    level *= np.interp(t, np.arange(0, 4.6, 0.09), rnd.uniform(0.5, 1.0, len(np.arange(0, 4.6, 0.09))))
+    return x + 0.10*hiss/hiss.std()*level*np.minimum(1, (4.3 - t)/0.5)
+
+
 def crack():
     """A dry crack, made without a recording: a few very short snaps"""
     rnd = np.random.default_rng(5)
@@ -159,6 +197,8 @@ def sounds():
     out['molotov'] = mix(cut(GLASS % 1, pitch=0.8), cut(GLASS % 3, pitch=1.1, at=0.02), cut(GLASS % 5, pitch=0.9, at=0.07, gain=0.8),
                          cut(HIT % 'Stone', pitch=1.3, gain=0.5), cut(AIR, 0.08, 0.95, pitch=0.5, high=900, gain=0.9, at=0.08, fade=0.8, attack=0.10)), 0.24
     out['fire'] = fire(7.4), 0.12
+    out['firerain'] = firerain(), 0.12
+    out['rain'] = rain(9.0), 0.06
     for i, (a, b) in enumerate(((1, 5), (6, 3), (2, 4))):
         out['gib%i' % (i+1)] = mix(cut(SPLAT % a), cut(SPLAT % b, 0, 0.9, pitch=0.85, gain=0.7)), 0.26
     out['flesh1'] = mix(cut(HIT % 'Meat01'), cut('squish1.mp3', gain=0.4)), 0.14

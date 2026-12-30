@@ -123,6 +123,8 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"bounce2.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
     {"molotov.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
     {"fire.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"firerain.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"rain.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
     {"gib1.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"gib2.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"gib3.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,

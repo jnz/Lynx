@@ -73,11 +73,11 @@ void CHotBarrel::GetSize(const int weapon, float* length, float* radius)
     *radius = g_barrels[weapon].radius;
 }
 
-void CHotBarrel::Smoke(const float dt, const int weapon, const vec3_t& pos, const vec3_t& vel, const float strength)
+void CHotBarrel::Smoke(const float dt, const int weapon, const vec3_t& pos, const vec3_t& vel, const float strength, const float rain)
 {
     const vec3_t way = pos - m_lastpos;
     m_lastpos = pos;
-    const float amount = std::min(1.0f, (m_heat[weapon] - SMOKE_START)/(SMOKE_FULL - SMOKE_START));
+    const float amount = std::min(1.0f, (m_heat[weapon]*(1.0f + 0.8f*rain) - SMOKE_START)/(SMOKE_FULL - SMOKE_START));
     if(amount <= 0.0f || strength <= 0.0f || m_quiet < SMOKE_DELAY)
     {
         m_pending = 0.0f;

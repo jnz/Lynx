@@ -80,6 +80,7 @@ public:
     // Concrete, bricks, asphalt or a rusty wall: dirt fits on it, unlike on a window or a lamp
     bool        IsPlain(const uint32_t triangle) const { return m_plain[m_triangle[triangle].tex]; }
 
+    bool        HasSky() const; // also without textures, e.g. on a dedicated server
     unsigned int GetSkyTexture() const; // panorama, 0 = there is no sky
     uint32_t    GetTriangleCount() const { return m_trianglecount; }
     void        GetTriangle(const uint32_t triangle, vec3_t v[3]) const;

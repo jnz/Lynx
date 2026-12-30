@@ -14,6 +14,7 @@
 #include "FogFlow.h"
 #include "Haze.h"
 #include "Litter.h"
+#include "Rain.h"
 #include "HotBarrel.h"
 #include "Shader.h"
 #include "PostProcess.h"
@@ -110,6 +111,8 @@ protected:
     CLitter      m_litter;
     int          m_litteractive;        // on/off switch
     void         MoveLitter(CWorld* world, const CFrustum& frustum, const vec3_t& campos, const float dt);
+    CRain        m_rain;
+    float        m_rainhere;            // 0..1, amount of rain at the camera
     CGrime       m_grime;
     int          m_grimeactive;         // on/off switch
     CCoals       m_coals;

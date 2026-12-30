@@ -130,7 +130,7 @@ void CSound::Unload()
     m_audio = NULL;
 }
 
-bool CSound::Play(sound_state_t* state, const float gain, const float pitch) const
+bool CSound::Play(sound_state_t* state, const float gain, const float pitch, const bool loop) const
 {
     assert(state);
     if(!state || !g_mixdevice || !m_audio)
@@ -146,7 +146,13 @@ bool CSound::Play(sound_state_t* state, const float gain, const float pitch) con
         MIX_SetTrack3DPosition(g_tracks[i], NULL);
         MIX_SetTrackGain(g_tracks[i], gain);
         MIX_SetTrackFrequencyRatio(g_tracks[i], pitch);
-        if(!MIX_SetTrackAudio(g_tracks[i], m_audio) || !MIX_PlayTrack(g_tracks[i], 0))
+        const SDL_PropertiesID options = loop ? SDL_CreateProperties() : 0;
+        if(options)
+            SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+        const bool success = MIX_SetTrackAudio(g_tracks[i], m_audio) && MIX_PlayTrack(g_tracks[i], options);
+        if(options)
+            SDL_DestroyProperties(options);
+        if(!success)
         {
             fprintf(stderr, "Failed to play sound: %s\n", SDL_GetError());
             return false;

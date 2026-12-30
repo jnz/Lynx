@@ -9,6 +9,7 @@
 
 class CBSPLevel;
 class CPostProcess;
+class CRain;
 
 /*
     Puddles on the floor, only the client knows them. The places are random, but
@@ -41,7 +42,7 @@ public:
                 const matrix_t& projection, const matrix_t& view, const matrix_t& viewinverse,
                 const float nearplane, const float farplane, const float time,
                 const vec3_t& skycolor, // for a level without a sky texture
-                const std::vector<fuel_t>& fuels, const bool movingsky);
+                const std::vector<fuel_t>& fuels, const bool movingsky, const CRain& rain);
 
 private:
     void Create(const CBSPLevel* level);

@@ -6,12 +6,14 @@
 #include "Coals.h"
 #include "Decals.h"
 #include "math/mathconst.h"
+#include "Rain.h"
 #include "ResourceManager.h"
 
 #define COAL_SIZE       3.4f    // of the glowing area around one flame
 #define COAL_LIFE_MIN   9.0f    // in [s], after the last flame
 #define COAL_LIFE_MAX   26.0f
 #define HEAT_UP_TIME    1.5f
+#define RAIN_LIFE       2.5f    // so much faster they go out
 #define SMOKE_INTERVAL  1.6f    // for each coal
 #define MAX_COALS       200     // more than 14 fires at the same time
 
@@ -30,6 +32,7 @@ void CCoals::Add(const CBSPLevel* level, const decal_t& fire)
     {
         coal_t coal;
         coal.pos = fire.pos + place;
+        coal.outside = CRain::IsOpenSky(level, coal.pos + vec3_t(0.0f, 0.3f, 0.0f));
         coal.age = 0.0f;
         coal.burntime = fire.time;
         coal.smoke = Random(0.0f, SMOKE_INTERVAL);
@@ -74,7 +77,8 @@ void CCoals::Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos
     for(std::list<coal_t>::iterator iter=m_coals.begin();iter!=m_coals.end();)
     {
         coal_t& coal = *iter;
-        coal.age += dt;
+        const float rain = coal.outside ? m_rain : 0.0f;
+        coal.age += coal.age < coal.burntime ? dt : dt*(1.0f + RAIN_LIFE*rain);
         const float heat = GetHeat(coal, 0);
         if(coal.age > coal.burntime && heat <= 0.0f)
         {
@@ -87,7 +91,7 @@ void CCoals::Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos
         coal.smoke -= dt;
         if(coal.smoke > 0.0f)
             continue;
-        coal.smoke = SMOKE_INTERVAL*Random(0.6f, 1.4f)*(1.5f - 0.5f*heat);
+        coal.smoke = SMOKE_INTERVAL*Random(0.6f, 1.4f)*(1.5f - 0.5f*heat)/(1.0f + 1.5f*rain); // with steam
 
         particle_t p;
         p.layer = m_smoke;
@@ -97,8 +101,8 @@ void CCoals::Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos
         p.drag = 0.3f;
         p.startsize = 0.5f;
         p.endsize = Random(2.0f, 3.2f);
-        p.startcolor = vec3_t(0.20f, 0.18f, 0.17f);
-        p.endcolor = vec3_t(0.13f, 0.13f, 0.13f);
+        p.startcolor = vec3_t(0.20f, 0.18f, 0.17f) + vec3_t(0.18f, 0.20f, 0.21f)*rain;
+        p.endcolor = vec3_t(0.13f, 0.13f, 0.13f) + vec3_t(0.12f, 0.13f, 0.14f)*rain;
         p.alpha = 0.10f + 0.12f*heat;
         p.fadein = 0.25f;
         p.rotation = Random(0.0f, 2.0f*lynxmath::PI);

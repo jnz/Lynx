@@ -113,6 +113,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_litteractive = CLynx::cfg.GetVarAsInt("litter", 1);
     m_embers = CLynx::cfg.GetVarAsInt("embers", 1);
     m_hotbarrelactive = CLynx::cfg.GetVarAsInt("hotbarrel", 1);
+    m_rainhere = 0.0f;
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -144,6 +145,8 @@ bool CRenderer::Init(int width, int height)
         m_puddles.Shutdown();
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("dust", 1) && !m_dust.Init())
         m_dust.Shutdown();
+    if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("rain", 1) && !m_rain.Init())
+        m_rain.Shutdown();
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("heathaze", 1) && !m_haze.Init())
         m_haze.Shutdown();
     if(m_post.IsActive() && m_fogsteps > 0 && m_groundfog && CLynx::cfg.GetVarAsInt("fogflow", 1) && !m_fogflow.Init())
@@ -188,6 +191,7 @@ void CRenderer::Shutdown()
     m_post.Shutdown();
     m_puddles.Shutdown();
     m_dust.Shutdown();
+    m_rain.Shutdown();
     m_haze.Shutdown();
     m_fogflow.Shutdown();
     m_litter.Shutdown();
@@ -246,7 +250,9 @@ void CRenderer::DrawScene(const CFrustum& frustum,
         pass.shader->Bind();
         pass.shader->SetUseLightmap((m_lightmapactive || world->GetBSP()->GetLights().active) &&
                                     world->GetBSP()->HasLightmap());
+        m_rain.Bind(*pass.shader, m_rain.GetWet());
         world->GetBSP()->RenderGL(pass, view);
+        m_rain.Bind(*pass.shader, 0.0f); // only the level is wet
         pass.shader->SetUseLightmap(false);
     }
 
@@ -509,9 +515,9 @@ void CRenderer::MoveLitter(CWorld* world, const CFrustum& frustum, const vec3_t&
         if(!obj->GetMesh() || (obj->GetFlags() & (OBJ_FLAGS_GHOST|OBJ_FLAGS_ITEM|OBJ_FLAGS_BODY)))
             continue;
         const bool projectile = obj->GetRadius() < 1.0f;
-        m_litter.AddMotion(pos - vec3_t(0.0f, obj->GetRadius(), 0.0f), obj->GetVel(), projectile ? 3.5f : 1.3f, dt);
+        m_litter.AddMotion(pos - vec3_t(0.0f, obj->GetRadius(), 0.0f), obj->GetVel(), projectile ? 3.5f : 1.3f, dt, m_rain.GetWet());
     }
-    m_litter.Move(dt, m_time, world->GetBSP(), campos);
+    m_litter.Move(dt, m_time, world->GetBSP(), campos, m_rain.GetWet());
     m_litter.Restore(frustum, campos);
 }
 
@@ -964,7 +970,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     // Muzzle flash
     const CClientHUD& playerhud = m_world->m_hud;
-    m_hotbarrel.Cool(dt);
+    m_hotbarrel.Cool(dt*(1.0f + 0.7f*m_rainhere));
     if(playerhud.health <= 0)
         m_hotbarrel.Reset();
     if(playerhud.shots != m_lastshots)
@@ -1016,6 +1022,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_lastshots = playerhud.shots;
     m_time += dt;
     UpdateBob(dt);
+
+    m_rain.Update(world->GetBSP(), m_shaderdepth, campos, m_time, dt);
+    const float rainhere = m_rain.GetRain() > 0.0f && CRain::IsOpenSky(world->GetBSP(), campos) ? m_rain.GetRain() : 0.0f;
+    m_rainhere += (rainhere - m_rainhere)*std::min(1.0f, 3.0f*dt);
 
     // Dynamic lights
     dynlight_t dynlights[MAX_DYNLIGHTS];
@@ -1149,7 +1159,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             fuels.push_back(fuel);
         }
         m_puddles.Render(world->GetBSP(), m_post, depth, projection, m, viewinverse, PLANE_NEAR, PLANE_FAR, m_time,
-                         levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels, m_movingsky != 0);
+                         levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels, m_movingsky != 0, m_rain);
         if(fogsteps > 0 || m_occlusion > 0.0f)
         {
             if(fogsteps > 0 && levellights.groundfogdensity > 0.0f)
@@ -1158,7 +1168,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             if(m_fogflow.IsActive())
                 m_fogflow.Bind(fog);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
-            fog.SetFog(levellights.fogcolor, levellights.fogdensity, fogsteps, m_time, m_occlusion);
+            fog.SetFog(levellights.fogcolor, levellights.fogdensity*(1.0f + 0.4f*m_rain.GetRain()), fogsteps, m_time, m_occlusion);
             fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? levellights.groundfogdensity : 0.0f);
             fog.SetDynLights(dynlights, dynlightcount, viewinverse);
             fog.SetShadowMatrix(shadowmatrix * viewinverse);
@@ -1173,6 +1183,15 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             dust.SetShadowMatrix(shadowmatrix * viewinverse);
             setspot(dust);
             m_dust.End();
+        }
+        if(m_rain.IsActive() && m_rain.GetRain() > 0.0f)
+        {
+            const CShader& rain = m_rain.Begin(projection, m, m_width, m_height);
+            rain.SetFog(levellights.fogcolor, 0.0f, 0, m_time, 0.0f);
+            rain.SetDynLights(dynlights, dynlightcount, viewinverse);
+            rain.SetShadowMatrix(shadowmatrix * viewinverse);
+            setspot(rain);
+            m_rain.End();
         }
         CDraw::SetSoftDepth(depth, PLANE_NEAR, PLANE_FAR);
     }
@@ -1277,6 +1296,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_casings.Move(dt, world->GetBSP());
     m_gibs.Update(dt, ticks, vec3_t::origin, false);
     systems.push_back(std::make_pair(0.0f, &m_gibs)); // blood trails
+    m_coals.SetRain(m_rain.GetRain());
     m_coals.Update(dt, ticks, vec3_t::origin, true);
     systems.push_back(std::make_pair(0.0f, &m_coals)); // smoke
     if(m_flash)
@@ -1297,7 +1317,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         const bool visible = playerhud.zoom == 0 && playerhud.health > 0 && m_weaponlower <= 0.0f;
         m_hotbarrel.Update(dt, ticks, campos, false);
         m_hotbarrel.Smoke(dt, playerhud.weapon, barrel, m_world->GetLocalController()->GetVel(),
-                          visible ? 1.0f - 0.8f*playerhud.aim : 0.0f);
+                          visible ? 1.0f - 0.8f*playerhud.aim : 0.0f, m_rainhere);
         systems.push_back(std::make_pair(0.05f, &m_hotbarrel));
     }
     // Draw the particles, the most distant ones first.

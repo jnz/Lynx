@@ -18,9 +18,10 @@ class CCoals :
     public CParticleSystem // for the smoke
 {
 public:
-    CCoals() : m_smoke(0), m_sparks(0) {}
+    CCoals() : m_smoke(0), m_sparks(0), m_rain(0.0f) {}
     void  Init(CResourceManager* resman);
     void  Add(const CBSPLevel* level, const decal_t& fire); // needs the places of the decal
+    void  SetRain(const float rain) { m_rain = rain; } // 0..1, coals under the open sky go out earlier
     void  Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos, const bool emit);
     // Draws the glow on the floor, the matrix of CDraw has to be set
     void  RenderGlow(const CBSPLevel* level, CResourceManager* resman);
@@ -34,6 +35,7 @@ private:
     struct coal_t
     {
         vec3_t pos;
+        bool   outside;
         float  age;      // in [s]
         float  burntime; // so long there are flames
         float  smoke;    // time until the next cloud
@@ -44,6 +46,7 @@ private:
     static float GetHeat(const coal_t& coal, const int layer);
 
     int m_smoke, m_sparks; // particle layers
+    float m_rain;
     std::list<coal_t> m_coals; // the oldest one first
     std::string m_level; // the coals belong to this level
 };

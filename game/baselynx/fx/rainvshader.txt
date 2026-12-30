@@ -1,0 +1,114 @@
+#version 330 core
+
+// Rain. There is no vertex buffer: every drop has a random place in a box that is
+// repeated everywhere, so it is always around the camera (like the dust).
+
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform vec2 texelsize; // of the screen
+uniform float time;     // in s
+uniform vec4 fog;       // rgb: color without any light
+uniform int splash;     // 0: falling drops, 1: they hit the floor
+uniform float rain;     // 0..1
+uniform vec3 velocity;  // units/s
+uniform vec3 way[4];    // of the drops until now, some of them are slower. Same value as LAYERS in Rain.h
+
+out vec2 fragplace;     // -1..1
+flat out vec3 dropcolor;
+flat out vec2 dropstate; // splash: age 0..1, random. x < 0: a falling drop
+
+#include "dynlight.txt"
+#include "rainmap.txt"
+
+const float NEARBOX = 24.0;     // 72 has to be a multiple of it, see BOX in Rain.cpp
+const float FARBOX = 72.0;
+const float SPLASHBOX = 40.0;
+const float EXPOSURE = 0.028;   // s
+const float WIDTH = 0.0045;
+const float SPLASH_TIME = 0.24; // s
+
+vec3 Random(float n)
+{
+    return fract(sin(vec3(n*12.9898, n*78.233, n*37.719))*vec3(43758.5453, 22578.1459, 19642.3490));
+}
+
+vec3 Light(vec3 eye)
+{
+    vec3 light = 0.35*fog.rgb;
+    vec3 view = normalize(eye);
+    for(int i=0;i<dynlightcount;i++)
+    {
+        vec3 dir = dynlightpos[i].xyz - eye;
+        float radius = dynlightpos[i].w;
+        float dist2 = dot(dir, dir);
+        if(dist2 >= radius*radius)
+            continue;
+        float falloff = 1.0 - dist2/(radius*radius);
+        // Water is bright in front of a lamp
+        float phase = 0.55 + 1.6*pow(max(dot(view, dir)/sqrt(dist2), 0.0), 6.0);
+        light += dynlightcolor[i]*(phase*falloff*falloff*DynShadow(i, -dir, radius));
+    }
+    if(spotlight > 0)
+        light += 0.7*SpotColor(eye);
+    return light;
+}
+
+void main()
+{
+    int index = gl_VertexID/6;
+    int corner = gl_VertexID%6;
+    fragplace = vec2(corner == 1 || corner == 2 || corner == 4 ? 1.0 : -1.0, corner == 2 || corner == 4 || corner == 5 ? 1.0 : -1.0);
+    vec3 camera = eyetoworld[3].xyz;
+    dropcolor = vec3(0.0);
+    dropstate = vec2(-1.0, 0.0);
+    gl_Position = vec4(0.0, 0.0, -2.0, 1.0); // not visible
+
+    if(splash > 0)
+    {
+        float phase = time/SPLASH_TIME + Random(float(index) + 0.5).x*7.0;
+        float age = fract(phase);
+        vec3 random = Random(float(index)*1.7 + mod(floor(phase), 971.0)*3.1 + 5.0);
+        vec2 offset = mod(random.xy*SPLASHBOX - camera.xz, SPLASHBOX) - 0.5*SPLASHBOX;
+        vec2 place = camera.xz + offset;
+        vec3 eye = (modelview*vec4(place.x, RainHeight(place) + 0.02, place.y, 1.0)).xyz;
+        float dist = length(eye);
+        float visible = smoothstep(1.0, 2.5, dist)*(1.0 - smoothstep(0.3*SPLASHBOX, 0.5*SPLASHBOX, length(offset)));
+        if(eye.z > -0.2 || visible <= 0.0)
+            return;
+        dropstate = vec2(age, random.z);
+        dropcolor = 0.30*visible*(1.0 - age)*Light(eye + vec3(0.0, 0.1, 0.0));
+        // The lower edge of the picture is at the floor
+        float size = 0.08 + 0.06*random.z;
+        vec3 up = mat3(modelview)*vec3(0.0, 1.0, 0.0);
+        eye += size*(vec3(fragplace.x*1.3, 0.0, 0.0) + up*(fragplace.y + 1.0));
+        gl_Position = projection*vec4(eye, 1.0);
+        return;
+    }
+
+    // Some drops are around the camera, the others make the rain visible below a distant lamp
+    bool far = index%5 > 1;
+    float box = far ? FARBOX : NEARBOX;
+    vec3 random = Random(float(index) + 1.0);
+    vec3 pos = mod(random*box + way[index%4] - camera, box) - 0.5*box; // relative to the camera
+    vec3 world = camera + pos;
+    if(world.y < RainHeight(world.xz))
+        return; // below a roof
+    vec3 eye = (modelview*vec4(world, 1.0)).xyz;
+    float dist = length(pos);
+    float visible = smoothstep(0.8, 3.0, dist)*(1.0 - smoothstep(0.33*box, 0.5*box, dist));
+    if(far)
+        visible *= smoothstep(0.2*NEARBOX, 0.5*NEARBOX, dist);
+    if(eye.z > -0.5 || visible <= 0.0)
+        return;
+
+    vec3 streak = mat3(modelview)*velocity*EXPOSURE*(0.7 + 0.6*random.x);
+    // At least two pixels, but darker, if it is smaller: there is no antialiasing
+    float width = WIDTH*(0.7 + 0.6*random.y);
+    float pixel = -eye.z*texelsize.y/projection[1][1]; // half of the width
+    float minimum = 2.2*pixel;
+    dropcolor = 0.75*visible*min(width/minimum, 1.0)*Light(eye);
+    vec3 side = cross(streak, eye);
+    side = length(side) > 0.0001 ? normalize(side) : vec3(1.0, 0.0, 0.0);
+    eye += side*(fragplace.x*max(width, minimum)) + 0.5*streak*fragplace.y;
+    gl_Position = projection*vec4(eye, 1.0);
+}

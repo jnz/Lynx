@@ -87,6 +87,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   fog move it, 0 = off
 - *litter*: 1 = old paper and leaves on the streets, the wind, explosions and everybody
   who walks through them move them, 0 = off
+- *rain*: 1 = a shower now and then, at the same time for all players (needs *hdr* and
+  the right time on your computer), 2 = always rain, 0 = off. A Molotov cocktail burns
+  shorter in the rain, this depends on the setting of the server
 - *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
 - *sv_maxzombies*: max. number of zombies in the level at the same time
 - *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only

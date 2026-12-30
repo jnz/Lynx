@@ -32,7 +32,7 @@ Explosions, impacts, blood
   Squish Sounds Effects, EZduzziteh
                          https://opengameart.org/content/squish-sounds-effects
 
-  The crackling of the fire and the crack of a headshot are calculated by tools/sounds.py, without a recording.
+  The rain, the crackling of the fire and the crack of a headshot are calculated by tools/sounds.py, without a recording.
   Breaking bottle: Interface Sounds (see HUD and menu)
 
 Zombies
