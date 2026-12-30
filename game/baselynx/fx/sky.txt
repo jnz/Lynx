@@ -1,0 +1,55 @@
+// The sky is a 360 x 180 degree panorama, for skyfshader.txt and puddlefshader.txt
+
+vec3 SkyTexel(sampler2D sky, vec3 dir)
+{
+    vec2 uv = vec2(atan(dir.x, -dir.z)/6.2831853 + 0.5, asin(clamp(dir.y, -1.0, 1.0))/3.1415927 + 0.5);
+    vec2 size = vec2(textureSize(sky, 0));
+    uv.y = clamp(uv.y, 1.0/size.y, 1.0 - 1.0/size.y); // the texture is repeated, don't mix top and bottom
+    vec3 color = textureLod(sky, uv, 0.0).rgb; // there is a jump in uv.x, so no mipmaps
+    return max(color*1.159 - 0.0705, 0.0); // see CResourceManager::LoadTexture
+}
+
+// skytime: in s, 0 = nothing is moving
+vec3 SkyColor(sampler2D sky, vec3 dir, float skytime)
+{
+    const float CYCLE = 50.0; // s
+    const float DRIFT = 0.5;  // way of the clouds in this time
+    const float PAUSE = 23.0; // s, at most one lightning in this time
+
+    float clouds = smoothstep(0.30, 0.55, dir.y); // the buildings at the horizon don't move
+    if(skytime <= 0.0)
+        return SkyTexel(sky, dir);
+    vec3 color = vec3(0.0);
+    if(clouds > 0.0)
+    {
+        // Move the image with the wind. It can't go on forever, so there are two of them:
+        // while one goes back to the start, only the other one is visible.
+        for(int i=0;i<2;i++)
+        {
+            float phase = fract(skytime/CYCLE + 0.5*float(i));
+            vec2 way = vec2(0.8, 0.6)*DRIFT*(phase - 0.5)*clouds;
+            vec3 from = normalize(vec3(dir.xz - way*(dir.y + 0.1), dir.y).xzy);
+            color += SkyTexel(sky, from)*(1.0 - abs(2.0*phase - 1.0));
+        }
+    }
+    else
+        color = SkyTexel(sky, dir);
+
+    // Lightning far away, behind the clouds
+    float slot = floor(skytime/PAUSE);
+    vec3 random = fract(sin(vec3(slot*12.9898, slot*78.233, slot*37.719) + 1.0)*vec3(43758.5453, 22578.1459, 19642.3490));
+    float t = skytime - slot*PAUSE - 2.0 - 17.0*random.y;
+    if(random.x < 0.6 && t > 0.0 && t < 1.5)
+    {
+        float flash = exp(-9.0*t);
+        if(t > 0.13)
+            flash += 0.8*exp(-7.0*(t - 0.13));
+        if(t > 0.42)
+            flash += 0.4*exp(-6.0*(t - 0.42));
+        float angle = 6.2831853*random.z;
+        vec3 center = normalize(vec3(cos(angle), 0.45, sin(angle)));
+        float near = exp(-5.0*(1.0 - dot(dir, center)))*smoothstep(0.10, 0.30, dir.y);
+        color += vec3(0.75, 0.85, 1.15)*(0.02 + 2.2*dot(color, vec3(0.30, 0.59, 0.11)))*flash*near;
+    }
+    return color;
+}

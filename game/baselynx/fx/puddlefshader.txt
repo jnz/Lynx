@@ -5,13 +5,13 @@
 
 uniform sampler2D tex;        // the scene without water, half resolution
 uniform sampler2D scenedepth;
-uniform sampler2D skymap;     // panorama, see skyfshader.txt
+uniform sampler2D skymap;     // panorama, see sky.txt
 uniform mat4 projection;
 uniform mat4 eyetoworld;
 uniform vec2 softplanes;      // near and far plane
 uniform vec4 fog;             // rgb: color of the sky, if there is no panorama
 uniform float time;           // in s
-uniform float glow;           // 1: there is a sky
+uniform float glow;           // 1: there is a sky, 2: the clouds are moving
 uniform float fuel;           // 0: water, otherwise burning fuel. 1 = the puddle has its full size
 uniform float reach[16];      // of the fuel in every direction, there might be a wall
 
@@ -22,6 +22,8 @@ flat in vec2 fragpuddle;      // x: seed for the shape, y: 1 = under the open sk
 out vec4 fragcolor;           // rgb is added, a: how much of the floor is hidden
 
 const int STEPS = 40;
+
+#include "sky.txt"
 
 float Hash(vec2 p)
 {
@@ -57,8 +59,7 @@ vec3 Sky(vec3 dir)
     if(glow < 0.5)
         return fog.rgb;
     dir = normalize(mat3(eyetoworld)*dir);
-    vec2 uv = vec2(atan(dir.x, -dir.z)/6.2831853 + 0.5, asin(clamp(dir.y, -1.0, 1.0))/3.1415927 + 0.5);
-    return max(textureLod(skymap, uv, 0.0).rgb*1.159 - 0.0705, 0.0);
+    return SkyColor(skymap, dir, glow > 1.5 ? time : 0.0);
 }
 
 vec3 Reflection(vec3 start, vec3 dir)

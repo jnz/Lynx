@@ -92,6 +92,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_filmlook = CLynx::cfg.GetVarAsInt("filmlook", 1) ? 1.0f : 0.0f;
     m_hurt = 0.0f;
     m_lampflicker = CLynx::cfg.GetVarAsInt("lampflicker", 1);
+    m_movingsky = CLynx::cfg.GetVarAsInt("movingsky", 1);
     m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
@@ -965,7 +966,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_shadersky.Bind();
     m_shadersky.SetProjection(projection);
     m_shadersky.SetDynLights(dynlights, 0, viewinverse);
-    m_shadersky.SetFog(vec3_t::origin, 0.0f, 0, 0.0f, m_post.IsActive() ? 1.0f : 0.0f); // mark the sky
+    m_shadersky.SetFog(vec3_t::origin, 0.0f, 0, m_movingsky ? m_time : 0.0f, m_post.IsActive() ? 1.0f : 0.0f); // mark the sky
 
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SHADOW);
     glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
@@ -1003,7 +1004,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             fuels.push_back(fuel);
         }
         m_puddles.Render(world->GetBSP(), m_post, depth, projection, m, viewinverse, PLANE_NEAR, PLANE_FAR, m_time,
-                         levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels);
+                         levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels, m_movingsky != 0);
         if(fogsteps > 0 || m_occlusion > 0.0f)
         {
             const CShader& fog = m_post.BeginFog(PLANE_NEAR, PLANE_FAR);

@@ -103,6 +103,7 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   *dynamiclights*), 0 = off
 - *heathaze*: 1 = the hot air above a fire and the shock wave of an explosion distort the
   image behind them (needs *hdr*), 0 = off
+- *movingsky*: 1 = the clouds are moving, with some lightning far away, 0 = off
 - *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
   color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting

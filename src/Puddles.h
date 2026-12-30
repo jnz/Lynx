@@ -41,7 +41,7 @@ public:
                 const matrix_t& projection, const matrix_t& view, const matrix_t& viewinverse,
                 const float nearplane, const float farplane, const float time,
                 const vec3_t& skycolor, // for a level without a sky texture
-                const std::vector<fuel_t>& fuels);
+                const std::vector<fuel_t>& fuels, const bool movingsky);
 
 private:
     void Create(const CBSPLevel* level);
