@@ -40,7 +40,7 @@ void main()
     mat3 normalmatrix = mat3(modelview);
     vec3 n = normalize(normalmatrix * (vec4(normal, 0.0) * skin));
     vec3 t = normalize(normalmatrix * (vec4(tangent.xyz, 0.0) * skin));
-    vec3 b = cross(n, t) * tangent.w;
+    vec3 b = cross(n, t) * tangent.w * sign(determinant(normalmatrix)); // < 0: a mirrored model
 
     // eye space to tangent space
     mat3 tbn = transpose(mat3(t, b, n));

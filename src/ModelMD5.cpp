@@ -195,12 +195,20 @@ void CModelMD5::DeallocVertexBuffer()
 
 }
 
-matrix_t CModelMD5::GetLocalMatrix() const
+matrix_t CModelMD5::GetLocalMatrix(const md5_state_t* state) const
 {
     matrix_t scale, roty, rotx;
     scale.SetScale(MD5_SCALE_F);
     roty.SetRotationY(90.0f);
     rotx.SetRotationX(-90.0f);
+    if(state && state->look.mirror)
+    {
+        const matrix_t mirror(1.0f,  0.0f, 0.0f, 0.0f,
+                              0.0f, -1.0f, 0.0f, 0.0f,
+                              0.0f,  0.0f, 1.0f, 0.0f,
+                              0.0f,  0.0f, 0.0f, 1.0f);
+        return scale * roty * rotx * mirror;
+    }
     return scale * roty * rotx;
 }
 
@@ -252,6 +260,7 @@ md5_look_t md5_look_t::Create(const int id, const std::string& resource)
     for(int i=0;i<3;i++)
         look.dirt[i] = random(0.0f, 40.0f);
     look.dirt[3] = random(0.4f, 1.0f);
+    look.mirror = next() % 2 == 1; // not every head hangs to the same side
     return look;
 }
 
@@ -259,7 +268,9 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
                              const matrix_t& modelview, const bool weapononly, const md5_state_t* state)
 {
     pass.shader->Bind();
-    pass.shader->SetModelView(modelview * GetLocalMatrix());
+    pass.shader->SetModelView(modelview * GetLocalMatrix(state));
+    if(state && state->look.mirror)
+        glFrontFace(GL_CW); // the triangles are turned around too
 
     GetSkinMatrices(skeleton, &m_skin);
     if(state && (state->headless || !state->wounds.empty()))
@@ -317,6 +328,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
                        MD5_GL_VERTEXINDEX_TYPE,
                        BUFFER_OFFSET(m_meshes[i].first_index*sizeof(md5_vertexindex_t)));
     }
+    glFrontFace(GL_CCW);
     pass.shader->SetSkeleton(NULL, 0);
     pass.shader->SetWounds(NULL, 0, 0.0f);
     if(dyed)
@@ -409,7 +421,7 @@ bool CModelMD5::GetIdleMatrix(const char* name, matrix_t* matrix, const md5_stat
     pos.SetTranslation(joint.pos.x, joint.pos.y, joint.pos.z);
     joint.orient.ToMatrix(rot);
     tojoint.SetTranslation(-base.pos.x, -base.pos.y, -base.pos.z);
-    *matrix = GetLocalMatrix() * pos * rot * tojoint;
+    *matrix = GetLocalMatrix(state) * pos * rot * tojoint;
     return true;
 }
 
@@ -437,7 +449,7 @@ bool CModelMD5::AddWound(md5_state_t* state, const vec3_t& start, const vec3_t& 
     for(int i=0;i<3;i++)
     {
         vec3_t axis;
-        GetLocalMatrix().MultiplyVec3Fast(&axis, &axes[i]);
+        GetLocalMatrix(state).MultiplyVec3Fast(&axis, &axes[i]);
         s[i] = (axis*start)/(MD5_SCALE_F*MD5_SCALE_F);
         d[i] = (axis*dir)/MD5_SCALE_F;
     }
@@ -512,7 +524,7 @@ bool CModelMD5::GetJoint(const md5_state_t* state, const char* name, vec3_t* pos
     for(size_t i=0;i<m_baseSkel.size();i++)
         if(IsJoint(m_baseSkel[i], name))
         {
-            GetLocalMatrix().MultiplyVec3Fast(pos, &skeleton[i].pos);
+            GetLocalMatrix(state).MultiplyVec3Fast(pos, &skeleton[i].pos);
             return true;
         }
     return false;

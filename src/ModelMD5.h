@@ -119,6 +119,7 @@ struct md5_look_t
     float shirt[4] = {};
     float pants[4] = {};
     float dirt[4]  = {};
+    bool  mirror   = false; // left and right are swapped
 };
 
 /* md5 animation state */
@@ -196,7 +197,7 @@ private:
     bool    ReadAnimation(const animation_t animation, const std::string filepath); // animation = "run", "idle", "walk" etc.
     md5_anim_t* GetAnimation(const animation_t animation, bool createnew); // Get md5_anim_t associated with animation string or create a new one
     md5_anim_t* GetAnimation(const animation_t animation) const; // const version
-    matrix_t GetLocalMatrix() const; // from the MD5 coordinate system to the lynx one
+    matrix_t GetLocalMatrix(const md5_state_t* state=NULL) const; // from the MD5 coordinate system to the lynx one
     void    PrepareBindPoseNormals(md5_mesh_t *mesh); // calculate normal vectors in model bind pose, so the can be used later
     // Movement of every joint since the bind pose: three rows of 4 floats
     void    GetSkinMatrices(const std::vector<md5_joint_t>& skeleton, std::vector<float>* rows) const;

@@ -2290,6 +2290,7 @@ static int CountEffects(CWorld* world, const std::string& name)
 static void TestZombieLooks()
 {
     std::set<std::vector<float> > looks;
+    int mirrored = 0;
     for(int id=1;id<=100;id++)
     {
         const md5_look_t look = md5_look_t::Create(id, "zombie/zombie.md5mesh");
@@ -2306,8 +2307,29 @@ static void TestZombieLooks()
         looks.insert(values);
         const md5_look_t burnt = md5_look_t::Create(id, "zombie/burnt.md5mesh"); // stays black, but dirty
         CHECK(burnt.skin[3] == 0.0f && burnt.shirt[3] == 0.0f && burnt.pants[3] == 0.0f && burnt.dirt[3] > 0.0f);
+        mirrored += look.mirror;
     }
     CHECK(looks.size() == 100);
+    CHECK(mirrored > 30 && mirrored < 70);
+
+    // A mirrored body: the right hand is on the other side, and so are the bullet holes
+    CModelMD5 model;
+    CHECK(model.Load((CLynx::GetBaseDirModel() + "zombie/zombie.md5mesh").c_str(), NULL, false));
+    md5_state_t state, mirror;
+    mirror.look.mirror = true;
+    vec3_t hand, mirrorhand;
+    for(md5_state_t* s : { &state, &mirror })
+    {
+        model.SetAnimation(s, ANIMATION_RUN);
+        model.Animate(s, 0.2f);
+    }
+    CHECK(model.GetJoint(&state, "handR", &hand) && model.GetJoint(&mirror, "handR", &mirrorhand));
+    CHECK(fabsf(hand.x) > 0.1f && (vec3_t(-hand.x, hand.y, hand.z) - mirrorhand).Abs() < 0.001f);
+    CHECK(model.AddWound(&state, vec3_t(0.2f, 2.5f, -5.0f), vec3_t(0.0f, 0.0f, 1.0f), true));
+    CHECK(model.AddWound(&mirror, vec3_t(-0.2f, 2.5f, -5.0f), vec3_t(0.0f, 0.0f, 1.0f), true));
+    CHECK(state.wounds.size() == 4 && mirror.wounds.size() == 4);
+    for(size_t i=0;i<4 && i<state.wounds.size() && i<mirror.wounds.size();i++)
+        CHECK(fabsf(state.wounds[i] - mirror.wounds[i]) < 0.01f);
 }
 
 static void TestSurfaces()
