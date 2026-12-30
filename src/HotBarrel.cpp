@@ -12,19 +12,21 @@
 #define SMOKE_DELAY     0.12f   // in [s], after the last shot
 #define SMOKE_RATE      26.0f   // particles per second
 
-// Heat of one shot
-static float GetShotHeat(const int weapon)
+// The order has to match weapon_type_t. A barrel without a size only smokes. The size is
+// the visible steel, without the wood behind it: see CShader::SetBarrel
+static const struct { float heat, length, radius; } g_barrels[] =
 {
-    switch(weapon)
-    {
-    case WEAPON_NONE:           return 0.0f;
-    case WEAPON_PISTOL:         return 0.022f;
-    case WEAPON_MP5:            return 0.024f;
-    case WEAPON_SHOTGUN:        return 0.13f;
-    case WEAPON_DOUBLE_SHOTGUN: return 0.30f;
-    default:                    return 0.20f;
-    }
-}
+    { 0.0f,   0.0f,  0.0f },
+    { 0.022f, 0.0f,  0.0f },  // pistol
+    { 0.024f, 6.5f,  1.6f },  // MP5
+    { 0.13f,  11.0f, 0.8f },  // shotgun
+    { 0.26f,  9.0f,  1.35f }, // double shotgun
+    { 0.20f,  0.0f,  0.0f },  // rocket launcher
+    { 0.17f,  12.0f, 1.1f },  // sniper rifle
+    { 0.17f,  7.0f,  0.6f },  // K98
+    { 0.20f,  0.0f,  0.0f }   // grenade launcher
+};
+static_assert(sizeof(g_barrels)/sizeof(g_barrels[0]) == WEAPON_COUNT, "barrel table is not complete");
 
 CHotBarrel::CHotBarrel()
 {
@@ -47,7 +49,7 @@ void CHotBarrel::Reset()
 
 void CHotBarrel::Shoot(const int weapon)
 {
-    m_heat[weapon] = std::min(MAX_HEAT, m_heat[weapon] + GetShotHeat(weapon));
+    m_heat[weapon] = std::min(MAX_HEAT, m_heat[weapon] + g_barrels[weapon].heat);
     m_quiet = 0.0f;
 }
 
@@ -60,9 +62,15 @@ void CHotBarrel::Cool(const float dt)
 
 float CHotBarrel::GetGlow(const int weapon) const
 {
-    if(weapon != WEAPON_MP5) // the others are too slow
+    if(g_barrels[weapon].length <= 0.0f)
         return 0.0f;
     return std::max(0.0f, std::min(1.0f, (m_heat[weapon] - GLOW_START)/(GLOW_FULL - GLOW_START)));
+}
+
+void CHotBarrel::GetSize(const int weapon, float* length, float* radius)
+{
+    *length = g_barrels[weapon].length;
+    *radius = g_barrels[weapon].radius;
 }
 
 void CHotBarrel::Smoke(const float dt, const int weapon, const vec3_t& pos, const vec3_t& vel, const float strength)

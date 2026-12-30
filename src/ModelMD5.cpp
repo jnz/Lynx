@@ -324,7 +324,8 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
 
         pass.shader->SetMaterial(m_meshes[i].texorm != 0, 1.0f, 0.0f);
         if(state && state->barrelglow > 0.0f) // not the hands
-            pass.shader->SetBarrel(m_bindmuzzle, IsWeaponMesh(m_meshes[i]) ? state->barrelglow : 0.0f);
+            pass.shader->SetBarrel(m_bindmuzzle, IsWeaponMesh(m_meshes[i]) ? state->barrelglow : 0.0f,
+                                   state->barrellength, state->barrelradius);
         if(dyed)
         {
             const bool cloth = strstr(m_meshes[i].shader, "outfit") != NULL;
@@ -351,7 +352,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         pass.shader->SetDirt(none.dirt);
     }
     pass.shader->SetBurnt(0.0f, 0.0f);
-    pass.shader->SetBarrel(vec3_t::origin, 0.0f);
+    pass.shader->SetBarrel(vec3_t::origin, 0.0f, 1.0f, 1.0f);
     pass.shader->SetMaterial(false, 1.0f, 0.0f);
 
     glBindVertexArray(0);

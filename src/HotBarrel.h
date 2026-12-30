@@ -5,7 +5,8 @@
 
 /*
     Every shot heats the barrel of our own weapon. It smokes when the shooting
-    is over, and an automatic weapon starts to glow after about two magazines.
+    is over, and the MP5, the shotguns and the rifles start to glow after one or
+    two magazines.
     Every weapon has its own temperature, and also cools down on the back.
     Only the client knows this, it makes no difference for the game.
 */
@@ -23,6 +24,8 @@ public:
 
     float GetHeat(const int weapon) const { return m_heat[weapon]; } // 1 = very hot
     float GetGlow(const int weapon) const; // 0..1
+    // Part of the weapon that glows, in MD5 units
+    static void GetSize(const int weapon, float* length, float* radius);
 
 private:
     int    m_smoke; // particle layer

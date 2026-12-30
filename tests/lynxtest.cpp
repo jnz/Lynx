@@ -2347,7 +2347,10 @@ static void TestHotBarrel()
 
     for(int i=0;i<100;i++)
         barrel.Shoot(WEAPON_SHOTGUN);
-    CHECK(barrel.GetHeat(WEAPON_SHOTGUN) < 1.5f && barrel.GetGlow(WEAPON_SHOTGUN) == 0.0f);
+    CHECK(barrel.GetHeat(WEAPON_SHOTGUN) < 1.5f && barrel.GetGlow(WEAPON_SHOTGUN) == 1.0f);
+    for(int i=0;i<100;i++)
+        barrel.Shoot(WEAPON_ROCKET);
+    CHECK(barrel.GetHeat(WEAPON_ROCKET) > 0.5f && barrel.GetGlow(WEAPON_ROCKET) == 0.0f); // only smoke
 
     barrel.Smoke(0.1f, WEAPON_SHOTGUN, vec3_t::origin, vec3_t::origin, 1.0f);
     CHECK(barrel.GetParticleCount() == 0); // still shooting
@@ -2363,6 +2366,28 @@ static void TestHotBarrel()
     barrel.Shoot(WEAPON_MP5);
     barrel.Reset();
     CHECK(barrel.GetHeat(WEAPON_MP5) == 0.0f);
+
+    // The slow ones: nothing after one shot, but after some magazines as fast as possible
+    for(const int type : { WEAPON_SHOTGUN, WEAPON_DOUBLE_SHOTGUN, WEAPON_SNIPER, WEAPON_K98 })
+    {
+        const weapon_t* weapon = weapon_t::Get(type);
+        float length, radius;
+        CHotBarrel::GetSize(type, &length, &radius);
+        CHECK(length > 0.0f && radius > 0.0f);
+        barrel.Reset();
+        barrel.Shoot(type);
+        CHECK(barrel.GetGlow(type) == 0.0f);
+        barrel.Reset();
+        const int shots = weapon->clip/weapon->pershot;
+        for(int i=0;i<4*shots;i++)
+        {
+            barrel.Shoot(type);
+            wait(0.001f*weapon->firespeed);
+            if(i % shots == shots - 1 && i < 4*shots - 1)
+                wait(0.001f*weapon->reloadtime*(weapon->reloadsingle ? weapon->clip : 1));
+        }
+        CHECK(barrel.GetGlow(type) > 0.25f);
+    }
 }
 
 // Who starts on the street stands in the fog. The others are in a building or in a pit

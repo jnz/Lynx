@@ -1337,6 +1337,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         m_shader.Bind();
         m_shader.SetProjection(weaponprojection);
         viewmodelstate->barrelglow = m_hotbarrelactive ? m_hotbarrel.GetGlow(hud.weapon) : 0.0f;
+        CHotBarrel::GetSize(hud.weapon, &viewmodelstate->barrellength, &viewmodelstate->barrelradius);
         viewmodel->Render(viewmodelstate, pass, GetViewModelMatrix());
         m_world->m_hud.Animate(dt);
     }

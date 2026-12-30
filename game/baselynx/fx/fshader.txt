@@ -18,6 +18,7 @@ uniform vec4 dye[2];       // new color of a zombie above and below the belt, w:
 uniform vec4 dirt;         // xyz: every zombie has other spots, w: 0 = clean, 1 = very dirty
 uniform vec2 burnt;        // after a fire, x: 0..1 black, y: 0..1 the cracks still glow
 uniform vec4 barrel;       // xyz: end of the barrel like fragbindpos, w: 0..1 it is glowing
+uniform vec2 barrelsize;   // length and radius of the hot part
 uniform float fade;       // 0 = solid, 1 = invisible
 uniform int uselightmap; // is a lightmap available
 uniform vec3 lightpos;   // in eye space
@@ -215,10 +216,10 @@ void main()
     fragcolor.xyz += embers;
     if(barrel.w > 0.0)
     {
-        // The hottest part is at the front. The barrel itself is hidden below the tube of
-        // the cocking handle for the player, so this one glows too
+        // The hottest part is at the front. The barrel of the MP5 is hidden below the tube
+        // of the cocking handle for the player, so this one glows too
         vec3 d = fragbindpos - barrel.xyz;
-        float hot = barrel.w*pow(smoothstep(-6.5, -1.8, d.x), 1.6)*(1.0 - smoothstep(1.6, 2.6, length(d.yz)));
+        float hot = barrel.w*pow(smoothstep(-barrelsize.x, -0.28*barrelsize.x, d.x), 1.6)*(1.0 - smoothstep(barrelsize.y, 1.6*barrelsize.y, length(d.yz)));
         fragcolor.xyz += hot*vec3(1.15, 0.16 + 0.30*hot, 0.015 + 0.05*hot);
     }
     if(glow > 0.0)

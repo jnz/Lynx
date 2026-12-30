@@ -160,6 +160,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_dirt = glGetUniformLocation(m_program, "dirt");
     m_burnt = glGetUniformLocation(m_program, "burnt");
     m_barrel = glGetUniformLocation(m_program, "barrel");
+    m_barrelsize = glGetUniformLocation(m_program, "barrelsize");
     m_wounds = glGetUniformLocation(m_program, "wounds");
     m_woundcount = glGetUniformLocation(m_program, "woundcount");
     m_woundblood = glGetUniformLocation(m_program, "woundblood");
@@ -277,9 +278,10 @@ void CShader::SetBurnt(const float black, const float heat) const
     glUniform2f(m_burnt, black, heat);
 }
 
-void CShader::SetBarrel(const vec3_t& muzzle, const float glow) const
+void CShader::SetBarrel(const vec3_t& muzzle, const float glow, const float length, const float radius) const
 {
     glUniform4f(m_barrel, muzzle.x, muzzle.y, muzzle.z, glow);
+    glUniform2f(m_barrelsize, length, radius);
 }
 
 void CShader::SetInterp(const float interp) const
