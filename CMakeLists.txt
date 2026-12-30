@@ -25,20 +25,20 @@ find_package(SDL3_mixer REQUIRED CONFIG)
 # Third party code
 
 # Only the image loader of SOIL, the OpenGL part doesn't work with a core profile
-add_library(soil STATIC soil/src/stb_image_aug.c)
-target_include_directories(soil SYSTEM PUBLIC soil/src)
+add_library(soil STATIC thirdparty/soil/src/stb_image_aug.c)
+target_include_directories(soil SYSTEM PUBLIC thirdparty/soil/src)
 
 add_library(enet STATIC
-    enet/callbacks.c
-    enet/compress.c
-    enet/host.c
-    enet/list.c
-    enet/packet.c
-    enet/peer.c
-    enet/protocol.c
-    enet/unix.c
-    enet/win32.c)
-target_include_directories(enet SYSTEM PUBLIC enet/include)
+    thirdparty/enet/callbacks.c
+    thirdparty/enet/compress.c
+    thirdparty/enet/host.c
+    thirdparty/enet/list.c
+    thirdparty/enet/packet.c
+    thirdparty/enet/peer.c
+    thirdparty/enet/protocol.c
+    thirdparty/enet/unix.c
+    thirdparty/enet/win32.c)
+target_include_directories(enet SYSTEM PUBLIC thirdparty/enet/include)
 if(WIN32)
     target_link_libraries(enet PUBLIC ws2_32 winmm)
 else()
@@ -144,7 +144,7 @@ add_executable(lynx3dsv src/mainsv.cpp)
 target_link_libraries(lynx3dsv PRIVATE lynxcore)
 
 # Level compiler
-add_executable(kdcompile kdcompile/kdcompile.cpp src/KDTree.cpp)
+add_executable(kdcompile tools/kdcompile/kdcompile.cpp src/KDTree.cpp)
 target_link_libraries(kdcompile PRIVATE lynxbase)
 
 # "cmake --build build --target run" starts the game in the right folder

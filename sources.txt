@@ -20,7 +20,7 @@ Sounds:    game/baselynx/sound/sources.txt (CC0 and own recordings)
 Font:      Oswald, SIL Open Font License, game/baselynx/texture/font_license.txt
 
 Code
-  ENet by Lee Salzman (MIT license, enet/LICENSE)
+  ENet by Lee Salzman (MIT license, thirdparty/enet/LICENSE)
   Image loading code of SOIL by Jonathan Dummer, based on stb_image by Sean Barrett
     (public domain)
   Tangent vector calculation by Eric Lengyel

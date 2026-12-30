@@ -1,6 +1,6 @@
 #include <iostream>
 #include <string>
-#include "../src/KDTree.h"
+#include "../../src/KDTree.h"
 
 using namespace std;
 
