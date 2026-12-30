@@ -40,7 +40,8 @@ enum
     // Post processing and particles, not used together with the ones above
     SHADER_TEXUNIT_BLOOM = SHADER_TEXUNIT_NORMAL,
     SHADER_TEXUNIT_SCENEDEPTH = SHADER_TEXUNIT_NORMAL,
-    SHADER_TEXUNIT_SKY = SHADER_TEXUNIT_LIGHTMAP // puddles
+    SHADER_TEXUNIT_SKY = SHADER_TEXUNIT_LIGHTMAP, // puddles
+    SHADER_TEXUNIT_FOGFLOW = SHADER_TEXUNIT_LIGHTMAP
 };
 
 // A linked GLSL program. A shader doesn't need to have all of the uniforms,
@@ -56,6 +57,7 @@ public:
 
     // Activate the shader. The Set* functions below change the active shader.
     void Bind() const;
+    unsigned int GetProgram() const { return m_program; } // for uniforms that only one class needs
 
     void SetProjection(const matrix_t& m) const;
     void SetModelView(const matrix_t& m) const;
@@ -93,6 +95,7 @@ public:
     void SetSpotLight(const bool active, const vec3_t& pos, const vec3_t& color, const float radius, const float ambient) const;
     void SetFog(const vec3_t& color, const float density, const int steps, const float time, const float occlusion) const;
     void SetGroundFog(const float floor, const float density) const; // see fogfshader.txt
+    void SetFlowArea(const float x, const float z, const float size) const; // see CFogFlow
     // look: strength of the film look, hurt: 0..1. See tonemapfshader.txt
     void SetFilm(const float look, const float hurt, const float time) const;
     // Lamps that are darker at the moment. xyz: position in eye space, w: brightness 0..1
@@ -128,7 +131,7 @@ private:
     int m_dynlightcolor;
     int m_eyetoworld;
     int m_spotlight, m_spotpos, m_spotcolor, m_spotradius, m_ambient;
-    int m_fog, m_fogsteps, m_groundfog, m_time, m_occlusion, m_viewscale, m_film;
+    int m_fog, m_fogsteps, m_groundfog, m_flowarea, m_time, m_occlusion, m_viewscale, m_film;
     int m_dimlamps, m_dimlampcount;
 
     // Rule of three

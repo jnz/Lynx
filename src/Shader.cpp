@@ -147,6 +147,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_fog = glGetUniformLocation(m_program, "fog");
     m_fogsteps = glGetUniformLocation(m_program, "fogsteps");
     m_groundfog = glGetUniformLocation(m_program, "groundfog");
+    m_flowarea = glGetUniformLocation(m_program, "flowarea");
     m_time = glGetUniformLocation(m_program, "time");
     m_occlusion = glGetUniformLocation(m_program, "occlusion");
     m_viewscale = glGetUniformLocation(m_program, "viewscale");
@@ -188,6 +189,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     glUniform1i(glGetUniformLocation(m_program, "bloom"), SHADER_TEXUNIT_BLOOM);
     glUniform1i(glGetUniformLocation(m_program, "scenedepth"), SHADER_TEXUNIT_SCENEDEPTH);
     glUniform1i(glGetUniformLocation(m_program, "skymap"), SHADER_TEXUNIT_SKY);
+    glUniform1i(glGetUniformLocation(m_program, "fogflow"), SHADER_TEXUNIT_FOGFLOW);
     for(int i=0;i<MAX_DYNLIGHTS;i++)
     {
         const std::string name = "dynshadow" + std::to_string(i);
@@ -356,6 +358,11 @@ void CShader::SetFog(const vec3_t& color, const float density, const int steps, 
 void CShader::SetGroundFog(const float floor, const float density) const
 {
     glUniform2f(m_groundfog, floor, density);
+}
+
+void CShader::SetFlowArea(const float x, const float z, const float size) const
+{
+    glUniform3f(m_flowarea, x, z, size);
 }
 
 void CShader::SetFilm(const float look, const float hurt, const float time) const

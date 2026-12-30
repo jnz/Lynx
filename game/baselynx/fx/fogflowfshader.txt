@@ -1,0 +1,159 @@
+#version 330 core
+
+// Wind in the ground fog, see src/FogFlow.cpp. This is a 2D simulation of an
+// incompressible fluid (Stam, Stable Fluids 1999), one pass after another.
+// The second dimension of the grid is z in the level.
+
+uniform sampler2D first;
+uniform sampler2D second;
+uniform sampler2D walls;    // x: 1 = solid
+uniform int pass;           // see below
+uniform vec3 area;          // xy: corner of the grid, z: size
+uniform vec2 shift;         // the grid has moved since the last step
+uniform float dt;           // in s
+
+// Everything that moves the air. Same value as MAX_SPLATS
+uniform int splatcount;
+uniform vec4 splatline[32];   // the way of it: xy start, zw end
+uniform vec4 splatmotion[32]; // xy: velocity, z: radius, w: 0..1 how much it takes the air with it
+uniform vec4 splateffect[32]; // x: random swirls in m/s, y: new air, z: 0..1 destroys the fog, w: lifts the fog
+
+in vec2 fragtexcoord;
+out vec4 fragcolor;
+
+const vec2 WIND = vec2(-0.55, -0.30); // the wisps in fogfshader.txt move with it
+
+float Wall(vec2 uv)
+{
+    return textureLod(walls, uv, 0.0).x;
+}
+
+// Distance to the way of a splat, and the direction away from it
+float SplatDist(int i, vec2 pos, out vec2 away)
+{
+    vec2 way = splatline[i].zw - splatline[i].xy;
+    float t = clamp(dot(pos - splatline[i].xy, way)/max(dot(way, way), 0.0001), 0.0, 1.0);
+    vec2 diff = pos - splatline[i].xy - t*way;
+    float dist = length(diff);
+    away = diff/max(dist, 0.001);
+    return dist/splatmotion[i].z;
+}
+
+// Random swirls without any source of air, about 1 m/s
+vec2 Swirl(vec2 p)
+{
+    vec2 a = 1.1*p + vec2(1.3*sin(0.7*p.y), 1.7*sin(0.6*p.x));
+    vec2 b = 2.3*p.yx + vec2(1.1*sin(1.1*p.x), 1.5*sin(0.9*p.y));
+    return vec2(cos(a.y) + 0.6*cos(b.x), -cos(a.x) - 0.6*cos(b.y));
+}
+
+float Curl(vec2 uv, vec2 dx, vec2 dy)
+{
+    return textureLod(first, uv + dx, 0.0).y - textureLod(first, uv - dx, 0.0).y -
+           textureLod(first, uv + dy, 0.0).x + textureLod(first, uv - dy, 0.0).x;
+}
+
+void main()
+{
+    vec2 uv = fragtexcoord;
+    vec2 pos = area.xy + uv*area.z;
+    float texel = 1.0/float(textureSize(first, 0).x);
+    float cell = area.z*texel;
+    vec2 dx = vec2(texel, 0.0), dy = vec2(0.0, texel);
+    fragcolor = vec4(0.0);
+
+    if(pass == 0) // the lines of the walls
+        fragcolor = vec4(1.0);
+    else if(pass == 1) // new velocity. first: old velocity
+    {
+        if(Wall(uv) > 0.5)
+            return;
+        vec2 old = uv + shift;
+        vec3 v = textureLod(first, old, 0.0).xyz;
+        float source = v.z*exp(-8.0*dt);
+        v.xy = textureLod(first, old - v.xy*dt/area.z, 0.0).xy*exp(-0.55*dt);
+
+        // The grid is coarse and swallows the small swirls: make them stronger again
+        float curl = Curl(old, dx, dy);
+        vec2 grad = vec2(abs(Curl(old + dx, dx, dy)) - abs(Curl(old - dx, dx, dy)),
+                         abs(Curl(old + dy, dx, dy)) - abs(Curl(old - dy, dx, dy)));
+        grad /= length(grad) + 0.5;
+        v.xy += clamp(2.0*dt*curl*vec2(grad.y, -grad.x), -0.5, 0.5);
+
+        for(int i=0;i<splatcount;i++)
+        {
+            vec2 away;
+            float dist = SplatDist(i, pos, away);
+            if(dist > 3.0)
+                continue;
+            float w = exp(-dist*dist);
+            v.xy = mix(v.xy, splatmotion[i].xy, w*splatmotion[i].w);
+            // An explosion is never round, and there are swirls behind a rocket
+            v.xy += splateffect[i].x*dist*w*Swirl(pos + 7.0*splatline[i].xy);
+            source += splateffect[i].y*w;
+        }
+        float speed = length(v.xy);
+        v.xy *= min(1.0, 40.0/max(speed, 0.001));
+        fragcolor = vec4(v.xy, source, 0.0);
+    }
+    else if(pass == 2) // how much air is too much here. first: velocity, second: old pressure
+    {
+        float div = 0.5*(textureLod(first, uv + dx, 0.0).x - textureLod(first, uv - dx, 0.0).x +
+                         textureLod(first, uv + dy, 0.0).y - textureLod(first, uv - dy, 0.0).y)/cell;
+        div -= textureLod(first, uv, 0.0).z;
+        fragcolor = vec4(0.8*textureLod(second, uv + shift, 0.0).x, div, 0.0, 0.0);
+    }
+    else if(pass == 3) // first: pressure and divergence, this is repeated
+    {
+        vec2 center = textureLod(first, uv, 0.0).xy;
+        float sum = 0.0;
+        for(int i=0;i<4;i++)
+        {
+            vec2 side = uv + (i < 2 ? dx : dy)*((i & 1) == 0 ? 1.0 : -1.0);
+            sum += Wall(side) > 0.5 ? center.x : textureLod(first, side, 0.0).x;
+        }
+        fragcolor = vec4(0.25*(sum - cell*cell*center.y), center.y, 0.0, 0.0);
+    }
+    else if(pass == 4) // the pressure moves the air. first: velocity, second: pressure
+    {
+        if(Wall(uv) > 0.5)
+            return;
+        vec4 v = textureLod(first, uv, 0.0);
+        float center = textureLod(second, uv, 0.0).x;
+        float r = Wall(uv + dx) > 0.5 ? center : textureLod(second, uv + dx, 0.0).x;
+        float l = Wall(uv - dx) > 0.5 ? center : textureLod(second, uv - dx, 0.0).x;
+        float u = Wall(uv + dy) > 0.5 ? center : textureLod(second, uv + dy, 0.0).x;
+        float d = Wall(uv - dy) > 0.5 ? center : textureLod(second, uv - dy, 0.0).x;
+        v.xy -= 0.5*vec2(r - l, u - d)/cell;
+        fragcolor = v;
+    }
+    else // the fog moves with the air. first: velocity, second: old fog
+    {
+        vec2 v = textureLod(first, uv, 0.0).xy;
+        vec4 fog = textureLod(second, uv + shift - (v + WIND)*dt/area.z, 0.0);
+        fog.xy += v*dt;
+        // After some time, everything is calm again
+        fog.xy *= exp(-dt/12.0);
+        fog.z *= exp(-dt/6.0);
+        fog.w *= exp(-dt/1.8);
+        for(int i=0;i<splatcount;i++)
+        {
+            vec2 away;
+            float dist = SplatDist(i, pos, away);
+            if(dist > 3.0)
+                continue;
+            float w = exp(-dist*dist);
+            fog.z = mix(fog.z, -1.0, splateffect[i].z*smoothstep(1.4, 0.5, dist));
+            // An explosion lifts the border, a body the fog around it
+            bool blast = splatmotion[i].w == 0.0 && splateffect[i].x > 0.0;
+            float lift = splateffect[i].w*(blast ? exp(-8.0*(dist - 1.3)*(dist - 1.3)) : w);
+            fog.w = max(fog.w, lift);
+            // The fog that is gone from the center is there now
+            if(blast)
+                fog.z += 0.6*lift;
+        }
+        fog.xy *= min(1.0, 14.0/max(length(fog.xy), 0.001));
+        vec2 border = smoothstep(vec2(0.0), vec2(0.06), min(uv, 1.0 - uv));
+        fragcolor = fog*min(border.x, border.y);
+    }
+}

@@ -9,6 +9,7 @@
 #include "GameZombie.h"
 #include "Settings.h"
 #include "Coals.h"
+#include "FogFlow.h"
 #include "Grime.h"
 #include "HotBarrel.h"
 #include "GameObjRocket.h"
@@ -2387,6 +2388,49 @@ static void TestGroundFog()
     }
 }
 
+// The wind in the ground fog has to stop at the same walls as the players
+static void TestFogFlow()
+{
+    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    {
+        CBSPLevel level;
+        CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
+        const level_lights_t lights = level_lights_t::Load(CLynx::GetDirectory(CLynx::GetBaseDirLevel() + path) + "lights.txt");
+        const float height = lights.groundfogheight + 0.9f;
+        const std::vector<vec3_t> lines = CFogFlow::Slice(&level, height);
+        CHECK(lines.size() > 200 && lines.size() % 2 == 0);
+        for(const vec3_t& point : lines)
+            CHECK(fabsf(point.y - height) < 0.01f);
+
+        int walls = 0;
+        for(int i=0;i<level.GetSpawnPointCount();i++)
+        {
+            for(int j=0;j<8;j++)
+            {
+                bsp_sphere_trace_t trace;
+                trace.start = level.GetSpawnPoint(i).point;
+                trace.start.y = height;
+                trace.dir = vec3_t(cosf(j*0.785f), 0.0f, sinf(j*0.785f))*60.0f;
+                trace.radius = 0.01f;
+                level.TraceSphere(&trace);
+                if(trace.f <= 0.001f || trace.f >= 1.0f)
+                    continue;
+                const vec3_t hit = trace.start + trace.dir*trace.f;
+                float best = 1000.0f;
+                for(size_t k=0;k<lines.size();k+=2)
+                {
+                    const vec3_t way = lines[k+1] - lines[k];
+                    const float t = std::max(0.0f, std::min(1.0f, ((hit - lines[k])*way)/std::max(way.AbsSquared(), 0.0001f)));
+                    best = std::min(best, (lines[k] + way*t - hit).Abs());
+                }
+                CHECK(best < 0.2f);
+                walls++;
+            }
+        }
+        CHECK(walls > 20);
+    }
+}
+
 // After a fire: black floor, coals that go out one after another, and black bodies
 static void TestCoals()
 {
@@ -4325,6 +4369,7 @@ int main(int argc, char** argv)
         { "Grime", TestGrime },
         { "HotBarrel", TestHotBarrel },
         { "GroundFog", TestGroundFog },
+        { "FogFlow", TestFogFlow },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },
         { "Surfaces", TestSurfaces },

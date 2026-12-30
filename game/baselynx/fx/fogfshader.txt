@@ -9,6 +9,8 @@ uniform vec2 softplanes; // near and far plane
 uniform vec2 viewscale;  // size of the view at a distance of 1 m
 uniform vec4 fog;        // rgb: color without any light, a: density per m
 uniform vec2 groundfog;  // x: height of the street, y: density per m, 0 = none
+uniform sampler2D fogflow; // wind in the ground fog, see the last pass of fogflowfshader.txt
+uniform vec3 flowarea;   // place of it, xy: corner (x and z in the level), z: size
 uniform float time;      // in s
 uniform int fogsteps;    // 0: no fog
 uniform float occlusion; // strength of the ambient occlusion
@@ -94,9 +96,9 @@ float Noise(vec3 p)
 const float GROUND_HEIGHT = 0.95; // of the fog above the street, it gets thinner
 
 // Integral of the density from far below up to y
-float GroundIntegral(float y)
+float GroundIntegral(float y, float top)
 {
-    return y < 0.0 ? y : GROUND_HEIGHT*(1.0 - exp(-y/GROUND_HEIGHT));
+    return y < 0.0 ? y : top*(1.0 - exp(-y/top));
 }
 
 // Wisps on the ground, that move through the street. a, b: start and end of a
@@ -104,11 +106,17 @@ float GroundIntegral(float y)
 float GroundFog(vec3 a, vec3 b)
 {
     float y0 = a.y - groundfog.x, y1 = b.y - groundfog.x;
-    float height = abs(y1 - y0) > 0.01 ? (GroundIntegral(y1) - GroundIntegral(y0))/(y1 - y0) :
-                                         exp(-max(0.5*(y0 + y1), 0.0)/GROUND_HEIGHT);
-    if(height < 0.01)
+    if(min(y0, y1) > 12.0)
         return 0.0;
     vec3 p = 0.5*(a + b);
+    vec4 flow = flowarea.z > 0.0 ? textureLod(fogflow, (p.xz - flowarea.xy)/flowarea.z, 0.0) : vec4(0.0);
+    float top = GROUND_HEIGHT*(1.0 + flow.w);
+    float height = abs(y1 - y0) > 0.01 ? (GroundIntegral(y1, top) - GroundIntegral(y0, top))/(y1 - y0) :
+                                         exp(-max(0.5*(y0 + y1), 0.0)/top);
+    if(height < 0.01)
+        return 0.0;
+    p.xz -= flow.xy;
+    height *= 1.0 + flow.z;
     vec2 wind = vec2(0.55, 0.30)*time;
     // The large noise bends the small one, that looks like swirls
     float large = Noise(vec3((p.xz + wind)*0.10, 0.030*time));

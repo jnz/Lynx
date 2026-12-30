@@ -11,6 +11,7 @@
 #include "Puddles.h"
 #include "Dust.h"
 #include "Grime.h"
+#include "FogFlow.h"
 #include "Haze.h"
 #include "HotBarrel.h"
 #include "Shader.h"
@@ -115,6 +116,8 @@ protected:
     float        m_hurt;                // 0..1, the player has only a little health
     int          m_fogsteps;            // 0 = no fog
     int          m_groundfog;           // on/off switch
+    CFogFlow     m_fogflow;
+    void         UpdateFogFlow(CWorld* world, const float height, const vec3_t& campos, const float dt);
     int          m_lampflicker;         // on/off switch
     int          m_movingsky;           // on/off switch
     int          m_zombieeyes;          // on/off switch

@@ -1,0 +1,19 @@
+#version 330 core
+
+// Wind in the ground fog, see src/FogFlow.cpp. Full screen triangle, or the
+// lines of the walls
+
+layout(location=0) in vec3 position;
+
+uniform int pass;
+uniform vec3 area; // xy: corner of the grid (x and z in the level), z: size
+uniform vec2 shift;
+
+out vec2 fragtexcoord;
+
+void main()
+{
+    fragtexcoord = pass == 0 ? (position.xz - area.xy)/area.z + shift :
+                               vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(fragtexcoord*2.0 - 1.0, 0.0, 1.0);
+}

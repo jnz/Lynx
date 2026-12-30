@@ -41,6 +41,8 @@ static const matrix_t g_shadowBias(0.5f, 0.0f, 0.0f, 0.5f,
                                    0.0f, 0.0f, 0.5f, 0.5f,
                                    0.0f, 0.0f, 0.0f, 1.0f);
 
+#define FOGFLOW_DIST        45.0f   // nobody beyond this distance moves the ground fog
+
 // Eyes of the zombies, see DrawEyes
 static const vec3_t EYES_COLOR(2.2f, 1.3f, 0.35f);
 #define EYES_ALPHA          0.8f
@@ -142,6 +144,8 @@ bool CRenderer::Init(int width, int height)
         m_dust.Shutdown();
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("heathaze", 1) && !m_haze.Init())
         m_haze.Shutdown();
+    if(m_post.IsActive() && m_fogsteps > 0 && m_groundfog && CLynx::cfg.GetVarAsInt("fogflow", 1) && !m_fogflow.Init())
+        m_fogflow.Shutdown();
 
     // loading the crosshair
     std::string pathcross = CLynx::GetBaseDirTexture() + "crosshair.tga";
@@ -183,6 +187,7 @@ void CRenderer::Shutdown()
     m_puddles.Shutdown();
     m_dust.Shutdown();
     m_haze.Shutdown();
+    m_fogflow.Shutdown();
     m_shader.Unload();
     m_shadermd2.Unload();
     m_shadersky.Unload();
@@ -484,6 +489,40 @@ void CRenderer::DrawWeapon(CObj* obj, const render_pass_t& pass, const matrix_t&
     matrix_t matrix;
     if(GetWeaponMatrix(obj, &model, &matrix))
         model->RenderWeapon(pass, view * matrix);
+}
+
+// Everything that can move the ground fog
+void CRenderer::UpdateFogFlow(CWorld* world, const float height, const vec3_t& campos, const float dt)
+{
+    if(!m_fogflow.IsActive())
+        return;
+    std::vector<std::pair<float, CFogFlow::body_t> > moving;
+    std::vector<CFogFlow::fire_t> fires;
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        CObj* obj = (*iter).second;
+        const vec3_t pos = obj->GetOrigin();
+        const float dist = (pos - campos).AbsSquared();
+        if(dist > FOGFLOW_DIST*FOGFLOW_DIST)
+            continue;
+        fuel_t fuel;
+        if(obj->GetParticleSystem() && obj->GetParticleSystem()->GetFuel(pos, &fuel) && fabsf(pos.y - height) < 3.0f)
+            fires.push_back({ fuel.pos, fuel.amount });
+        if(!obj->GetMesh() || (obj->GetFlags() & (OBJ_FLAGS_GHOST|OBJ_FLAGS_ITEM)))
+            continue;
+        // A rocket flies above the fog, but it drags the air behind it
+        const bool projectile = obj->GetRadius() < 1.0f;
+        const float above = std::max(0.0f, pos.y - obj->GetRadius() - height);
+        const float strength = expf(-above/(projectile ? 5.0f : 1.5f));
+        if(strength > 0.1f && pos.y > height - 4.0f)
+            moving.push_back(std::make_pair(dist, CFogFlow::body_t{ obj->GetID(), pos, projectile ? 2.0f : 1.3f, strength }));
+    }
+    std::sort(moving.begin(), moving.end(), [](const std::pair<float, CFogFlow::body_t>& a, const std::pair<float, CFogFlow::body_t>& b) {
+        return a.first < b.first; });
+    std::vector<CFogFlow::body_t> bodies;
+    for(const auto& body : moving)
+        bodies.push_back(body.second);
+    m_fogflow.Update(dt, world->GetBSP(), height, campos, bodies, fires);
 }
 
 void CRenderer::DrawEyes(CWorld* world, const vec3_t& campos, const vec3_t& side, const vec3_t& up, const float pixel) const
@@ -1083,7 +1122,11 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
                          levellights.active ? levellights.fogcolor : vec3_t(0.1f, 0.12f, 0.16f), fuels, m_movingsky != 0);
         if(fogsteps > 0 || m_occlusion > 0.0f)
         {
+            if(fogsteps > 0 && levellights.groundfogdensity > 0.0f)
+                UpdateFogFlow(world, levellights.groundfogheight, campos, dt);
             const CShader& fog = m_post.BeginFog(PLANE_NEAR, PLANE_FAR);
+            if(m_fogflow.IsActive())
+                m_fogflow.Bind(fog);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
             fog.SetFog(levellights.fogcolor, levellights.fogdensity, fogsteps, m_time, m_occlusion);
             fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? levellights.groundfogdensity : 0.0f);
@@ -1167,6 +1210,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             m_decals.Add(world->GetBSP(), decal);
             if(m_embers)
                 m_coals.Add(world->GetBSP(), decal);
+            if(decal.type == decal_t::SCORCH && decal.places.empty())
+                m_fogflow.AddBurst(decal.pos, decal.size);
             if(decal.type == decal_t::BULLETHOLE)
             {
                 bsp_sphere_trace_t trace;

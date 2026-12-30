@@ -83,6 +83,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_zombies*: size of the first wave (or the constant number)
 - *volumetricfog*: 0 = off, 1 = fast, 2 = best
 - *groundfog*: 1 = wisps of fog on the street (needs *volumetricfog*), 0 = off
+- *fogflow*: 1 = explosions, rockets, fire and everybody who walks through the ground
+  fog move it, 0 = off
 - *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
 - *sv_maxzombies*: max. number of zombies in the level at the same time
 - *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
