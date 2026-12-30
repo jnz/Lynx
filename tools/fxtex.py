@@ -144,12 +144,18 @@ def curfew(draw, size):
     write(draw, 840, 'LOCK YOUR DOORS', 160, (30, 28, 26))
 
 
+def photo(draw, box, aspect, paper, ink):
+    """tools/missing.jpg, printed with ink. aspect: of the whole paper in the game, the picture is wider here"""
+    image = ImageOps.autocontrast(Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'missing.jpg')), 1)
+    width, height = box[2] - box[0], box[3] - box[1]
+    image = ImageOps.fit(image, (round(width*aspect), height), Image.LANCZOS, centering=(.5, 0)) # not without the hair
+    draw.rectangle([box[0], box[1], box[2] - 1, box[3] - 1], fill=paper)
+    draw.bitmap(box[:2], ImageOps.invert(image.resize((width, height), Image.LANCZOS)), fill=ink)
+
+
 def missing(draw, size):
     write(draw, 170, 'MISSING', 330, (30, 28, 26))
-    draw.rectangle([290, 290, 734, 740], fill=(120, 112, 98))
-    draw.ellipse([410, 350, 614, 600], fill=(48, 44, 40))
-    draw.pieslice([330, 590, 694, 960], 180, 360, fill=(48, 44, 40))
-    draw.rectangle([290, 741, 734, 960], fill=(205, 196, 170))
+    photo(draw, (202, 285, 822, 765), 1.7/2.3, (214, 206, 184), (24, 22, 20))
     write(draw, 850, 'HAVE YOU SEEN HIM?', 170, (30, 28, 26))
 
 
@@ -198,9 +204,7 @@ def newspaper(draw, size):
     write(draw, 90, 'THE DAILY LYNX', 190, ink)
     draw.rectangle([50, 165, 974, 171], fill=ink)
     write(draw, 270, 'DEAD RISE', 300, ink)
-    draw.rectangle([370, 400, 974, 720], fill=(104, 101, 95))
-    draw.ellipse([560, 450, 700, 610], fill=(66, 63, 60))
-    draw.pieslice([500, 590, 760, 850], 180, 360, fill=(66, 63, 60))
+    photo(draw, (370, 390, 974, 730), .42/.60, (172, 167, 152), (44, 42, 40))
     for x in (50, 370, 690):
         for y in range(410 if x == 50 else 750, 980, 24): # too small to read
             draw.rectangle([x, y, x + 284 - 97*(y*x % 3 == 1), y + 9], fill=(120, 117, 110))
