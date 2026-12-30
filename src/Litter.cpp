@@ -121,14 +121,14 @@ bool CLitter::Add(const CBSPLevel* level, const type_t type, const vec3_t& pos)
         piece.picture = PICTURES_X + std::min((int)Random(0.0f, 4.0f), 3);
         piece.height = Random(0.12f, 0.21f); // 11 - 18 cm
         piece.width = piece.height*Random(0.85f, 1.15f);
-        piece.weight = Random(3.0f, 9.0f);
+        piece.weight = Random(4.0f, 9.5f);
     }
     else
     {
         piece.picture = type == NEWSPAPER ? 0 : 1 + std::min((int)Random(0.0f, 3.0f), 2);
         piece.width = type == NEWSPAPER ? 0.42f : 0.24f; // 37 and 21 cm
         piece.height = type == NEWSPAPER ? 0.60f : 0.34f;
-        piece.weight = Random(4.0f, 10.5f);
+        piece.weight = Random(5.0f, 11.0f);
     }
     piece.curl = Random(0.05f, 0.35f);
     piece.phase = Random(0.0f, 2.0f*lynxmath::PI);
@@ -206,9 +206,9 @@ void CLitter::Create(const CBSPLevel* level)
         if(!wall && Random(0.0f, 1.0f) > 0.5f)
             continue;
         const float kind = Random(0.0f, 1.0f);
-        if(kind < 0.45f)
-            Add(level, kind < 0.17f ? NEWSPAPER : NOTE, pos);
-        else
+        if(kind < 0.33f)
+            Add(level, kind < 0.12f ? NEWSPAPER : NOTE, pos);
+        else if(kind > 0.45f)
         {
             const int count = (int)Random(2.0f, 7.99f);
             for(int j=0;j<count;j++)

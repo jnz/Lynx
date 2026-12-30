@@ -187,8 +187,8 @@ void CFogFlow::AddBurst(const vec3_t& pos, const float size)
     const float strength = expf(-std::max(0.0f, height - 1.0f)/4.0f);
     if(!IsActive() || strength < 0.1f || height < -4.0f || m_bursts.size() >= MAX_SPLATS)
         return;
-    m_bursts.push_back({ { pos.x, pos.z, pos.x, pos.z }, { 0.0f, 0.0f, 0.75f*size, 0.0f },
-                         { 6.0f*strength, 20.0f*strength, strength, 2.8f*strength } });
+    m_bursts.push_back({ { pos.x, pos.z, pos.x, pos.z }, { 0.0f, 0.0f, 0.85f*size, 0.0f },
+                         { 10.0f*strength, 28.0f*strength, strength, 3.0f*strength } });
 }
 
 void CFogFlow::AddBody(const body_t& body, const float dt)
@@ -204,7 +204,7 @@ void CFogFlow::AddBody(const body_t& body, const float dt)
     vel.MaxLength(30.0f);
     m_splats.push_back({ { last->second.x, last->second.z, body.pos.x, body.pos.z },
                          { vel.x, vel.z, body.radius, body.strength*(1.0f - expf(-14.0f*dt)) },
-                         { 1.3f*body.strength*speed*dt*std::min(1.0f, speed/20.0f), 0.0f, body.strength*(1.0f - expf(-1.2f*speed*dt)), 0.5f*body.strength*std::min(1.0f, speed/8.0f) } });
+                         { 2.4f*body.strength*speed*dt*std::min(1.0f, speed/20.0f), 0.0f, body.strength*(1.0f - expf(-1.2f*speed*dt)), 0.7f*body.strength*std::min(1.0f, speed/8.0f) } });
 }
 
 void CFogFlow::Update(const float dt, const CBSPLevel* level, const float height, const vec3_t& center,

@@ -132,6 +132,8 @@ protected:
     float        m_occlusion;           // strength of the ambient occlusion
     float        m_time;                // in s
     float        m_muzzleflash;         // brightness
+    float        m_hotair;              // s since the last shot with the double-barreled shotgun
+    vec3_t       m_hotairpos;
     std::unique_ptr<CParticleSystem> m_flash; // at the end of our own barrel
     std::unique_ptr<CParticleSystem> m_trail; // of our own last shot
     float        m_ejecttime;           // s until the bolt is open and the empty case comes out

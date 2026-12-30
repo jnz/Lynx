@@ -134,8 +134,8 @@ void main()
         fog.xy += v*dt;
         // After some time, everything is calm again
         fog.xy *= exp(-dt/12.0);
-        fog.z *= exp(-dt/6.0);
-        fog.w *= exp(-dt/1.8);
+        fog.z *= exp(-dt/8.0);
+        fog.w *= exp(-dt/2.5);
         for(int i=0;i<splatcount;i++)
         {
             vec2 away;
@@ -146,11 +146,10 @@ void main()
             fog.z = mix(fog.z, -1.0, splateffect[i].z*smoothstep(1.4, 0.5, dist));
             // An explosion lifts the border, a body the fog around it
             bool blast = splatmotion[i].w == 0.0 && splateffect[i].x > 0.0;
-            float lift = splateffect[i].w*(blast ? exp(-8.0*(dist - 1.3)*(dist - 1.3)) : w);
+            float lift = splateffect[i].w*exp(-8.0*(dist - 1.3)*(dist - 1.3));
             fog.w = max(fog.w, lift);
             // The fog that is gone from the center is there now
-            if(blast)
-                fog.z += 0.6*lift;
+            fog.z = blast ? fog.z + lift : max(fog.z, 1.4*lift);
         }
         fog.xy *= min(1.0, 14.0/max(length(fog.xy), 0.001));
         vec2 border = smoothstep(vec2(0.0), vec2(0.06), min(uv, 1.0 - uv));

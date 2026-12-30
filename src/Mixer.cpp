@@ -16,7 +16,7 @@
 #define SHOT_DIST           (5.0f)           // the shooter might have moved since the last shot
 #define SHOT_FADE           90               // ms
 #define STEP_MAX_DIST       (40.0f)
-#define RAIN_GAIN           0.75f
+#define RAIN_GAIN           0.45f
 #define RAIN_INTERVAL       0.2f             // s between two checks
 #define GROAN_MAX_DIST      (45.0f)          // zombies you can hear all the time
 

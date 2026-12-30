@@ -121,7 +121,9 @@ float GroundFog(vec3 a, vec3 b)
     // The large noise bends the small one, that looks like swirls
     float large = Noise(vec3((p.xz + wind)*0.10, 0.030*time));
     float small = Noise(vec3((p.xz + 1.6*wind)*vec2(0.42, 0.34) + 4.5*large, 0.07*time - 0.35*p.y));
-    return groundfog.y*height*smoothstep(0.42, 0.74, 0.55*large + 0.45*small);
+    // Clear swirls, where something has stirred the fog
+    float stir = smoothstep(0.3, 2.5, length(flow.xy));
+    return groundfog.y*height*(1.0 + 0.5*stir)*smoothstep(mix(0.42, 0.47, stir), mix(0.74, 0.62, stir), 0.55*large + 0.45*small);
 }
 
 void main()

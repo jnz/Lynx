@@ -41,6 +41,8 @@ static const matrix_t g_shadowBias(0.5f, 0.0f, 0.0f, 0.5f,
                                    0.0f, 0.0f, 0.5f, 0.5f,
                                    0.0f, 0.0f, 0.0f, 1.0f);
 
+#define HOTAIR_TIME         0.7f    // s
+#define HOTAIR_STRENGTH     0.06f   // half of an explosion
 #define LITTER_DIST         60.0f   // nobody beyond this distance moves the paper on the street
 #define FOGFLOW_DIST        45.0f   // nobody beyond this distance moves the ground fog
 
@@ -76,6 +78,7 @@ CRenderer::CRenderer(CWorldClient* world)
         state.valid = state.objects = false;
     m_time = 0.0f;
     m_muzzleflash = 0.0f;
+    m_hotair = HOTAIR_TIME;
     m_lastshots = 0;
     m_ejecttime = 0.0f;
     m_ejectweapon = WEAPON_NONE;
@@ -976,6 +979,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     if(playerhud.shots != m_lastshots)
     {
         m_hotbarrel.Shoot(playerhud.weapon);
+        if(playerhud.weapon == WEAPON_DOUBLE_SHOTGUN)
+            m_hotair = 0.0f;
         m_muzzleflash = 1.0f;
         const port_t* port = port_t::Get(playerhud.weapon);
         m_ejecttime = port ? port->delay : 0.0f;
@@ -1168,7 +1173,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             if(m_fogflow.IsActive())
                 m_fogflow.Bind(fog);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);
-            fog.SetFog(levellights.fogcolor, levellights.fogdensity*(1.0f + 0.4f*m_rain.GetRain()), fogsteps, m_time, m_occlusion);
+            fog.SetFog(levellights.fogcolor, levellights.fogdensity*(1.0f + 0.25f*m_rain.GetRain()), fogsteps, m_time, m_occlusion);
             fog.SetGroundFog(levellights.groundfogheight, m_groundfog ? levellights.groundfogdensity : 0.0f);
             fog.SetDynLights(dynlights, dynlightcount, viewinverse);
             fog.SetShadowMatrix(shadowmatrix * viewinverse);
@@ -1329,6 +1334,19 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         systems[i].second->Render(side, up, campos);
     CDraw::SetAdditive(false);
     CDraw::SetSoftDepth(0);
+    if(m_hotair < HOTAIR_TIME) // in front of the double-barreled shotgun after a shot
+    {
+        const float age = m_hotair/HOTAIR_TIME;
+        if(m_hotair <= 0.0f)
+            m_hotairpos = barrel + dir*1.6f;
+        haze_t haze;
+        haze.pos = m_hotairpos + vec3_t(0.0f, 1.0f*age, 0.0f);
+        haze.radius = haze.height = 0.9f + 0.9f*age;
+        haze.strength = HOTAIR_STRENGTH*(1.0f - age)*(1.0f - age);
+        if(playerhud.health > 0)
+            hazes.push_back(haze);
+        m_hotair += dt;
+    }
     m_haze.Render(hazes, m_post, depth, projection, m, side, up, PLANE_NEAR, PLANE_FAR, m_time);
     glDepthMask(true);
 

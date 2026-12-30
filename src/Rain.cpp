@@ -18,8 +18,8 @@
 #define DRY_TIME        70.0f
 
 #define MAP_SIZE        2048
-#define DROP_COUNT      13000   // both boxes in rainvshader.txt
-#define SPLASH_COUNT    1400
+#define DROP_COUNT      7800    // both boxes in rainvshader.txt
+#define SPLASH_COUNT    840
 #define FALL_SPEED      (8.0f*UNITS_PER_METER) // in units/s
 #define BOX             72.0f   // the way is repeated, same value as in rainvshader.txt
 
