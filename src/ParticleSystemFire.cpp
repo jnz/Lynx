@@ -123,6 +123,20 @@ bool CParticleSystemFire::GetLight(const vec3_t& ownerpos, dynlight_t* light) co
     return true;
 }
 
+void CParticleSystemFire::GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const
+{
+    const float strength = GetStrength()*std::min(1.0f, 2.0f*m_age);
+    if(strength <= 0.0f || (m_flames.empty() && m_height < 1.0f)) // the rag is too small
+        return;
+    haze_t haze;
+    const bool floor = !m_flames.empty();
+    haze.pos = ownerpos + vec3_t(0.0f, floor ? 2.6f : 1.0f, 0.0f);
+    haze.radius = floor ? 3.6f : 1.4f;
+    haze.height = floor ? 3.2f : 2.2f;
+    haze.strength = (floor ? 0.09f : 0.05f)*strength;
+    hazes.push_back(haze);
+}
+
 bool CParticleSystemFire::GetFuel(const vec3_t& ownerpos, fuel_t* fuel) const
 {
     if(m_flames.empty())

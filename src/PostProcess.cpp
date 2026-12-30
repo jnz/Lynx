@@ -16,6 +16,7 @@ CPostProcess::CPostProcess()
     m_depth = 0;
     m_depthcopyfbo = 0;
     m_depthcopy = 0;
+    m_copyfbo = m_copy = 0;
     m_fogfbo = m_fog = 0;
     for(int i=0;i<BLOOM_LEVELS;i++)
         m_bloomfbo[i] = m_bloom[i] = 0;
@@ -110,6 +111,7 @@ bool CPostProcess::CreateTextures()
     bool success = CreateTarget(&m_fbo, &m_color, m_width, m_height, false, GL_NEAREST) &&
                    CreateTarget(&m_fbo, &m_depth, m_width, m_height, true, GL_NEAREST) &&
                    CreateTarget(&m_depthcopyfbo, &m_depthcopy, m_width, m_height, true, GL_NEAREST) &&
+                   CreateTarget(&m_copyfbo, &m_copy, m_width, m_height, false, GL_LINEAR) &&
                    CreateTarget(&m_fogfbo, &m_fog, BloomSize(m_width, 0), BloomSize(m_height, 0), false, GL_NEAREST);
     for(int i=0;i<BLOOM_LEVELS && success;i++)
         success = CreateTarget(&m_bloomfbo[i], &m_bloom[i],
@@ -165,6 +167,9 @@ void CPostProcess::DeleteTextures()
     glDeleteFramebuffers(1, &m_fogfbo);
     glDeleteTextures(1, &m_fog);
     m_fogfbo = m_fog = 0;
+    glDeleteFramebuffers(1, &m_copyfbo);
+    glDeleteTextures(1, &m_copy);
+    m_copyfbo = m_copy = 0;
     glDeleteTextures(1, &m_color);
     glDeleteTextures(1, &m_depth);
     glDeleteTextures(1, &m_depthcopy);
@@ -205,6 +210,16 @@ unsigned int CPostProcess::CopyColor() const
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBindFramebuffer(GL_FRAMEBUFFER, m_msfbo ? m_msfbo : m_fbo);
     return m_bloom[0];
+}
+
+unsigned int CPostProcess::CopyScene() const
+{
+    const unsigned int scene = m_msfbo ? m_msfbo : m_fbo;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, scene);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_copyfbo);
+    glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_width, m_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, scene);
+    return m_copy;
 }
 
 const CShader& CPostProcess::BeginFog(const float nearplane, const float farplane) const

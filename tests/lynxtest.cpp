@@ -3899,6 +3899,27 @@ static void TestThrowables()
     PROPERTYMAP properties;
     CParticleSystem::SetPropertyMap(fire->GetParticleSystemName().substr(5), properties);
     CHECK(properties["n"] == fire->GetFlames().size() && properties["t"] == 7.0f);
+    {
+        // Hot air above the flames, until the fire is out
+        const std::unique_ptr<CParticleSystem> flames(CParticleSystem::CreateSystem("fire", properties, g.world.GetResourceManager(), fire->GetOrigin()));
+        std::vector<haze_t> hazes;
+        flames->Update(1.0f, 0, fire->GetOrigin(), false);
+        flames->GetHaze(fire->GetOrigin(), hazes);
+        CHECK(hazes.size() == 1 && hazes[0].strength > 0.0f && hazes[0].pos.y > fire->GetOrigin().y);
+        hazes.clear();
+        flames->Update(7.0f, 0, fire->GetOrigin(), false);
+        flames->GetHaze(fire->GetOrigin(), hazes);
+        CHECK(hazes.empty());
+
+        // The shock wave is short
+        const std::unique_ptr<CParticleSystem> explosion(CParticleSystem::CreateSystem("expl", PROPERTYMAP(), g.world.GetResourceManager(), pos));
+        explosion->GetHaze(pos, hazes);
+        CHECK(hazes.size() == 2 && hazes[0].front > 0.0f);
+        hazes.clear();
+        explosion->Update(1.0f, 0, pos, false);
+        explosion->GetHaze(pos, hazes);
+        CHECK(hazes.size() == 1 && hazes[0].front == 0.0f);
+    }
 
     // Whoever goes through it, burns for some time
     const vec3_t center = fire->GetOrigin();

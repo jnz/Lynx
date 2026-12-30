@@ -101,6 +101,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *dust*: 1 = dust in the air, visible in the light of the lamps (needs *hdr*), 0 = off
 - *lampflicker*: 1 = some of the lamps are broken and flicker now and then (needs
   *dynamiclights*), 0 = off
+- *heathaze*: 1 = the hot air above a fire and the shock wave of an explosion distort the
+  image behind them (needs *hdr*), 0 = off
 - *filmlook*: 1 = cold shadows, warm lights, dark corners and film grain, and less
   color if you are badly hurt (needs *hdr*), 0 = off
 - *blood*: 2 = normal, 1 = reduced, 0 = none. Every player has the own setting

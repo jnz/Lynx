@@ -1,0 +1,23 @@
+#version 330 core
+
+// Hot air, see hazefshader.txt
+
+layout(location=0) in vec3 position;
+layout(location=2) in vec2 texcoord;
+layout(location=6) in vec4 color;
+
+uniform mat4 projection;
+uniform mat4 modelview;
+
+out vec2 fragtexcoord;
+out float fragdist;  // to the eye
+flat out vec4 haze;  // x, y: half size in m, z: strength in m, w: > 0: front of the shock wave
+
+void main()
+{
+    vec4 eyepos = modelview * vec4(position, 1.0);
+    gl_Position = projection * eyepos;
+    fragtexcoord = texcoord;
+    fragdist = -eyepos.z;
+    haze = color;
+}

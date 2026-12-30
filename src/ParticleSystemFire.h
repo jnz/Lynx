@@ -10,6 +10,7 @@ public:
     virtual void Update(const float dt, const uint32_t ticks, const vec3_t& ownerpos, const bool emit);
     virtual bool GetFuel(const vec3_t& ownerpos, fuel_t* fuel) const;
     virtual bool GetLight(const vec3_t& ownerpos, dynlight_t* light) const;
+    virtual void GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const;
 
     // Something that moves. height: from the lowest to the highest flame, size: 1 = as big as a fire on the floor
     static std::string GetConfigString(const float height, const float size);

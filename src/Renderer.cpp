@@ -123,6 +123,8 @@ bool CRenderer::Init(int width, int height)
         m_puddles.Shutdown();
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("dust", 1) && !m_dust.Init())
         m_dust.Shutdown();
+    if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("heathaze", 1) && !m_haze.Init())
+        m_haze.Shutdown();
 
     // loading the crosshair
     std::string pathcross = CLynx::GetBaseDirTexture() + "crosshair.tga";
@@ -160,6 +162,7 @@ void CRenderer::Shutdown()
     m_post.Shutdown();
     m_puddles.Shutdown();
     m_dust.Shutdown();
+    m_haze.Shutdown();
     m_shader.Unload();
     m_shadermd2.Unload();
     m_shadersky.Unload();
@@ -985,9 +988,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     // Particle Draw
     CDraw::SetMatrix(projection * m);
     m_decals.Render(dt, world->GetBSP(), m_world->GetResourceManager());
+    unsigned int depth = 0;
     if(m_post.IsActive())
     {
-        const unsigned int depth = m_post.CopyDepth();
+        depth = m_post.CopyDepth();
         std::vector<fuel_t> fuels;
         for(iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
         {
@@ -1038,6 +1042,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         }
     }
     std::vector<std::pair<float, CParticleSystem*> > systems; // distance to the camera
+    std::vector<haze_t> hazes;
     for(iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
     {
         obj = (*iter).second;
@@ -1089,6 +1094,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         obj->GetParticleSystem()->Update(dt, ticks, obj->GetOrigin(),
                                          !(obj->GetFlags() & OBJ_FLAGS_GHOST));
         systems.push_back(std::make_pair((obj->GetOrigin()-campos).Abs(), obj->GetParticleSystem()));
+        obj->GetParticleSystem()->GetHaze(obj->GetOrigin(), hazes);
     }
     m_gibs.Move(dt, world->GetBSP(), &m_decals);
     m_casings.Move(dt, world->GetBSP());
@@ -1114,6 +1120,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         systems[i].second->Render(side, up, campos);
     CDraw::SetAdditive(false);
     CDraw::SetSoftDepth(0);
+    m_haze.Render(hazes, m_post, depth, projection, m, side, up, PLANE_NEAR, PLANE_FAR, m_time);
     glDepthMask(true);
 
 #ifdef DRAW_NORMALS

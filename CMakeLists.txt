@@ -130,6 +130,7 @@ add_executable(lynx3d
     src/Console.cpp
     src/Dust.cpp
     src/Font.cpp
+    src/Haze.cpp
     src/main.cpp
     src/Menu.cpp
     src/Mixer.cpp

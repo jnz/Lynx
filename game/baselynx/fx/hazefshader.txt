@@ -1,0 +1,70 @@
+#version 330 core
+
+// Hot air bends the light: draw the scene again, but a bit displaced.
+
+uniform sampler2D tex;        // the scene
+uniform sampler2D scenedepth;
+uniform vec2 softplanes;      // near and far plane
+uniform mat4 projection;
+uniform float time;           // in s
+
+in vec2 fragtexcoord;         // -1..1, 0 is the center
+in float fragdist;
+flat in vec4 haze;            // see hazevshader.txt
+out vec4 fragcolor;
+
+const float MAX_OFFSET = 0.012; // part of the screen
+
+float Hash(vec2 p)
+{
+    p = fract(p*vec2(0.1031, 0.1137));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y)*p.x*7.13);
+}
+
+float Noise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.0 - 2.0*f);
+    return mix(mix(Hash(i), Hash(i + vec2(1,0)), f.x),
+               mix(Hash(i + vec2(0,1)), Hash(i + vec2(1,1)), f.x), f.y);
+}
+
+float EyeDepth(vec2 uv)
+{
+    float n = softplanes.x, f = softplanes.y;
+    return 2.0*n*f / (f + n - (textureLod(scenedepth, uv, 0.0).r*2.0 - 1.0)*(f - n));
+}
+
+void main()
+{
+    vec2 uv = gl_FragCoord.xy/vec2(textureSize(tex, 0));
+    float r = length(fragtexcoord);
+    // No hard edge at the walls, and nothing directly in front of the eye
+    float visible = clamp(EyeDepth(uv) - fragdist, 0.0, 1.0)*smoothstep(0.5, 2.5, fragdist);
+    vec2 offset; // in m
+    if(haze.w > 0.0)
+    {
+        float wave = (r - haze.w)/0.13;
+        visible *= (1.0 - smoothstep(0.85, 1.0, r))*exp(-wave*wave);
+        offset = -fragtexcoord/max(r, 0.01);
+    }
+    else
+    {
+        visible *= 1.0 - smoothstep(0.45, 1.0, r);
+        // The air is rising, small waves are faster
+        vec2 p = fragtexcoord*haze.xy;
+        vec2 a = p*vec2(2.4, 1.5) - vec2(0.0, 3.4*time);
+        vec2 b = p*vec2(5.5, 3.2) - vec2(0.0, 8.5*time);
+        offset = 2.0*vec2(Noise(a) - 0.5, Noise(a + vec2(37.0, 11.0)) - 0.5)
+                 + vec2(Noise(b + vec2(5.0, 71.0)) - 0.5, Noise(b + vec2(53.0, 23.0)) - 0.5);
+    }
+    if(visible < 0.004)
+        discard;
+
+    offset *= haze.z*visible*0.5*vec2(projection[0][0], projection[1][1])/fragdist;
+    offset *= min(1.0, MAX_OFFSET/max(length(offset), 0.00001));
+    // Don't use the color of something in front of the hot air
+    offset *= smoothstep(0.0, 2.0, EyeDepth(uv + offset) - fragdist);
+    fragcolor = vec4(textureLod(tex, uv + offset, 0.0).rgb, smoothstep(0.0, 0.15, visible));
+}

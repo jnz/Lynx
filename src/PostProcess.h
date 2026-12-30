@@ -37,6 +37,8 @@ public:
     unsigned int CopyDepth() const;
     // Half resolution. Only valid until End, because the bloom uses the same texture
     unsigned int CopyColor() const;
+    // Full resolution, for the haze
+    unsigned int CopyScene() const;
 
 private:
     bool CreateTextures();
@@ -61,6 +63,8 @@ private:
     unsigned int m_msdepth;
     unsigned int m_depthcopyfbo;
     unsigned int m_depthcopy;
+    unsigned int m_copyfbo;
+    unsigned int m_copy;
     unsigned int m_fogfbo;
     unsigned int m_fog;
     unsigned int m_bloomfbo[BLOOM_LEVELS];

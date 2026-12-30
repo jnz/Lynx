@@ -15,6 +15,7 @@ CParticleSystemRocket::CParticleSystemRocket(const PROPERTYMAP& properties, CRes
     m_glow = AddLayer(resman, "glow.tga", true);
     m_lastpos = ownerpos - vec3_t(0.0f, ROCKET_DROP, 0.0f);
     m_distance = 0.0f;
+    m_flying = false;
 }
 
 CParticleSystemRocket::~CParticleSystemRocket(void)
@@ -29,12 +30,14 @@ void CParticleSystemRocket::Update(const float dt, const uint32_t ticks, const v
     const vec3_t center = ownerpos - vec3_t(0.0f, ROCKET_DROP, 0.0f);
     const vec3_t path = center - m_lastpos;
     const float length = path.Abs();
-    if(emit && length > 0.001f && length < MAX_TELEPORT)
+    m_flying = emit && length > 0.001f && length < MAX_TELEPORT;
+    if(m_flying)
     {
         // The trail depends on the distance, so it doesn't matter how many
         // frames we have. When the rocket stops, the trail fades out.
         const vec3_t dir = path/length;
         const vec3_t tail = center - dir*ROCKET_TAIL;
+        m_exhaust = tail - dir*0.8f;
         for(m_distance += length; m_distance >= SMOKE_STEP; m_distance -= SMOKE_STEP)
         {
             const vec3_t pos = tail - dir*std::min(m_distance - SMOKE_STEP, length);
@@ -86,6 +89,17 @@ bool CParticleSystemRocket::GetLight(const vec3_t& ownerpos, dynlight_t* light) 
     light->color = vec3_t(1.0f, 0.55f, 0.2f) * flicker;
     light->radius = 18.0f;
     return true;
+}
+
+void CParticleSystemRocket::GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const
+{
+    if(!m_flying)
+        return;
+    haze_t haze;
+    haze.pos = m_exhaust;
+    haze.radius = haze.height = 1.3f;
+    haze.strength = 0.07f;
+    hazes.push_back(haze);
 }
 
 std::string CParticleSystemRocket::GetConfigString(const vec3_t& dir)

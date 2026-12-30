@@ -9,6 +9,7 @@ public:
     ~CParticleSystemExplosion(void);
 
     bool GetLight(const vec3_t& ownerpos, dynlight_t* light) const;
+    void GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const;
 
     static std::string GetConfigString(const float size);
 protected:

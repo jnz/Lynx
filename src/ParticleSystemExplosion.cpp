@@ -90,6 +90,8 @@ CParticleSystemExplosion::~CParticleSystemExplosion(void)
 
 }
 
+#define EXPL_WAVE_TIME      0.3f    // shock wave
+#define EXPL_HOT_TIME       1.6f
 #define EXPL_LIGHT_TIME     0.5f    // the light is visible a bit longer than the particle
 
 bool CParticleSystemExplosion::GetDecal(decal_t* decal) const
@@ -111,6 +113,29 @@ bool CParticleSystemExplosion::GetLight(const vec3_t& ownerpos, dynlight_t* ligh
     light->color = vec3_t(2.2f*f, 1.5f*f*f, 0.8f*f*f*f);
     light->radius = m_size * 4.0f;
     return true;
+}
+
+void CParticleSystemExplosion::GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const
+{
+    const float wave = m_age/EXPL_WAVE_TIME;
+    if(wave < 1.0f)
+    {
+        haze_t haze;
+        haze.pos = ownerpos;
+        haze.radius = haze.height = m_size*1.2f;
+        haze.strength = 0.4f*(1.0f - wave);
+        haze.front = 0.1f + 0.8f*sqrtf(wave);
+        hazes.push_back(haze);
+    }
+    const float hot = m_age/EXPL_HOT_TIME;
+    if(hot < 1.0f)
+    {
+        haze_t haze;
+        haze.pos = ownerpos + vec3_t(0.0f, m_size*(0.1f + 0.25f*hot), 0.0f);
+        haze.radius = haze.height = m_size*0.55f;
+        haze.strength = 0.12f*(1.0f - hot);
+        hazes.push_back(haze);
+    }
 }
 
 std::string CParticleSystemExplosion::GetConfigString(const float size)

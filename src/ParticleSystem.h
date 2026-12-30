@@ -49,6 +49,15 @@ struct fuel_t
     float  amount; // 0..1, grows at first and is burnt at the end
 };
 
+// Hot air that distorts everything behind it, see Haze.h
+struct haze_t
+{
+    vec3_t pos;            // center
+    float  radius, height; // half size in [m]
+    float  strength;       // in [m]
+    float  front = 0.0f;   // > 0: shock wave, 1 = it has reached the radius
+};
+
 // Pieces of a body, see Gibs.h
 struct gibs_t
 {
@@ -122,6 +131,9 @@ public:
 
     // Is there a puddle of fuel on the floor? Without objid
     virtual bool GetFuel(const vec3_t& ownerpos, fuel_t* fuel) const { return false; }
+
+    // Where is the air hot? Adds to the list
+    virtual void GetHaze(const vec3_t& ownerpos, std::vector<haze_t>& hazes) const {}
 
     // Does this particle system leave a mark on the wall? This is only true for
     // the first call, so there is only one mark.
