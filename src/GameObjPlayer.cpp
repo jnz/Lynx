@@ -98,10 +98,11 @@ void CGameObjPlayer::ActivateWeapon(weapon_type_t type)
         if(now - m_holstertime >= SIDEARM_HOLSTER_TIME)
         {
             const int missing = GetWeapon()->clip - m_clip[type];
-            const int count = m_reserve[type] < 0 ? missing : std::min(missing, m_reserve[type]);
+            int& reserve = m_reserve[weapon_t::GetAmmoType(type)];
+            const int count = reserve < 0 ? missing : std::min(missing, reserve);
             m_clip[type] += count;
-            if(m_reserve[type] >= 0)
-                m_reserve[type] -= count;
+            if(reserve >= 0)
+                reserve -= count;
         }
     }
     else
@@ -170,64 +171,52 @@ void CGameObjPlayer::RefillAmmo()
     m_reloadend = 0;
 }
 
-bool CGameObjPlayer::GiveAmmo()
-{
-    ammobox_t box;
-    return GiveAmmo(box);
-}
-
-bool CGameObjPlayer::IsUseful(const ammobox_t& box) const
+bool CGameObjPlayer::UsesAmmo(const weapon_type_t type) const
 {
     for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
-        if(HasWeapon(i) && box.reserve[i] > 0)
+        if(HasWeapon(i) && weapon_t::GetAmmoType(i) == type)
             return true;
-    return std::any_of(box.throwables, box.throwables + THROW_COUNT, [](const int count) { return count > 0; });
+    return false;
 }
 
-bool CGameObjPlayer::GiveAmmo(ammobox_t& box)
+bool CGameObjPlayer::GiveAmmo(const weapon_type_t type, int& left)
 {
-    bool taken = false;
-    const auto take = [&taken](int& have, const int max, int& left) {
-        const int count = std::min(max - have, left);
-        if(count <= 0)
-            return;
-        have += count;
-        left -= count;
-        taken = true;
-    };
-    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
-        if(HasWeapon(i) && m_reserve[i] >= 0)
-            take(m_reserve[i], weapon_t::Get(i)->reserve, box.reserve[i]);
-    for(int i=0;i<THROW_COUNT;i++)
-        take(m_throwables[i], throwable_t::Get(i)->max, box.throwables[i]);
-    if(taken)
-    {
-        UpdateHUD();
-        if(GetClient())
-            GetClient()->hud.supplied++;
-    }
-    return taken;
-}
-
-bool CGameObjPlayer::GiveWeapon(const weapon_type_t type)
-{
-    if(HasWeapon(type)) // ammo is only in the boxes
+    if(!UsesAmmo(type) || m_reserve[type] < 0)
         return false;
-    m_owned[type] = true;
-    m_clip[type] = weapon_t::Get(type)->clip;
-    m_reserve[type] = weapon_t::Get(type)->reserve/2;
+    const int count = std::min(weapon_t::Get(type)->reserve - m_reserve[type], left);
+    if(count <= 0)
+        return false;
+    m_reserve[type] += count;
+    left -= count;
     UpdateHUD();
     if(GetClient())
         GetClient()->hud.supplied++;
     return true;
 }
 
-bool CGameObjPlayer::GiveFlare()
+bool CGameObjPlayer::GiveWeapon(const weapon_type_t type)
 {
-    if(IsDead() || m_throwables[THROW_FLARE] >= throwable_t::Get(THROW_FLARE)->max)
+    if(HasWeapon(type)) // ammo is only in the boxes
         return false;
-    m_throwables[THROW_FLARE]++;
+    const weapon_type_t ammo = weapon_t::GetAmmoType(type);
+    const int max = weapon_t::Get(ammo)->reserve;
+    m_reserve[ammo] = std::min(max, (UsesAmmo(ammo) ? m_reserve[ammo] : 0) + max/2);
+    m_owned[type] = true;
+    m_clip[type] = weapon_t::Get(type)->clip;
     UpdateHUD();
+    if(GetClient())
+        GetClient()->hud.supplied++;
+    return true;
+}
+
+bool CGameObjPlayer::GiveThrowable(const throw_type_t type)
+{
+    if(IsDead() || m_throwables[type] >= throwable_t::Get(type)->max)
+        return false;
+    m_throwables[type]++;
+    UpdateHUD();
+    if(GetClient() && throwable_t::Get(type)->supply)
+        GetClient()->hud.supplied++;
     return true;
 }
 
@@ -253,7 +242,7 @@ bool CGameObjPlayer::GiveHealth()
 void CGameObjPlayer::CmdReload()
 {
     const weapon_t* weapon = GetWeapon();
-    if(IsReloading() || IsDead() || m_clip[m_weapon] >= weapon->clip || m_reserve[m_weapon] == 0)
+    if(IsReloading() || IsDead() || m_clip[m_weapon] >= weapon->clip || GetReserve() == 0)
         return;
     m_reloadend = std::max(GetWorld()->GetLeveltime(), m_nextfire) + weapon->reloadtime;
     m_reloadsounds = 0;
@@ -271,7 +260,7 @@ void CGameObjPlayer::UpdateReload()
     const uint32_t now = GetWorld()->GetLeveltime();
     const weapon_t* weapon = GetWeapon();
     int& clip = m_clip[m_weapon];
-    int& reserve = m_reserve[m_weapon];
+    int& reserve = m_reserve[weapon_t::GetAmmoType(m_weapon)];
 
     if(!IsReloading())
     {

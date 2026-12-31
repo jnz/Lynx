@@ -61,6 +61,11 @@ struct weapon_t
     bool            aimsingle = false; // no automatic fire while aiming
 
     static const weapon_t* Get(int type); // never NULL
+    /// Both shotguns use the same shells: there is only one reserve and one kind of box for them
+    static weapon_type_t GetAmmoType(const int type)
+    {
+        return type == WEAPON_DOUBLE_SHOTGUN ? WEAPON_SHOTGUN : (weapon_type_t)type;
+    }
     // Damage of one bullet
     float           GetDamage(const float dist) const
     {
@@ -89,7 +94,7 @@ struct throwable_t
     const char*     name;       // for the HUD
     const char*     cmd;        // command of the client to throw it
     int             max;        // more than that is too heavy
-    bool            supply;     // from the start and in every box with ammo. Otherwise it has to be found
+    bool            supply;     // everybody has it from the start. Otherwise it has to be found
 
     static const throwable_t* Get(int type);
 };

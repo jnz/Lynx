@@ -8,6 +8,7 @@
 #include "Draw.h"
 #include "GameLogic.h"
 #include "GameObjPlayer.h"
+#include "GameObjItem.h"
 #include "Settings.h"
 #include <stdio.h>
 #include <algorithm>
@@ -1460,6 +1461,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     ortho.Ortho(0.0f, (float)m_width, (float)m_height, 0.0f, 0.0f, 1.0f);
     CDraw::SetMatrix(ortho);
 
+    DrawAmmoLabels(world, campos, dir, up, side, fov);
     DrawNames(world, campos, dir, up, side, fov);
     DrawHUD(dt);
     DrawRevive(world, std::max(18.0f, floorf(m_height/22.0f)));
@@ -1605,6 +1607,38 @@ void CRenderer::DrawScoreboard(const float top, const float size)
         draw(4, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
         draw(5, y, std::to_string(entry.ping), color);
         y += line;
+    }
+}
+
+void CRenderer::DrawAmmoLabels(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov)
+{
+    static const float FADE_START = 18.0f, FADE_END = 26.0f; // distance
+    if(m_world->m_hud.health <= 0 || m_world->m_hud.showscores)
+        return;
+    const float scale = 0.5f*m_height/tanf(0.5f*fov*lynxmath::DEGTORAD);
+    const float size = floorf(0.8f*std::max(18.0f, floorf(m_height/22.0f)));
+    for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+    {
+        const CObj* obj = (*iter).second;
+        if(!(obj->GetFlags() & OBJ_FLAGS_ITEM) || obj->GetResource().find("ammo_") == std::string::npos)
+            continue;
+        const vec3_t diff = obj->GetOrigin() + vec3_t(0.0f, 1.0f, 0.0f) - campos;
+        const float depth = diff*dir;
+        if(depth < 0.5f || depth > FADE_END || !world->IsVisible(campos, obj->GetOrigin()))
+            continue;
+        for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+        {
+            if(weapon_t::GetAmmoType(i) != i)
+                continue;
+            const std::string resource = CGameObjItem::GetAmmoResource(i);
+            const std::string& name = obj->GetResource();
+            if(name.size() < resource.size() || name.compare(name.size() - resource.size(), resource.size(), resource) != 0)
+                continue;
+            const std::string text = std::string(weapon_t::Get(i)->name) + (i == WEAPON_SHOTGUN ? " shells" : " ammo");
+            const float alpha = 0.9f*std::min(1.0f, (FADE_END - depth)/(FADE_END - FADE_START));
+            m_font.DrawGL(0.5f*m_width + scale*(diff*side)/depth - 0.5f*m_font.GetWidth(text, size),
+                          0.5f*m_height - scale*(diff*up)/depth - size, size, text, vec3_t(1.0f, 0.95f, 0.8f), alpha);
+        }
     }
 }
 

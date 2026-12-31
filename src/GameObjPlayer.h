@@ -6,8 +6,6 @@
 class CGameObjProjectile;
 
 /// Everything a player gets back after a lost connection
-struct ammobox_t;
-
 struct player_state_t
 {
     int             health; ///< at least 1 for a living player
@@ -66,14 +64,16 @@ public:
     void            ResetWeapons(); ///< only the ones from the start
     /// Cheat idkfa
     void            GiveAllWeapons();
-    /// Take ammo out of the box, as much as there is space for. false: there is nothing to take
-    bool            GiveAmmo(ammobox_t& box);
-    bool            GiveAmmo(); ///< the same with a new box
-    /// Could this player use something in the box, now or later?
-    bool            IsUseful(const ammobox_t& box) const;
+    /// Take ammo out of a box, as much as there is space for
+    /// @param type  see weapon_t::GetAmmoType
+    /// @param left  bullets in the box, less after the call
+    /// @return false: the player doesn't have the weapon, or needs nothing
+    bool            GiveAmmo(const weapon_type_t type, int& left);
+    /// Does the player have a weapon for this ammo? See weapon_t::GetAmmoType
+    bool            UsesAmmo(const weapon_type_t type) const;
     bool            GiveWeapon(const weapon_type_t type); ///< false: the player already has it
     bool            GiveHealth(); ///< from a medkit. false: not hurt
-    bool            GiveFlare(); ///< false: no space for another one
+    bool            GiveThrowable(const throw_type_t type); ///< false: no space for another one
     bool            GiveDefib(); ///< false: there is already one
     bool            HasDefib() const { return m_defib; } ///< see CmdUse
     /// Does the player have this weapon? See weapon_type_t
@@ -122,7 +122,7 @@ public:
     int             GetClip() const { return m_clip[m_weapon]; }
     /// How many are left?
     int             GetThrowables(const throw_type_t type) const { return m_throwables[type]; }
-    int             GetReserve() const { return m_reserve[m_weapon]; } ///< -1 = unlimited
+    int             GetReserve() const { return m_reserve[weapon_t::GetAmmoType(m_weapon)]; } ///< -1 = unlimited
     /// Not able to shoot
     bool            IsReloading() const { return m_reloadend != 0; }
     /// Player with this object ID. NULL: it has left the game, or this is something else
@@ -200,5 +200,5 @@ private:
     bool            m_throwdone[THROW_COUNT]; ///< since the key is down
     uint32_t        m_nextthrow; ///< leveltime
     int             m_clip[WEAPON_COUNT];
-    int             m_reserve[WEAPON_COUNT];
+    int             m_reserve[WEAPON_COUNT]; ///< see weapon_t::GetAmmoType
 };

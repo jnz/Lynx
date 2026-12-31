@@ -23,6 +23,7 @@
 #define ITEM_DIST           25.0f   // between two items
 #define ITEM_MIN_ITEM_DIST  5.0f    // if there is not enough space
 #define ITEM_LOST_DIST      130.0f  // everybody has left: put it somewhere else
+#define RARE_AMMO_CHANCE    40      // percent, for a box with rockets or grenades in a pause
 #define ITEM_TRIES          4       // one per second, then a hidden place is not necessary any more
 #define SESSION_TIME        300000  // ms, a player with a lost connection can come back
 #define SESSION_WAIT        60000   // ms, the game waits for the last player
@@ -41,6 +42,7 @@ CGameZombie::CGameZombie(CWorld* world, CServer* server) : CGameLogic(world, ser
     m_oldtime = 0;
     m_nextsink = 0;
     m_restock = false;
+    std::fill(m_rareammo, m_rareammo + WEAPON_COUNT, false);
     for(int i=0;i<ITEM_COUNT;i++)
     {
         m_nextitem[i] = 0;
@@ -73,7 +75,12 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"k98/k98.md5mesh"                , LYNX_RESOURCE_TYPE_MD5}   ,
     {"grenadelauncher/grenadelauncher.md5mesh", LYNX_RESOURCE_TYPE_MD5},
     {"mp5/mp5.md5mesh"               , LYNX_RESOURCE_TYPE_MD5}   ,
-    {"ammo/ammo.md5mesh"             , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_mp5/ammo_mp5.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_shotgun/ammo_shotgun.md5mesh", LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_rocket/ammo_rocket.md5mesh"  , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_sniper/ammo_sniper.md5mesh"  , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_k98/ammo_k98.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"ammo_grenade/ammo_grenade.md5mesh", LYNX_RESOURCE_TYPE_MD5}   ,
     {"medkit/medkit.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
     {"player/player.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
     {"crawler/crawler.md5mesh"       , LYNX_RESOURCE_TYPE_MD5}   ,
@@ -1015,8 +1022,9 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
             lost &= (player->GetOrigin() - item->GetOrigin()).AbsSquared() > ITEM_LOST_DIST*ITEM_LOST_DIST;
             if(owner || !item->IsTouching(player))
                 continue;
-            if(!(type == ITEM_AMMO ? player->GiveAmmo(item->m_ammo) : type == ITEM_HEALTH ? player->GiveHealth() :
-                 type == ITEM_FLARE ? player->GiveFlare() : type == ITEM_DEFIB ? player->GiveDefib() : player->GiveWeapon(weapon)))
+            if(!(type == ITEM_AMMO ? player->GiveAmmo(item->GetAmmoType(), item->m_ammo) : type == ITEM_HEALTH ? player->GiveHealth() :
+                 type == ITEM_MOLOTOV ? player->GiveThrowable(THROW_MOLOTOV) :
+                 type == ITEM_FLARE ? player->GiveThrowable(THROW_FLARE) : type == ITEM_DEFIB ? player->GiveDefib() : player->GiveWeapon(weapon)))
                 continue;
             owner = player;
             if(type == ITEM_FLARE)
@@ -1040,8 +1048,8 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
         else
             m_newitems[type]++;
         // The rest in the box is for the others, also for those who are dead at the moment
-        if(owner && type == ITEM_AMMO && std::any_of(players.begin(), players.end(), [&](const CGameObjPlayer* player) {
-               return player != owner && player->IsUseful(item->m_ammo); }))
+        if(owner && type == ITEM_AMMO && item->m_ammo > 0 && std::any_of(players.begin(), players.end(), [&](const CGameObjPlayer* player) {
+               return player != owner && player->UsesAmmo(item->GetAmmoType()); }))
         {
             iter++;
             continue;
@@ -1059,7 +1067,8 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
     {
         if(m_newitems[i] < 1 || now < m_nextitem[i])
             continue;
-        const weapon_type_t weapon = i == ITEM_WEAPON ? GetRandomWeapon(alive, items) : WEAPON_NONE;
+        const weapon_type_t weapon = i == ITEM_WEAPON ? GetRandomWeapon(alive, items) :
+                                     i == ITEM_AMMO ? GetRandomAmmo(alive, items) : WEAPON_NONE;
         if(i == ITEM_WEAPON && weapon == WEAPON_NONE) // everybody has everything
         {
             m_newitems[i] = 0;
@@ -1084,13 +1093,17 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
 
 void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector<CObj*>& items, const int players)
 {
-    // Weapons that nobody wanted make room for others, if nobody is looking
+    // Is there a player who has a weapon for this ammo?
+    const auto owned = [&](const weapon_type_t ammo) {
+        return std::any_of(alive.begin(), alive.end(), [ammo](const CGameObjPlayer* player) { return player->UsesAmmo(ammo); }); };
+    // Weapons that nobody wanted, and ammo that nobody needs any more, make room for others, if nobody is looking
     for(auto iter=items.begin();iter!=items.end();)
     {
         const vec3_t pos = (*iter)->GetOrigin();
         const bool seen = std::any_of(alive.begin(), alive.end(), [&](const CGameObjPlayer* player)
             { return GetWorld()->IsVisible(player->GetEyePos(), pos); });
-        if(((CGameObjItem*)*iter)->GetItemType() != ITEM_WEAPON || seen)
+        const CGameObjItem* item = (CGameObjItem*)*iter;
+        if(seen || !(item->GetItemType() == ITEM_WEAPON || (item->GetItemType() == ITEM_AMMO && !owned(item->GetAmmoType()))))
         {
             iter++;
             continue;
@@ -1099,17 +1112,22 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
         iter = items.erase(iter);
     }
 
+    for(int i=0;i<WEAPON_COUNT;i++)
+        m_rareammo[i] = rand()%100 < RARE_AMMO_CHANCE;
+
     // A box that is not empty yet is as good as a new one
     for(CObj* item : items)
-        ((CGameObjItem*)item)->m_ammo.Fill();
+        ((CGameObjItem*)item)->Fill();
 
     // More players need more
     const int ammoboxes = CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4);
     const int healthpacks = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2);
     const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
+    const int molotovs = CLynx::cfg.GetVarAsInt("sv_molotovs", 2);
     const int limit[ITEM_COUNT] = { ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0,
                                     healthpacks > 0 ? healthpacks + players/2 : 0,
                                     weapons > 0 ? weapons + players - 1 : 0,
+                                    molotovs > 0 ? molotovs + players - 1 : 0,
                                     std::max(0, CLynx::cfg.GetVarAsInt("sv_flares", 1)),
                                     // Every second wave, and nobody needs it alone
                                     players > 1 && CGameObjPlayer::GetDownTime() > 0 && (m_wave < 2 || m_wave % 2 == 0) ?
@@ -1120,6 +1138,8 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
         {
             if(((const CGameObjItem*)item)->GetItemType() != i)
                 return false;
+            if(i == ITEM_AMMO)
+                return owned(((const CGameObjItem*)item)->GetAmmoType());
             const int weapon = item->GetWeaponType(); // something that everybody has does not count
             return i != ITEM_WEAPON || std::any_of(alive.begin(), alive.end(),
                                                    [weapon](const CGameObjPlayer* player) { return !player->HasWeapon(weapon); });
@@ -1251,4 +1271,36 @@ void CGameZombie::SpawnZombie(const std::vector<CGameObjPlayer*>& players)
     const float type = 0.1f*zombie->GetSpeed(); // 10 = normal
     zombie->SetSpeed(std::min(type*(9.0f + std::min(0.4f*m_wave, 5.0f))*GetRandomPace(m_wave, CLynx::randfabs(), CLynx::randfabs()), MAX_ZOMBIE_SPEED));
     GetWorld()->AddObj(zombie);
+}
+
+// Too much of it makes the other weapons useless
+static bool IsRareAmmo(const int weapon)
+{
+    return weapon == WEAPON_ROCKET || weapon == WEAPON_GRENADE;
+}
+
+weapon_type_t CGameZombie::GetRandomAmmo(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const
+{
+    float best = 1e6f;
+    std::vector<weapon_type_t> candidates;
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+    {
+        if(weapon_t::GetAmmoType(i) != i) // the same box as for another weapon
+            continue;
+        const int owners = (int)std::count_if(alive.begin(), alive.end(), [i](const CGameObjPlayer* player) { return player->UsesAmmo((weapon_type_t)i); });
+        if(owners == 0 || weapon_t::Get(i)->reserve <= 0) // the pistol has enough
+            continue;
+        const int there = (int)std::count_if(items.begin(), items.end(), [i](const CObj* item) { return ((const CGameObjItem*)item)->GetAmmoType() == i; });
+        if(i == WEAPON_MP5 && there == 0) // everybody can use it
+            return WEAPON_MP5;
+        if(IsRareAmmo(i) && (there > 0 || !m_rareammo[i]))
+            continue;
+        const float value = (float)there/owners;
+        if(value < best)
+            candidates.clear();
+        best = std::min(best, value);
+        if(value == best)
+            candidates.push_back((weapon_type_t)i);
+    }
+    return candidates.empty() ? WEAPON_MP5 : candidates[rand()%candidates.size()];
 }

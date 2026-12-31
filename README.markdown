@@ -31,7 +31,7 @@ Controls
   are a bit slower. Not with the rocket and the grenade launcher
 - R: reload, L: flashlight (only in levels with lamps)
 - F: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
-  have two of them, every box with ammo contains another one
+  have two of them, and can find more in the pause
 - G: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
   of the light: they run away and wait outside
 - E: hold it next to a dead player to bring them back. You need a defibrillator for
@@ -111,10 +111,13 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   card, 0 = off. The game has to be started again
 - *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
 - *sv_maxzombies*: max. number of zombies in the level at the same time
-- *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
-  appear in the pause between two waves, where nobody is, and stay until someone
-  takes them. You take only what you can carry, the rest stays in the box as long as another
-  player can use it. 0 = none, then the end of a wave refills the ammo
+- *sv_ammoboxes*: boxes with ammo, plus two for every other player. Every box is for one
+  weapon, with its own color and pictogram. Both shotguns share
+  the same shells. There is always one for the MP5, the others are for weapons
+  that somebody has. Rockets and grenades are rare. They only appear in the pause between two waves, where nobody is. You
+  take only what you can carry, the rest stays in the box as long as another player can use
+  it. 0 = none, then the end of a wave refills the ammo
+- *sv_molotovs*: Molotov cocktails to find, plus one for every other player
 - *sv_healthpacks*: medkits (+50 health), plus one for every second player. They
   appear like the ammo
 - *sv_weapons*: weapons to find in the pause, plus one for every other player. Only those that

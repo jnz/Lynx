@@ -5,32 +5,13 @@
 
 enum item_type_t
 {
-    ITEM_AMMO = 0,  // for all weapons
+    ITEM_AMMO = 0,  // a box with bullets for one weapon
     ITEM_HEALTH,
     ITEM_WEAPON,
+    ITEM_MOLOTOV,
     ITEM_FLARE,
     ITEM_DEFIB,     // to revive a dead player
     ITEM_COUNT      // make this the last item
-};
-
-/// What is left in a box with ammo. Everybody takes only what they can carry
-struct ammobox_t
-{
-    int reserve[WEAPON_COUNT];   ///< bullets for every weapon
-    int throwables[THROW_COUNT]; ///< e.g. Molotov cocktails
-
-    ammobox_t() { Fill(); }
-    /// As much as in a new box: a third of the reserve, at least one magazine, and one of each throwable
-    void Fill()
-    {
-        for(int i=0;i<WEAPON_COUNT;i++)
-        {
-            const weapon_t* weapon = weapon_t::Get(i);
-            reserve[i] = weapon->reserve > 0 ? std::max(weapon->clip, weapon->reserve/3) : 0;
-        }
-        for(int i=0;i<THROW_COUNT;i++)
-            throwables[i] = throwable_t::Get(i)->supply ? 1 : 0;
-    }
 };
 
 // Something useful on the floor. CGameZombie decides where it appears, and
@@ -42,11 +23,15 @@ public:
     CGameObjItem(CWorld* world, const item_type_t type, const weapon_type_t weapon=WEAPON_NONE) : CGameObj(world), m_type(type)
     {
         SetRadius(Radius());
-        SetResource(CLynx::GetBaseDirModel() + (type == ITEM_AMMO ? "ammo/ammo.md5mesh" :
+        SetResource(CLynx::GetBaseDirModel() + (type == ITEM_AMMO ? GetAmmoResource(weapon) :
                                                 type == ITEM_HEALTH ? "medkit/medkit.md5mesh" :
+                                                type == ITEM_MOLOTOV ? "molotov/molotov.md5mesh" :
                                                 type == ITEM_FLARE ? "flare/flare.md5mesh" :
                                                 type == ITEM_DEFIB ? "aed/aed.md5mesh" : weapon_t::Get(weapon)->resource));
-        SetWeaponType(weapon);
+        m_ammotype = type == ITEM_AMMO ? weapon_t::GetAmmoType(weapon) : WEAPON_NONE;
+        Fill();
+        if(type == ITEM_WEAPON) // it is visible, a box is not
+            SetWeaponType(weapon);
         AddFlags(OBJ_FLAGS_ITEM | OBJ_FLAGS_NOGRAVITY); // it is placed on the floor
     }
 
@@ -62,8 +47,23 @@ public:
         return diff.x*diff.x + diff.z*diff.z < 2.0f*2.0f && feet > -2.5f && feet < 1.5f;
     }
 
-    ammobox_t    m_ammo; ///< only for ITEM_AMMO
+    /// The box is as full as a new one: two thirds of the reserve, at least one magazine
+    void          Fill()
+    {
+        const weapon_t* weapon = weapon_t::Get(m_ammotype);
+        m_ammo = weapon->reserve > 0 ? std::max(weapon->clip, 2*weapon->reserve/3) : 0;
+    }
+    weapon_type_t GetAmmoType() const { return m_ammotype; } ///< see weapon_t::GetAmmoType. WEAPON_NONE = this is not a box
+    /// Model of the box, relative to the model directory. The clients know from it what is inside
+    static std::string GetAmmoResource(const int weapon)
+    {
+        const std::string name = std::string("ammo_") + (weapon_t::Get(weapon_t::GetAmmoType(weapon))->cmd + 2); // w_mp5
+        return name + "/" + name + ".md5mesh";
+    }
+
+    int           m_ammo; ///< bullets that are left in the box
 
 private:
+    weapon_type_t m_ammotype;
     const item_type_t m_type;
 };

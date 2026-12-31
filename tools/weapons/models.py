@@ -145,6 +145,12 @@ SURFACES = {
     'olive': Surface('Metal038', .20, (.095, .110, .045), rough=.52, contrast=.6, bump=.25, wear=BARE, wearmetal=1, wearrough=.38, worn=.9, edge=.0014),
     'yellow': Surface('Plastic012A', .05, (.62, .42, .05), rough=.55, bump=.2),
     'white': Surface('Metal038', .20, (.62, .61, .56), rough=.45, contrast=.4, bump=.2, wear=(.30, .29, .27), wearrough=.55, worn=.8, edge=.0014),
+    # Paint on the boxes with ammo, a color for every weapon
+    'mark red': Surface('Plastic012A', .05, (.62, .035, .02), rough=.55, bump=.2),
+    'mark blue': Surface('Plastic012A', .05, (.07, .34, .80), rough=.55, bump=.2),
+    'mark purple': Surface('Plastic012A', .05, (.50, .13, .62), rough=.55, bump=.2),
+    'mark green': Surface('Plastic012A', .05, (.16, .72, .10), rough=.55, bump=.2),
+    'mark white': Surface('Plastic012A', .05, (.75, .75, .72), rough=.55, bump=.2),
     'green': Surface('Plastic012A', .05, (.020, .30, .085), rough=.50, bump=.2),
     'gray polymer': plastic((.036, .036, .038), bump=.7, size=.035),
     # The pistol: surfaces from photos of the replica, see photo.py. The slide is painted, so it doesn't

@@ -73,7 +73,7 @@ protected:
     bool         FindSpawnPos(const std::vector<CGameObjPlayer*>& players, vec3_t* pos) const;
     /// Remove all objects of this type, see CObj::GetType
     void         RemoveObjects(const int type);
-    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks), weapons (sv_weapons),
+    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks), weapons (sv_weapons), Molotovs (sv_molotovs),
     /// flares (sv_flares) and defibrillators (sv_defibs) appear in the pause between two waves, where nobody is, and
     /// nobody can see it. They stay there until someone takes them.
     void         UpdateItems(const std::vector<CGameObjPlayer*>& alive, const std::vector<CGameObjPlayer*>& players);
@@ -83,6 +83,9 @@ protected:
     void         Restock(const std::vector<CGameObjPlayer*>& alive, std::vector<CObj*>& items, const int players);
     /// One that somebody still needs, prefer those that are not in the level yet. WEAPON_NONE = everybody has all of them
     weapon_type_t GetRandomWeapon(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const;
+    /// Ammo for the next box: only for weapons that somebody has, prefer those with the fewest boxes. There is always one for the MP5,
+    /// and only now and then one with rockets or grenades
+    weapon_type_t GetRandomAmmo(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const;
     /// Number of zombies: 40 % of the first wave more with every wave
     static int   GetWaveSize(const int firstwave, const int wave);
 
@@ -113,6 +116,7 @@ private:
     uint32_t     m_oldtime;     ///< last think tick
     uint32_t     m_nextitem[ITEM_COUNT];  ///< leveltime of the next one
     bool         m_restock; ///< a new pause has started
+    bool         m_rareammo[WEAPON_COUNT]; ///< can there be a box for this rare ammo in the current pause?
     int          m_newitems[ITEM_COUNT];  ///< so many are missing
     int          m_itemtries[ITEM_COUNT]; ///< how often there was no place for it
     CNavGrid     m_nav;

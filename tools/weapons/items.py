@@ -1,7 +1,7 @@
 """Things that are lying in the level (the box with ammo and the medkit) or flying
 through it (grenade and Molotov cocktail).
 
-usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo medkit grenade molotov flare aed rocket casing riflecasing shellcasing
+usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo_mp5 ammo_shotgun ammo_rocket ammo_sniper ammo_k98 ammo_grenade medkit grenade molotov flare aed rocket casing riflecasing shellcasing
 """
 import bpy, math, os, sys
 import numpy as np
@@ -12,9 +12,45 @@ from models import *
 
 SIZE = 2.28*1.9/.055 # MD5 units per meter. A bit larger than in reality, or nobody would find it
 
-def ammo():
-    """Steel box with a lid, a handle and a latch. z = 0 is the floor"""
-    olive, yellow, bolt, dark = (material(m) for m in ('olive', 'yellow', 'bolt', 'hole'))
+def pictogram(weapon):
+    """Silhouettes of the ammo, seen from the side: list of outlines (x, y), about 1.0 high"""
+    def moved(shape, dx, dy=0, k=1): return [(x*k + dx, y*k + dy) for x, y in shape]
+    def round_nose(w, y0, y1, n=8): # half ellipse
+        return [(w*math.cos(a), y0 + (y1 - y0)*math.sin(a)) for a in np.linspace(0, math.pi, n)]
+    box = lambda x0, y0, x1, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    circle = lambda r, n=28: [(r*math.cos(a), r*math.sin(a)) for a in np.linspace(0, math.tau, n, endpoint=False)]
+    if weapon == 'mp5': # short and round
+        return [p for i in range(5) for p in (moved(box(-.15, -.38, .15, .10), .40*(i - 2)), moved(round_nose(.13, .16, .42), .40*(i - 2)))]
+    if weapon == 'shotgun': # brass and hull, for both shotguns
+        return [p for i in range(4) for p in (moved(box(-.19, -.5, .19, -.22), .52*(i - 1.5)), moved(box(-.17, -.15, .17, .5), .52*(i - 1.5)))]
+    if weapon == 'k98': # five in a clip
+        cartridge = [(-.11, -.36), (.11, -.36), (.11, .10), (.065, .20), (-.065, .20), (-.11, .10)]
+        return [box(-1.02, -.58, 1.02, -.43)] + [p for i in range(5) for p in (moved(cartridge, .40*(i - 2)), moved([(-.065, .25), (.065, .25), (.045, .42), (0, .56), (-.045, .42)], .40*(i - 2)))]
+    if weapon == 'sniper': # one long cartridge, and a crosshair
+        cartridge = [[(-.75, -.17), (-.68, -.17), (-.68, -.14), (.02, -.14), (.16, -.08), (.28, -.08), (.28, .08), (.16, .08), (.02, .14), (-.68, .14), (-.68, .17), (-.75, .17)],
+                     [(.33, -.08), (.52, -.07), (.80, 0), (.52, .07), (.33, .08)]]
+        ring = [[(.40*math.cos(a), .40*math.sin(a)), (.40*math.cos(b), .40*math.sin(b)), (.50*math.cos(b), .50*math.sin(b)), (.50*math.cos(a), .50*math.sin(a))]
+                for a, b in ((math.tau*i/28, math.tau*(i + 1)/28) for i in range(28))]
+        cross = [box(x*r - w, y*r - h, x*r + w, y*r + h) for x, y in ((0, 1), (0, -1), (1, 0), (-1, 0)) for r, k in ((.305, .080), (.565, .055)) for w, h in (((k, .04) if x else (.04, k)),)]
+        return [moved(p, -.62) for p in ring + cross + [circle(.06, 12)]] + [moved(p, .68, 0, .9) for p in cartridge]
+    if weapon == 'rocket': # with fins
+        return [box(-.72, -.19, .42, .19), [(.48, -.19), (.72, -.14), (1.05, 0), (.72, .14), (.48, .19)],
+                [(-.98, .23), (-.40, .23), (-.70, .50), (-.98, .50)], [(-.98, -.50), (-.70, -.50), (-.40, -.23), (-.98, -.23)], box(-.95, -.12, -.78, .12)]
+    # Grenades: thick and short
+    return [p for x in (-.66, 0, .66) for p in (moved(box(-.26, -.5, .26, -.12), x), moved(box(-.23, -.05, .23, .10), x), moved(round_nose(.23, .16, .52, 14), x))]
+
+AMMO = dict(mp5='yellow', shotgun='mark red', rocket='mark blue', sniper='mark white', k98='mark purple', grenade='mark green') # colors
+
+def painted(shapes, mat, width, height, place):
+    """Thin plates. place: (right, up, out) -> position"""
+    P = np.array([p for s in shapes for p in s]); lo, hi = P.min(0), P.max(0); k = min(width/(hi[0] - lo[0]), height/(hi[1] - lo[1])); c = (lo + hi)/2
+    for s in shapes:
+        s = [((x - c[0])*k, (y - c[1])*k) for x, y in s]; n = len(s)
+        add('paint', [place(x, y, z) for z in (0, .0008) for x, y in s], [list(range(n)), list(range(2*n - 1, n - 1, -1))] + [[i, i + n, (i + 1) % n + n, (i + 1) % n] for i in range(n)], mat, 0, 1, 'body')
+
+def ammo(weapon):
+    """Steel box with a lid, a handle and a latch, for the ammo of one weapon. z = 0 is the floor"""
+    olive, yellow, bolt, dark = (material(m) for m in ('olive', AMMO[weapon], 'bolt', 'hole'))
     L, W, H = .30, .155, .165
     prism('box', [(-L/2, .004), (L/2, .004), (L/2, H), (-L/2, H)], W, olive, .008, seg=3)
     prism('foot', [(-L/2 + .012, 0), (L/2 - .012, 0), (L/2 - .012, .008), (-L/2 + .012, .008)], W - .024, olive, .002)
@@ -31,15 +67,13 @@ def ammo():
     prism('latch', [(L/2 + .001, .070), (L/2 + .010, .074), (L/2 + .011, H - .004), (L/2 + .001, H + .004)], .046, bolt, .002) # front
     prism('latch', [(L/2 + .008, .062), (L/2 + .016, .058), (L/2 + .014, .100), (L/2 + .008, .100)], .030, bolt, .002)
     for x in (-L/2 - .003,): tube(-.05, .05, .005, H - .012, bolt, axis='Y', at=x, v=12) # hinge
-    # Marks: stripes and cartridges on both sides and on the lid
+    # Marks: stripes and a pictogram on both sides and on the lid
     for y in (-1, 1):
         for x in (-.108, .108): prism('stripe', [(x - .008, .036), (x + .008, .036), (x + .008, .124), (x - .008, .124)], .0012, yellow, 0, y=y*W/2)
-        for i in range(5):
-            x = -.064 + i*.032
-            prism('case', [(x - .0095, .042), (x + .0095, .042), (x + .0095, .088), (x + .006, .094), (x - .006, .094), (x - .0095, .088)], .0012, yellow, 0, y=y*W/2)
-            prism('bullet', [(x - .006, .098), (x + .006, .098), (x + .005, .110), (x, .120), (x - .005, .110)], .0012, yellow, 0, y=y*W/2)
+        painted(pictogram(weapon), yellow, .180, .080, lambda a, b, c: (-y*a, y*(W/2 + .0004 + c), .080 + b))
     for x in (-.105, .105): prism('stripe', [(x - .010, H + .0145), (x + .010, H + .0145), (x + .010, H + .0163), (x - .010, H + .0163)], W - .040, yellow, 0)
-    finish('ammo')
+    for y in (-1, 1): painted(pictogram(weapon), yellow, .164, .036, lambda a, b, c: (-y*a, y*.037 - y*b, H + .0155 + c))
+    finish('ammo_' + weapon)
 
 def medkit():
     """White case with a green cross. (The red one is protected by the Geneva Conventions)"""
@@ -180,6 +214,6 @@ def export(name, size=1024):
     for s in ('', '_bump', '_orm'):
         Image.open('%s/%s%s.jpg' % (OUT, name, s)).resize((size, size), Image.LANCZOS).save('%s/%s%s.jpg' % (path, name, s), quality=92, subsampling=0)
 
-ITEMS = dict(ammo=ammo, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
+ITEMS = dict({'ammo_' + w: (lambda w=w: ammo(w)) for w in AMMO}, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
 for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ITEMS:
-    reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('ammo', 'medkit', 'aed') else 128 if n.endswith('casing') else 512)
+    reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('medkit', 'aed') else 128 if n.endswith('casing') else 512)

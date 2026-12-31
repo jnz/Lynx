@@ -1069,7 +1069,9 @@ static void TestNetwork()
     CHECK(worldcl.m_hud.healtime == 0.0f && worldcl.m_hud.supplytime == 0.0f);
     const uint8_t healed = worldcl.m_hud.healed, supplied = worldcl.m_hud.supplied;
     game.GetPlayer()->SetHealth(50);
-    CHECK(game.GetPlayer()->GiveHealth() && game.GetPlayer()->GiveAmmo());
+    int bullets = 100; // there is no space for it
+    CHECK(game.GetPlayer()->GiveHealth() && game.GetPlayer()->GiveThrowable(THROW_MOLOTOV));
+    CHECK(!game.GetPlayer()->GiveAmmo(WEAPON_PISTOL, bullets) && !game.GetPlayer()->GiveAmmo(WEAPON_K98, bullets) && bullets == 100);
     game.Run(20);
     CHECK(worldcl.m_hud.healed == (uint8_t)(healed + 1) && worldcl.m_hud.supplied == (uint8_t)(supplied + 1));
     CHECK(worldcl.m_hud.healtime > 0.0f && worldcl.m_hud.supplytime > 0.0f);
@@ -2328,7 +2330,7 @@ static void TestWeapons()
     run(1000, false);
     CHECK(player->GetClip() == 7);
     run(500, false);
-    CHECK(player->GetClip() == 8 && player->GetReserve() == 55 && !player->IsReloading());
+    CHECK(player->GetClip() == 8 && player->GetReserve() == weapon_t::Get(WEAPON_SHOTGUN)->reserve - 1 && !player->IsReloading());
 
     select(WEAPON_DOUBLE_SHOTGUN);
     run(10, true);
@@ -3712,7 +3714,7 @@ static void TestAmmo()
             return items;
         };
         std::set<int> known, weapons;
-        int taken = 0, healed = 0, found = 0, behind = 0;
+        int taken = 0, healed = 0, found = 0, rare = 0, behind = 0;
         for(int wave=0;wave<25;wave++)
         {
             for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
@@ -3738,7 +3740,18 @@ static void TestAmmo()
                 }
             }
             CHECK(g.game.GetWaveState() == WAVE_PAUSE);
-            const std::vector<CGameObjItem*> boxes = GetItems(&g.world, ITEM_AMMO);
+            std::vector<CGameObjItem*> boxes = GetItems(&g.world, ITEM_AMMO);
+            for(const CGameObjItem* box : boxes) // nobody needs ammo without the weapon
+                CHECK(player->UsesAmmo(box->GetAmmoType()) && box->GetAmmoType() != WEAPON_PISTOL && box->m_ammo > 0);
+            std::stable_sort(boxes.begin(), boxes.end(), [](const CGameObjItem* a, const CGameObjItem* b) {
+                return a->GetAmmoType() == WEAPON_MP5 && b->GetAmmoType() != WEAPON_MP5; });
+            CHECK(!boxes.empty() && boxes[0]->GetAmmoType() == WEAPON_MP5);
+            for(const weapon_type_t type : { WEAPON_ROCKET, WEAPON_GRENADE }) // not often, and only one
+            {
+                const int count = (int)std::count_if(boxes.begin(), boxes.end(), [type](const CGameObjItem* box) { return box->GetAmmoType() == type; });
+                CHECK(count <= 1);
+                rare += count;
+            }
             const std::vector<CGameObjItem*> kits = GetItems(&g.world, ITEM_HEALTH);
             const std::vector<CGameObjItem*> guns = GetItems(&g.world, ITEM_WEAPON);
             CHECK(boxes.size() == 3 && kits.size() == 1 && guns.size() <= 5 && (!guns.empty() || weapons.size() == 6));
@@ -3779,10 +3792,12 @@ static void TestAmmo()
                 if(isnew)
                 {
                     CHECK(player->HasWeapon(type) && player->GetWeaponType() == type);
-                    CHECK(player->GetReserve() == weapon_t::Get(type)->reserve/2);
+                    const int second = type == WEAPON_SHOTGUN || type == WEAPON_DOUBLE_SHOTGUN ? player->HasWeapon(WEAPON_SHOTGUN) && player->HasWeapon(WEAPON_DOUBLE_SHOTGUN) : 0;
+                    const int reserve = weapon_t::Get(type)->reserve;
+                    CHECK(player->GetReserve() == (second ? reserve : reserve/2)); // the second shotgun adds its shells
                     weapons.insert(type);
                     found++;
-                    CHECK(!player->GiveWeapon((weapon_type_t)type) && player->GetReserve() == weapon_t::Get(type)->reserve/2);
+                    CHECK(!player->GiveWeapon((weapon_type_t)type) && player->GetReserve() == (second ? reserve : reserve/2));
                 }
                 CHECK(weapons.size() == 6 || isnew); // at first the missing ones
             }
@@ -3842,10 +3857,14 @@ static void TestAmmo()
 
             player->SetHealth(100);
             player->SetOrigin(spawn);
+            for(const CGameObjItem* box : GetItems(&g.world, ITEM_AMMO)) // somebody has used the others
+                if(box->GetAmmoType() != WEAPON_MP5)
+                    g.world.DelObj(box->GetID());
             RunToPause(g, player);
         }
-        fprintf(stderr, "Items in %s: %i (%i behind the player), %i boxes, %i medkits, %i weapons, %i types\n", level.c_str(),
-                (int)known.size(), behind, taken, healed, found, (int)weapons.size());
+        CHECK(rare >= 1 && rare <= 20); // now and then, but not in every pause
+        fprintf(stderr, "Items in %s: %i (%i behind the player), %i boxes, %i medkits, %i weapons, %i types, %i boxes with rockets or grenades\n", level.c_str(),
+                (int)known.size(), behind, taken, healed, found, (int)weapons.size(), rare);
         CHECK(taken == 25 && healed == 25 && weapons.size() == 6 && found == 6);
 
         // Without these settings, there is nothing
@@ -4534,7 +4553,6 @@ static void TestThrowables()
         CHECK(player->GetThrowables(t) == (supply ? max : 0));
         if(!supply) // it has to be found
         {
-            CHECK(!player->GiveAmmo() && player->GetThrowables(t) == 0);
             continue;
         }
         for(int i=0;i<200;i++)
@@ -4551,9 +4569,9 @@ static void TestThrowables()
         }
         CHECK(player->GetThrowables(t) == 0);
         player->SetHealth(100);
-        CHECK(player->GiveAmmo() && player->GetThrowables(t) == 1);
+        CHECK(player->GiveThrowable(t) && player->GetThrowables(t) == 1);
         player->RefillAmmo();
-        CHECK(!player->GiveAmmo() && player->GetThrowables(t) == max);
+        CHECK(!player->GiveThrowable(t) && player->GetThrowables(t) == max);
         g.Run(12.0f);
         CHECK(find() == NULL && FindFire(&g.world) == NULL);
     }
@@ -4865,7 +4883,7 @@ static void TestFlare()
 
     player->CmdThrow(THROW_FLARE, true);
     player->CmdThrow(THROW_FLARE, false);
-    CHECK(nearest() < 9.0f && player->GiveFlare() && !player->GiveFlare());
+    CHECK(nearest() < 9.0f && player->GiveThrowable(THROW_FLARE) && !player->GiveThrowable(THROW_FLARE));
     player->SetLookDir(quaternion_t(vec3_t::xAxis, -1.5f)); // to the feet
     player->CmdThrow(THROW_FLARE, true);
     CHECK(player->GetThrowables(THROW_FLARE) == 0);
@@ -4910,6 +4928,7 @@ static void TestRevive()
     CLynx::cfg.AddLine("sv_ammoboxes 0");
     CLynx::cfg.AddLine("sv_healthpacks 0");
     CLynx::cfg.AddLine("sv_weapons 0");
+    CLynx::cfg.AddLine("sv_molotovs 0");
     CLynx::cfg.AddLine("sv_flares 0");
     CLynx::cfg.AddLine("sv_defibs 0");
     CLynx::cfg.AddLine("sv_revive 20");
@@ -4937,7 +4956,7 @@ static void TestRevive()
             helper->SetLookDir(quaternion_t(vec3_t::xAxis, -0.8f));
         };
 
-        CHECK(!victim->HasDefib() && victim->GiveDefib() && !victim->GiveDefib() && victim->GiveFlare());
+        CHECK(!victim->HasDefib() && victim->GiveDefib() && !victim->GiveDefib() && victim->GiveThrowable(THROW_FLARE));
         victim->GiveWeapon(WEAPON_K98);
         victim->ActivateWeapon(WEAPON_K98);
         bool killed;
@@ -4946,7 +4965,7 @@ static void TestRevive()
         CHECK((victim->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY);
         CHECK(!victim->HasDefib() && victim->GetThrowables(THROW_FLARE) == 0);
         g.Run(0.1f);
-        CHECK(victim->GetAnimation() == ANIMATION_DEATH && !victim->GiveDefib() && !victim->GiveFlare());
+        CHECK(victim->GetAnimation() == ANIMATION_DEATH && !victim->GiveDefib() && !victim->GiveThrowable(THROW_FLARE));
         // Both things are next to the body now, and the helper takes them
         for(const item_type_t type : { ITEM_DEFIB, ITEM_FLARE })
         {
@@ -5063,20 +5082,53 @@ static void TestRevive()
             return g.world.GetObj(id) != NULL;
         };
         first->GiveWeapon(WEAPON_SHOTGUN);
+        first->GiveWeapon(WEAPON_GRENADE);
         second->GiveWeapon(WEAPON_GRENADE);
-        first->ActivateWeapon(WEAPON_SHOTGUN);
+        const int full = weapon_t::Get(WEAPON_GRENADE)->reserve; // 18, a box has 12, and both have 9
+        const int box = put(ITEM_AMMO, WEAPON_GRENADE)->GetID();
+        CHECK(visit(first, box) && ((CGameObjItem*)g.world.GetObj(box))->m_ammo == 2*full/3 - full/2);
+        first->ActivateWeapon(WEAPON_GRENADE);
+        CHECK(first->GetReserve() == full);
+        CHECK(!visit(second, box)); // it is empty
         second->ActivateWeapon(WEAPON_GRENADE);
-        const int shells = first->GetReserve(), grenades = second->GetReserve();
-        const int box = put(ITEM_AMMO, WEAPON_NONE)->GetID();
-        CHECK(visit(first, box) && first->GetReserve() > shells); // the grenades are left
-        const int now = first->GetReserve();
-        g.Run(0.5f);
-        CHECK(first->GetReserve() == now); // only once
-        CHECK(visit(second, box) && second->GetReserve() > grenades);
-        CHECK(((CGameObjItem*)g.world.GetObj(box))->m_ammo.reserve[WEAPON_GRENADE] == 0);
+        CHECK(second->GetReserve() == 2*full/3);
+        // Nobody else has a shotgun, so the rest is not needed
+        const int shells = put(ITEM_AMMO, WEAPON_SHOTGUN)->GetID();
+        CHECK(visit(second, shells) && !visit(first, shells));
+        // Both shotguns use the same shells
+        second->GiveWeapon(WEAPON_DOUBLE_SHOTGUN);
+        second->ActivateWeapon(WEAPON_DOUBLE_SHOTGUN);
+        const int max = weapon_t::Get(WEAPON_SHOTGUN)->reserve, before = second->GetReserve();
+        CHECK(before == max/2 && weapon_t::Get(WEAPON_DOUBLE_SHOTGUN)->reserve == max);
+        const int red = put(ITEM_AMMO, WEAPON_DOUBLE_SHOTGUN)->GetID();
+        CHECK(((CGameObjItem*)g.world.GetObj(red))->GetAmmoType() == WEAPON_SHOTGUN);
+        CHECK(visit(second, red) && second->GetReserve() == max); // the rest is for the other shotgun
+        CHECK(((CGameObjItem*)g.world.GetObj(red))->m_ammo == 2*max/3 - max/2);
+        second->GiveWeapon(WEAPON_SHOTGUN);
+        g.world.DelObj(red); // or it fills the reserve again
+        for(int i=0;i<220;i++) // fire both shells and reload
+        {
+            second->CmdFire(i == 0 || i == 40);
+            if(i == 80)
+                second->CmdReload();
+            second->SetHealth(100);
+            g.Run(0.021f);
+        }
+        const int left = second->GetReserve();
+        CHECK(left < max);
+        second->ActivateWeapon(WEAPON_SHOTGUN);
+        CHECK(second->GetWeapon()->type == WEAPON_SHOTGUN && second->GetReserve() == left);
 
-        const int gun = put(ITEM_WEAPON, WEAPON_GRENADE)->GetID();
-        CHECK(visit(second, gun) && !visit(first, gun) && first->HasWeapon(WEAPON_GRENADE));
+        // Molotovs are not in the boxes
+        first->CmdThrow(THROW_MOLOTOV, true);
+        const int molotov = put(ITEM_MOLOTOV, WEAPON_NONE)->GetID();
+        CHECK(visit(second, molotov) && !visit(first, molotov) && first->GetThrowables(THROW_MOLOTOV) == 2);
+
+        const int gun = put(ITEM_WEAPON, WEAPON_SHOTGUN)->GetID();
+        CHECK(visit(first, gun) && visit(second, gun)); // both have it
+        const int rifle = put(ITEM_WEAPON, WEAPON_K98)->GetID();
+        first->GiveWeapon(WEAPON_K98);
+        CHECK(visit(first, rifle) && !visit(second, rifle) && second->HasWeapon(WEAPON_K98));
     }
 
     // Defibrillators are only for teams, a flare is for everybody
@@ -5122,7 +5174,7 @@ static void TestRevive()
         victim->Teleport(place);
         run(30);
         helper->GiveDefib();
-        helper->GiveFlare();
+        helper->GiveThrowable(THROW_FLARE);
         victim->Kill();
         const vec3_t body = victim->GetOrigin();
         helper->Teleport(body + vec3_t(0.5f, 0.0f, 0.5f)); // so close, the direction does not matter
@@ -5156,7 +5208,7 @@ static void TestRevive()
         for(int i=0;i<2;i++)
             for(const item_type_t type : { ITEM_WEAPON, ITEM_DEFIB, ITEM_AMMO })
             {
-                CGameObjItem* item = new CGameObjItem(&game.worldsv, type, type == ITEM_WEAPON ? WEAPON_SHOTGUN : WEAPON_NONE);
+                CGameObjItem* item = new CGameObjItem(&game.worldsv, type, type == ITEM_WEAPON ? WEAPON_SHOTGUN : WEAPON_MP5);
                 item->SetOrigin(victim->GetOrigin() - vec3_t(0.0f, 1.4f, 0.0f));
                 game.worldsv.AddObj(item);
             }

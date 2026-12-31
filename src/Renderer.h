@@ -86,6 +86,8 @@ protected:
     /// Table with all players
     void DrawScoreboard(const float top, const float size);
     /// Name and health above the head of the other players, as long as there are zombie waves
+    /// What is inside the boxes with ammo, only close to them
+    void DrawAmmoLabels(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
     void DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
     /// Red marks around the crosshair: somebody there has hurt us
     void DrawHurtMarks();
