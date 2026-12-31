@@ -57,6 +57,7 @@ void menu_func_quit();
 bool menu_func_ingame();
 void menu_func_fullscreen(const bool fullscreen);
 void menu_func_vsync(const bool vsync);
+void menu_func_graphics();
 
 bool initSDLvideo(int width, int height, int fullscreen);
 void shutdownSDLvideo();
@@ -158,6 +159,7 @@ int main(int argc, char** argv)
     callback.menu_func_ingame = menu_func_ingame;
     callback.menu_func_fullscreen = menu_func_fullscreen;
     callback.menu_func_vsync = menu_func_vsync;
+    callback.menu_func_graphics = menu_func_graphics;
     if(!g_menu.Init(g_width, g_height, callback))
     {
         fprintf(stderr, "Failed to load menu. Is the working directory the game folder?\n");
@@ -877,6 +879,12 @@ void menu_func_vsync(const bool vsync)
 {
     if(!SDL_GL_SetSwapInterval(vsync ? 1 : 0)) // the driver might have its own opinion
         fprintf(stderr, "Failed to change VSync: %s\n", SDL_GetError());
+}
+
+void menu_func_graphics()
+{
+    if(g_renderer) // otherwise the next game uses the settings
+        g_renderer->UpdateGraphics();
 }
 
 bool menu_func_ingame()

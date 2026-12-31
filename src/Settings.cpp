@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <SDL3/SDL.h>
 #include "lynx.h"
@@ -118,6 +119,31 @@ void CSettings::Set(const std::string& name, const std::string& value)
 blood_t CSettings::GetBlood()
 {
     return (blood_t)std::max((int)BLOOD_NONE, std::min(CLynx::cfg.GetVarAsInt("blood", BLOOD_NORMAL, true), (int)BLOOD_NORMAL));
+}
+
+// The values for low, medium and high
+static const struct { const char* var; int values[GRAPHICS_COUNT]; } g_graphics[] =
+{
+    { "volumetricfog",    { 0, 1, 2 } },
+    { "antialiasing",     { 0, 2, 4 } },
+    { "ambientocclusion", { 0, 1, 1 } }
+};
+
+graphics_t CSettings::GetGraphics()
+{
+    for(int i=0;i<GRAPHICS_COUNT;i++)
+        if(std::all_of(std::begin(g_graphics), std::end(g_graphics), [i](const auto& setting) {
+            return CLynx::cfg.GetVarAsInt(setting.var, setting.values[GRAPHICS_HIGH]) == setting.values[i]; }))
+            return (graphics_t)i;
+    return GRAPHICS_CUSTOM;
+}
+
+void CSettings::SetGraphics(const graphics_t graphics)
+{
+    if(graphics < 0 || graphics >= GRAPHICS_COUNT)
+        return;
+    for(const auto& setting : g_graphics)
+        Set(setting.var, std::to_string(setting.values[graphics]));
 }
 
 std::string CSettings::GetPlayerName()

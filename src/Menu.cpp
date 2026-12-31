@@ -122,6 +122,12 @@ void CMenu::ChangeOption(const int step)
         }
         else if(name == "blood")
             CSettings::Set(name, std::to_string((CSettings::GetBlood() + step + 3) % 3));
+        else if(name == "graphics")
+        {
+            const int old = CSettings::GetGraphics();
+            CSettings::SetGraphics(old == GRAPHICS_CUSTOM ? GRAPHICS_HIGH : (graphics_t)((old + step + GRAPHICS_COUNT) % GRAPHICS_COUNT));
+            m_callback.menu_func_graphics();
+        }
         else if(name != "playername") // on or off
         {
             const bool on = CLynx::cfg.GetVarAsInt(name, 0) == 0;
@@ -162,6 +168,11 @@ std::string CMenu::GetSettingText(const menu_item_t& item) const
     {
         static const char* names[] = { "< none >", "< reduced >", "< normal >" };
         return names[CSettings::GetBlood()];
+    }
+    if(item.fieldid == "graphics")
+    {
+        static const char* names[] = { "< low >", "< medium >", "< high >", "< custom >" };
+        return names[CSettings::GetGraphics()];
     }
     if(item.fieldid == "m_sensitiviy")
     {
@@ -447,16 +458,16 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     static const struct { const char* label; const char* var; } settinglist[] = {
         { "Mouse speed", "m_sensitiviy" }, { "Invert mouse", "m_invert" }, { "Volume", "volume" },
         { "Field of view", "fov" }, { "Player name", "playername" }, { "Fullscreen", "fullscreen" },
-        { "VSync", "vsync" }, { "Blood", "blood" } };
+        { "VSync", "vsync" }, { "Graphics", "graphics" }, { "Blood", "blood" } };
     for(const auto& setting : settinglist)
     {
-        settings.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 35.0f, setting.label, setting.var));
+        settings.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 29.0f, setting.label, setting.var));
         settings.items.back().textoffset_x = SETTING_COLUMN;
-        y += 35.0f;
+        y += 29.0f;
     }
     y += 6.0f;
-    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_KEYS, x, y, 62.0f, "Keys")); y += 66.0f;
-    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 62.0f, "Return"));
+    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_KEYS, x, y, 52.0f, "Keys")); y += 54.0f;
+    settings.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 52.0f, "Return"));
     m_menus[MENU_SETTINGS] = settings;
 
     // -------------------------------------

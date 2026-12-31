@@ -36,6 +36,17 @@ typedef enum
     BLOOD_NORMAL
 } blood_t;
 
+// The line "Graphics" in the menu. There is no variable for it: it changes volumetricfog,
+// antialiasing and ambientocclusion
+typedef enum
+{
+    GRAPHICS_LOW = 0,
+    GRAPHICS_MEDIUM,
+    GRAPHICS_HIGH,
+    GRAPHICS_COUNT,
+    GRAPHICS_CUSTOM = GRAPHICS_COUNT // other values in game.cfg
+} graphics_t;
+
 class CSettings
 {
 public:
@@ -43,6 +54,8 @@ public:
     static void        Set(const std::string& name, const std::string& value); // and save it
 
     static blood_t     GetBlood();
+    static graphics_t  GetGraphics();
+    static void        SetGraphics(const graphics_t graphics); // see CRenderer::UpdateGraphics
     static std::string GetPlayerName(); // never empty, the server needs a name
 
     // Keys: a SDL scancode, or KEY_MOUSE + number of the mouse button. 0 = none

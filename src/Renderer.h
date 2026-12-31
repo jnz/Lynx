@@ -36,6 +36,7 @@ public:
     bool Init(int width, int height);
     /// The size of the window has changed
     void Resize(int width, int height);
+    void UpdateGraphics(); ///< the player has changed the setting in the menu, see CSettings::SetGraphics
     /// Free everything
     void Shutdown();
 
@@ -164,6 +165,8 @@ protected:
     int          m_hotbarrelactive;     ///< on/off switch
     float        m_filmlook;            ///< 0 = off
     float        m_hurt;                ///< 0..1, the player has only a little health
+    void         ReadGraphics();        ///< settings that can change during the game
+    void         InitFogFlow();         ///< only if the settings want it
     int          m_fogsteps;            ///< 0 = no fog
     int          m_groundfog;           ///< on/off switch
     CFogFlow     m_fogflow;

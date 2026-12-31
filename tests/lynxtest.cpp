@@ -1372,6 +1372,33 @@ static void TestCommands()
     CLynx::cfg.AddLine("playername \"Player\"");
 }
 
+// Low, medium and high in the menu
+static void TestGraphics(const std::string& tmpdir)
+{
+    const std::filesystem::path old = std::filesystem::current_path();
+    std::filesystem::current_path(tmpdir); // not the settings.cfg of the player
+    int fog = -1, samples = -1;
+    for(int i=0;i<GRAPHICS_COUNT;i++)
+    {
+        CSettings::SetGraphics((graphics_t)i);
+        CHECK(CSettings::GetGraphics() == i);
+        CHECK(CLynx::cfg.GetVarAsInt("volumetricfog", -1) > fog && CLynx::cfg.GetVarAsInt("antialiasing", -1) > samples);
+        fog = CLynx::cfg.GetVarAsInt("volumetricfog", -1);
+        samples = CLynx::cfg.GetVarAsInt("antialiasing", -1);
+    }
+    std::ifstream file("settings.cfg");
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CHECK(text.find("antialiasing \"4\"") != std::string::npos && text.find("volumetricfog \"2\"") != std::string::npos);
+    CLynx::cfg.AddLine("antialiasing 8"); // from the player
+    CHECK(CSettings::GetGraphics() == GRAPHICS_CUSTOM);
+    CSettings::SetGraphics(GRAPHICS_CUSTOM); // no change
+    CHECK(CLynx::cfg.GetVarAsInt("antialiasing", 0) == 8);
+    CSettings::SetGraphics(GRAPHICS_HIGH);
+    file.close();
+    std::filesystem::remove("settings.cfg");
+    std::filesystem::current_path(old);
+}
+
 // The port is open for everybody: strangers must not stop the game
 static void TestStrangers()
 {
@@ -5396,6 +5423,7 @@ int main(int argc, char** argv)
         { "FriendlyFire", TestFriendlyFire },
         { "Login", TestLogin },
         { "Strangers", TestStrangers },
+        { "Graphics", [&]() { TestGraphics(tmpdir); } },
         { "NetStats", TestNetStats },
         { "Network", TestNetwork },
         { "BadNetwork", TestBadNetwork },

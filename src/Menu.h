@@ -20,6 +20,8 @@ struct menu_engine_callback_t
     void (*menu_func_fullscreen) (const bool fullscreen);
     /// Switch vsync on or off
     void (*menu_func_vsync) (const bool vsync);
+    /// Use the new graphics settings, see CSettings::SetGraphics
+    void (*menu_func_graphics) ();
 };
 
 /// every menu item has a func (function) value from here

@@ -100,6 +100,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_waves*: 1 = waves, 0 = always the same number of zombies
 - *sv_zombies*: size of the first wave (or the constant number)
 - *volumetricfog*: 0 = off, 1 = fast, 2 = best
+- *antialiasing*: 0 = off, 2 or 4 samples. If the game is slow: *Graphics* in the
+  settings menu (low, medium, high) changes *volumetricfog*, *antialiasing* and
+  *ambientocclusion* at once. Then the values in *settings.cfg* count, not the ones here
 - *groundfog*: 1 = wisps of fog on the street (needs *volumetricfog*), 0 = off
 - *fogflow*: 1 = explosions, rockets, fire and everybody who walks through the ground
   fog move it, 0 = off

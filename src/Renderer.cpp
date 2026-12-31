@@ -107,10 +107,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_lightmapactive = CLynx::cfg.GetVarAsInt("uselightmap", 1);
     m_hdractive = CLynx::cfg.GetVarAsInt("hdr", 1);
     m_specular = CLynx::cfg.GetVarAsInt("specular", 1) ? 0.6f : 0.0f;
-    const int fog = CLynx::cfg.GetVarAsInt("volumetricfog", 2);
-    m_fogsteps = fog <= 0 ? 0 : fog == 1 ? 16 : 32;
     m_groundfog = CLynx::cfg.GetVarAsInt("groundfog", 1);
-    m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
     m_filmlook = CLynx::cfg.GetVarAsInt("filmlook", 1) ? 1.0f : 0.0f;
     m_hurt = 0.0f;
     m_lampflicker = CLynx::cfg.GetVarAsInt("lampflicker", 1);
@@ -122,7 +119,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_embers = CLynx::cfg.GetVarAsInt("embers", 1);
     m_hotbarrelactive = CLynx::cfg.GetVarAsInt("hotbarrel", 1);
     m_rainhere = 0.0f;
-    m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
+    ReadGraphics();
     m_dynlightsactive = CLynx::cfg.GetVarAsInt("dynamiclights", 1);
 }
 
@@ -157,8 +154,7 @@ bool CRenderer::Init(int width, int height)
         m_rain.Shutdown();
     if(m_post.IsActive() && CLynx::cfg.GetVarAsInt("heathaze", 1) && !m_haze.Init())
         m_haze.Shutdown();
-    if(m_post.IsActive() && m_fogsteps > 0 && m_groundfog && CLynx::cfg.GetVarAsInt("fogflow", 1) && !m_fogflow.Init())
-        m_fogflow.Shutdown();
+    InitFogFlow();
 
     // loading the crosshair
     std::string pathcross = CLynx::GetBaseDirTexture() + "crosshair.tga";
@@ -192,6 +188,28 @@ bool CRenderer::Init(int width, int height)
     m_casings.Init(m_world->GetResourceManager());
 
     return true;
+}
+
+void CRenderer::ReadGraphics()
+{
+    const int fog = CLynx::cfg.GetVarAsInt("volumetricfog", 2);
+    m_fogsteps = fog <= 0 ? 0 : fog == 1 ? 16 : 32;
+    m_occlusion = CLynx::cfg.GetVarAsInt("ambientocclusion", 1) ? 1.0f : 0.0f;
+    m_post.SetSamples(CLynx::cfg.GetVarAsInt("antialiasing", 4));
+}
+
+void CRenderer::InitFogFlow()
+{
+    if(m_post.IsActive() && m_fogsteps > 0 && m_groundfog && CLynx::cfg.GetVarAsInt("fogflow", 1) && !m_fogflow.Init())
+        m_fogflow.Shutdown();
+}
+
+void CRenderer::UpdateGraphics()
+{
+    ReadGraphics();
+    Resize(m_width, m_height); // other buffers for the antialiasing
+    m_fogflow.Shutdown();
+    InitFogFlow();
 }
 
 void CRenderer::Shutdown()
