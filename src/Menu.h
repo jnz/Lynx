@@ -213,7 +213,7 @@ protected:
     void          RenderGL() const;
     /// Other value for the selected item, step: 1 or -1
     void          ChangeOption(const int step);
-    void          PlaySound(const std::string& name) const; ///< from sound/menu
+    void          PlayMenuSound(const std::string& name) const; ///< from sound/menu. PlaySound is a macro of windows.h
     void          FindLevels(); ///< all the levels in the level folder
 
     /// Pictures and items of the current menu
@@ -241,7 +241,7 @@ protected:
                            const float width,
                            const float height) const;
 
-    int           LoadBitmap(const std::string path, menu_bitmap_t* bitmap); ///< returns 0 if loading was successful
+    int           LoadMenuBitmap(const std::string path, menu_bitmap_t* bitmap); ///< returns 0 if loading was successful
 
     CResourceManager* GetResMan() { return m_resman; }
 

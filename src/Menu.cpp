@@ -142,7 +142,7 @@ void CMenu::ChangeOption(const int step)
     }
     else
         return;
-    PlaySound("change.ogg");
+    PlayMenuSound("change.ogg");
 }
 
 std::string CMenu::GetSettingText(const menu_item_t& item) const
@@ -197,10 +197,10 @@ void CMenu::SetKey(const int key)
     m_waitkey = false;
     if(CSettings::IsReserved(key)) // changed my mind
     {
-        PlaySound("back.ogg");
+        PlayMenuSound("back.ogg");
         return;
     }
-    PlaySound("change.ogg");
+    PlayMenuSound("change.ogg");
     CSettings::SetKey((action_t)m_menus[m_cur_menu].items[m_cursor].action, key);
 }
 
@@ -326,15 +326,15 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
 
 
     // loading resources -------------------
-    error += LoadBitmap("cube.jpg"            , &m_menu_background_cube);
-    error += LoadBitmap("background.tga"      , &m_menu_background);
-    error += LoadBitmap("lynx.tga"            , &m_menu_lynx);
-    error += LoadBitmap("bullet.tga"          , &m_menu_bullet);
+    error += LoadMenuBitmap("cube.jpg"            , &m_menu_background_cube);
+    error += LoadMenuBitmap("background.tga"      , &m_menu_background);
+    error += LoadMenuBitmap("lynx.tga"            , &m_menu_lynx);
+    error += LoadMenuBitmap("bullet.tga"          , &m_menu_bullet);
 
 
 
 
-    error += LoadBitmap("serveraddr.tga"      , &menu2_serveraddr);
+    error += LoadMenuBitmap("serveraddr.tga"      , &menu2_serveraddr);
 
 
     if(error > 0)
@@ -699,7 +699,7 @@ bool CMenu::IsError() const
     return m_visible && m_cur_menu == MENU_ERROR_SCREEN;
 }
 
-int CMenu::LoadBitmap(const std::string path, menu_bitmap_t* bitmap)
+int CMenu::LoadMenuBitmap(const std::string path, menu_bitmap_t* bitmap)
 {
     const std::string bd = CLynx::GetBaseDirMenu(); // base dir for menu textures
 
@@ -729,7 +729,7 @@ int CMenu::LoadBitmap(const std::string path, menu_bitmap_t* bitmap)
     }
 }
 
-void CMenu::PlaySound(const std::string& name) const
+void CMenu::PlayMenuSound(const std::string& name) const
 {
     const CSound* sound = m_resman->GetSound(CLynx::GetBaseDirSound() + "menu/" + name, true);
     sound_state_t state;
@@ -747,7 +747,7 @@ void CMenu::KeyDown()
     if(items < 1)
         return;
 
-    PlaySound("move.ogg");
+    PlayMenuSound("move.ogg");
     m_cursor++;
     m_cursor = m_cursor%items;
 }
@@ -762,7 +762,7 @@ void CMenu::KeyUp()
     if(items < 1)
         return;
 
-    PlaySound("move.ogg");
+    PlayMenuSound("move.ogg");
     m_cursor--;
     if(m_cursor < 0)
         m_cursor = items-1;
@@ -776,7 +776,7 @@ void CMenu::KeyEnter()
     const menu_t& menu = m_menus[m_cur_menu];
     if(menu.items.empty())
         return;
-    PlaySound("select.ogg");
+    PlayMenuSound("select.ogg");
     const menu_item_t& item = menu.items[m_cursor];
     switch(item.func)
     {
@@ -943,7 +943,7 @@ void CMenu::KeyEsc()
         return;
     }
 
-    PlaySound("back.ogg");
+    PlayMenuSound("back.ogg");
     OpenMenu(menu.parent);
 }
 
