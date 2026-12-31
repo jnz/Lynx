@@ -30,10 +30,10 @@ Controls
   the sights (hold it), or zoom with the sniper rifle. This is more precise, but you
   are a bit slower. Not with the rocket and the grenade launcher
 - R: reload, L: flashlight (only in levels with lamps)
-- F: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
+- F: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
+  of the light: they run away and wait outside. Nobody who sees it attacks you
+- G: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
   have two of them, and can find more in the pause
-- G: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
-  of the light: they run away and wait outside
 - E: hold it next to a dead player to bring them back. You need a defibrillator for
   that, and 1.5 seconds without a zombie
 - Tab: scoreboard, Esc: menu
@@ -139,7 +139,7 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   Both are in the menu, too (*Host a Multiplayer Game*)
 - *vsync*: 1 = no torn picture, 0 = the mouse reacts a bit faster (up to 100 frames per
   second)
-- *weaponbob*: 1 = the weapon moves with your steps, 0 = off
+- *weaponbob*: 1 = the weapon moves with your steps, and the view shakes after a hit, 0 = off
 - *volume*: 0 to 100, the default is 80
 - *showfps*: 1 = frames per second in the upper right corner, the slowest frame since
   the start of the level and of the last 10 seconds, and the used and free memory of

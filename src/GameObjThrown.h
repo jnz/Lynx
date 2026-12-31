@@ -63,7 +63,8 @@ public:
     bool             IsBurning();
 
     static float     GetThrowSpeed() { return 42.0f; } ///< m/s
-    static float     GetFearRadius() { return 14.0f; } ///< m, no zombie wants to be closer
+    static float     GetFearRadius() { return 17.5f; } ///< no zombie wants to be closer
+    static float     GetSightRadius() { return 60.0f; } ///< who sees it from here does not attack
     static uint32_t  GetBurnTime() { return 8000; } ///< ms
 
 private:

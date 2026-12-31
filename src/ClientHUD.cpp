@@ -32,6 +32,7 @@ CClientHUD::CClientHUD(void)
     m_defibmodel = NULL;
     for(hurt_t& mark : hurtmarks)
         mark.angle = mark.time = 0.0f;
+    hurttime = hurtstrength = hurtkick = 0.0f;
     healtime = supplytime = killtime = 0.0f;
     kills = 0;
     m_known = false;
@@ -106,6 +107,7 @@ void CClientHUD::UpdateAim(const float dt)
 {
     for(hurt_t& mark : hurtmarks)
         mark.time = health > 0 ? std::max(0.0f, mark.time - dt) : 0.0f;
+    hurttime = health > 0 ? std::max(0.0f, hurttime - dt) : 0.0f;
     const bool possible = !m_defibmodel && !reloading && health > 0 && sight_t::Get(weapon);
     const float step = dt/AIM_TIME;
     const float faster = GetWeapon()->IsSidearm() ? dt/AIM_TIME_SIDEARM : step;
@@ -156,6 +158,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const uint8_t oldhealed = healed;
         const uint8_t oldsupplied = supplied;
         const uint8_t oldhurts = hurts;
+        const int oldhealth = health;
         const uint8_t oldrevive = revive;
 
         stream->ReadInt16(&score);
@@ -199,6 +202,12 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
             killtime = 0.0f;
         if(m_known && hurts != oldhurts && health > 0)
             AddHurtMark(2.0f*lynxmath::PI*hurtdir/256.0f);
+        if(m_known && health < oldhealth && health > 0)
+        {
+            hurtstrength = std::max(0.25f, std::min((oldhealth - health)/16.0f, 1.0f));
+            hurttime = HURT_FLASH_TIME;
+            hurtkick = std::max(hurtkick, hurtstrength);
+        }
         m_known = true;
         if(healed != oldhealed && health > 0)
             healtime = PICKUP_TIME;

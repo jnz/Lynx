@@ -57,6 +57,7 @@ protected:
     void AddWounds(CWorld* world, const vec3_t& pos, const wounds_t& wounds);
     /// Movement of the weapon while the player walks, jumps or lands
     void UpdateBob(const float dt);
+    void UpdateKick(const float dt); ///< the view shakes after a hit
     /// Position of the own weapon in camera space, with the movement and aiming
     matrix_t GetViewModelMatrix() const;
     /// Move the sights of the weapon to the crosshair. aim = 0..1
@@ -92,6 +93,7 @@ protected:
     void DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
     /// Red marks around the crosshair: somebody there has hurt us
     void DrawHurtMarks();
+    void DrawHurt(const float strength) const; ///< red screen, strength: 0..1
     /// Lying on the floor, or somebody else is lying in front of us: what to do, and the progress
     void DrawRevive(CWorld* world, const float size);
     /// The most important keys, only for some seconds after the first start
@@ -223,6 +225,7 @@ protected:
     float        m_bobstrength;         ///< 0 = standing, 1 = running
     float        m_bobfall;             ///< speed in the last frame
     float        m_bobdip, m_bobdipspeed; ///< after a jump
+    float        m_kick, m_kickspeed;   ///< rad, the view is turned around its own axis, see UpdateKick
     float        m_hittime;             ///< show the hit marker for this time in s
     bool         m_hithead;
     float        m_down;                ///< 0..1, the camera is on the floor

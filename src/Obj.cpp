@@ -644,6 +644,11 @@ void CObj::SetObjState(const obj_state_t* objstate, int id)
                           objstate->animation != state.animation;
     bool rotationchange = objstate->rot != state.rot;
     bool particlechange = objstate->particles != state.particles;
+    if((state.flags & OBJ_FLAGS_BODY) && !(objstate->flags & OBJ_FLAGS_BODY))
+    {
+        m_mesh = NULL; // alive again: without the old wounds
+        resourcechange = true;
+    }
 
     state = *objstate;
     if(resourcechange)
@@ -664,6 +669,9 @@ void CObj::CopyObjStateFrom(const CObj* source)
 
 void CObj::UpdateResources()
 {
+    // The state of the mesh is only a new one for another model. It also knows the wounds and
+    // the burnt skin, they have to stay if there is just another animation
+    const CModel* oldmesh = m_mesh;
     m_mesh = NULL;
     m_sound = NULL;
 
@@ -673,27 +681,27 @@ void CObj::UpdateResources()
     if(state.resource.find(".md5") != std::string::npos)
     {
         CModelMD5* mesh = (CModelMD5*)m_world->GetResourceManager()->GetModel(state.resource);
-        if(mesh != m_mesh)
+        if(mesh && (mesh != oldmesh || !m_mesh_state)) // the server has no models
         {
             if(m_mesh_state)
                 delete m_mesh_state;
             m_mesh_state = new md5_state_t();
             ((md5_state_t*)m_mesh_state)->blendtime = 0.12f; // smooth change from running to falling
-            m_mesh = mesh;
         }
+        m_mesh = mesh;
         if(m_mesh)
             m_mesh->SetAnimation(m_mesh_state, state.animation);
     }
     else if(state.resource.find(".md2") != std::string::npos)
     {
         CModelMD2* mesh = (CModelMD2*)m_world->GetResourceManager()->GetModel(state.resource);
-        if(mesh != m_mesh)
+        if(mesh && (mesh != oldmesh || !m_mesh_state)) // the server has no models
         {
             if(m_mesh_state)
                 delete m_mesh_state;
             m_mesh_state = new md2_state_t();
-            m_mesh = mesh;
         }
+        m_mesh = mesh;
         if(m_mesh)
             m_mesh->SetAnimation(m_mesh_state, state.animation);
     }

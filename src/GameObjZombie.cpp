@@ -96,6 +96,7 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(wo
     m_nextburn = 0;
     m_burnowner = 0;
     m_fearend = 0;
+    m_fearid = 0;
     SetAnimation(ANIMATION_IDLE);
     m_think.AddFunc(new CThinkFuncZombie(GetWorld()->GetLeveltime() + 50, GetWorld(), this));
     currenttarget = -1;
@@ -245,12 +246,13 @@ void CGameObjZombie::Repel(const vec3_t& vel, const uint32_t time)
 bool CGameObjZombie::UpdateFear(const uint32_t leveltime)
 {
     static const float RIM = 3.0f; // they are waiting here
+    static const float CALM_DIST = 11.0f; // to a player, outside of the light
     const vec3_t pos = GetOrigin();
     const float radius = CGameObjFlare::GetFearRadius();
     CGameObjFlare* flare = NULL;
     vec3_t away;
-    float dist = radius + RIM;
-    for(CObj* obj : GetWorld()->GetNearObj(pos, 2.0f*radius, GetID(), GAME_OBJ_TYPE_PROJECTILE))
+    float dist = CGameObjFlare::GetSightRadius();
+    for(CObj* obj : GetWorld()->GetNearObj(pos, dist, GetID(), GAME_OBJ_TYPE_PROJECTILE))
     {
         CGameObjFlare* other = dynamic_cast<CGameObjFlare*>((CGameObj*)obj);
         if(!other || !other->IsBurning())
@@ -258,7 +260,10 @@ bool CGameObjZombie::UpdateFear(const uint32_t leveltime)
         vec3_t diff = pos - other->GetOrigin();
         const float height = fabsf(diff.y);
         diff.y = 0.0f;
-        if(diff.Abs() >= dist || height > radius || !GetWorld()->IsVisible(other->GetOrigin() + vec3_t(0.0f, 0.5f, 0.0f), pos))
+        if(diff.Abs() >= dist || height > radius)
+            continue;
+        const vec3_t light = other->GetOrigin() + vec3_t(0.0f, 0.5f, 0.0f); // the head can look over a box
+        if(m_fearid != other->GetID() && !GetWorld()->IsVisible(light, pos) && !GetWorld()->IsVisible(light, GetEyePos()))
             continue;
         dist = diff.Abs();
         away = diff;
@@ -272,14 +277,16 @@ bool CGameObjZombie::UpdateFear(const uint32_t leveltime)
         m_lastmoved = leveltime; // it is not lost, see IsHelpless
         return true;
     };
+    m_fearid = flare ? flare->GetID() : 0;
     if(!flare)
         return leveltime < m_fearend ? wait() : false;
     if(dist >= radius)
     {
         const CGameObj* target = (CGameObj*)GetWorld()->GetObj(currenttarget);
-        const vec3_t way = target ? target->GetOrigin() - pos : vec3_t::origin;
-        if(!target || way*away >= 0.0f || way.AbsSquared() <= ATTACK_DIST*ATTACK_DIST)
-            return false; // somebody outside of the light has bad luck
+        const bool rim = dist < radius + RIM && target && (target->GetOrigin() - pos)*away < 0.0f;
+        const std::vector<CObj*> players = GetWorld()->GetNearObj(pos, CALM_DIST, GetID(), GAME_OBJ_TYPE_PLAYER);
+        if(!rim && std::none_of(players.begin(), players.end(), [](const CObj* obj) { return ((const CGameObj*)obj)->GetHealth() > 0; }))
+            return false; // it can come closer
         SetRot(quaternion_t(GetRot(), TurnTo(flare->GetOrigin()), 0.5f));
         return wait();
     }

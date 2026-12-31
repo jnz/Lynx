@@ -12,6 +12,7 @@
 #define PICKUP_TIME         1.1f ///< in s
 #define HURT_TIME           1.2f ///< in s, the mark for the direction of a hit is visible
 #define HURT_MARKS          4
+#define HURT_FLASH_TIME     0.5f ///< in s, red screen after a hit
 #define FOV_MIN             80
 #define FOV_MAX             130
 
@@ -77,6 +78,9 @@ public:
     /// Hits of the last moments. The angle is atan2(x, z) of the direction to the attacker
     struct hurt_t { float angle, time; }; ///< rad, and s that counts down from HURT_TIME
     hurt_t            hurtmarks[HURT_MARKS];
+    float             hurttime;           ///< s, less health than before: counts down from HURT_FLASH_TIME
+    float             hurtstrength;       ///< 0..1, how bad it was
+    float             hurtkick;           ///< like hurtstrength, the renderer takes it for the view and sets it to 0
     /// Server: the player was hurt. dir: direction of the bullet, away from the attacker
     void              AddHurt(const vec3_t& dir);
     /// Move the weapon in front of the eyes or back, has to be called every frame

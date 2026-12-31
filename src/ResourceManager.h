@@ -68,6 +68,8 @@ public:
     CModel* GetModel(std::string mdlname);
     /// All pointers from GetModel are invalid after this
     void UnloadAllModels();
+    /// GetModel returns this one, it belongs to the resource manager now. For tests without a graphics card
+    void AddModel(const std::string& mdlname, CModel* model);
 
     CSound* GetSound(const std::string sndname, const bool silent=false); ///< silent: no output if loading works
     /// All pointers from GetSound are invalid after this

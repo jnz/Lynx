@@ -88,7 +88,7 @@ bool CParticleSystemFlare::GetLight(const vec3_t& ownerpos, dynlight_t* light) c
     const float flicker = 0.88f + 0.07f*sinf(m_age*31.0f) + 0.05f*sinf(m_age*53.0f);
     light->pos = ownerpos + vec3_t(0.05f*sinf(m_age*19.0f), 1.2f, 0.05f*sinf(m_age*27.0f));
     light->color = vec3_t(2.3f, 0.20f, 0.14f)*(flicker*strength);
-    light->radius = 30.0f;
+    light->radius = 35.0f; // the zombies wait at CGameObjFlare::GetFearRadius
     return true;
 }
 

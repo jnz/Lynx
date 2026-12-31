@@ -95,6 +95,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_bobactive = CLynx::cfg.GetVarAsInt("weaponbob", 1);
     m_bobphase = m_bobstrength = 0.0f;
     m_bobfall = m_bobdip = m_bobdipspeed = 0.0f;
+    m_kick = m_kickspeed = 0.0f;
     m_hittime = 0.0f;
     m_hithead = false;
     m_down = 0.0f;
@@ -895,6 +896,30 @@ void CRenderer::UpdateBob(const float dt)
     }
 }
 
+// Only around the own axis: the crosshair stays where the bullets are flying
+void CRenderer::UpdateKick(const float dt)
+{
+    CClientHUD& hud = m_world->m_hud;
+    if(hud.hurtkick > 0.0f && m_bobactive)
+    {
+        vec3_t side;
+        m_world->GetLocalController()->GetDir(NULL, NULL, &side);
+        const float angle = 2.0f*lynxmath::PI*hud.hurtdir/256.0f;
+        const float left = vec3_t(sinf(angle), 0.0f, cosf(angle))*side < 0.0f ? 1.0f : -1.0f;
+        const float calm = hud.zoom > 0 ? 0.3f : 1.0f - 0.5f*hud.aimzoom;
+        m_kickspeed = std::max(-1.2f, std::min(m_kickspeed + left*calm*hud.hurtkick, 1.2f));
+    }
+    hud.hurtkick = 0.0f;
+    float rest = std::min(dt, 0.1f);
+    while(rest > 0.0f) // a spring like in UpdateBob, but it swings a bit
+    {
+        const float step = std::min(rest, 0.01f);
+        m_kickspeed += (-180.0f*m_kick - 13.0f*m_kickspeed)*step;
+        m_kick += m_kickspeed*step;
+        rest -= step;
+    }
+}
+
 matrix_t CRenderer::GetViewModelMatrix() const
 {
     vec3_t pos = WEAPON_OFFSET - vec3_t(0.0f, 1.5f*m_weaponlower, 0.0f);
@@ -1000,8 +1025,9 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     world = m_world->GetInterpWorld();
 
     m_down = m_world->m_hud.downtime > 0 ? std::min(1.0f, m_down + 2.2f*dt) : std::max(0.0f, m_down - 3.0f*dt);
-    const vec3_t campos = localctrl->GetEyePos() - vec3_t(0.0f, 2.9f*m_down*m_down*(3.0f - 2.0f*m_down), 0.0f);
-    const quaternion_t camrot = localctrl->GetRot();
+    UpdateKick(dt);
+    const vec3_t campos = localctrl->GetEyePos() - vec3_t(0.0f, 2.9f*m_down*m_down*(3.0f - 2.0f*m_down) + 60.0f*m_kick*m_kick, 0.0f);
+    const quaternion_t camrot = localctrl->GetRot()*quaternion_t(vec3_t::zAxis, m_kick);
     m_world->m_hud.UpdateAim(dt);
     const float fov = m_world->m_hud.GetFOV(); // smaller with a scope
 
@@ -1542,6 +1568,21 @@ static float GetPulse(const float time)
     return time <= 0.0f || time >= 1.0f ? 0.0f : (1.0f - time)*fabsf(cosf(2.0f*lynxmath::PI*time));
 }
 
+// The border is red, and there is a little bit of it everywhere
+void CRenderer::DrawHurt(const float strength) const
+{
+    const vec3_t red(0.70f, 0.02f, 0.01f);
+    const float w = (float)m_width, h = (float)m_height;
+    const float a = 0.38f*strength, all = 0.10f*strength;
+    const float bx = 0.24f*w, by = 0.30f*h;
+    AddColoredRect(0.0f, 0.0f, w, h, red, all, all, all, all);
+    AddColoredRect(0.0f, 0.0f, bx, h, red, a, 0.0f, 0.0f, a);
+    AddColoredRect(w - bx, 0.0f, bx, h, red, 0.0f, a, a, 0.0f);
+    AddColoredRect(0.0f, 0.0f, w, by, red, a, a, 0.0f, 0.0f);
+    AddColoredRect(0.0f, h - by, w, by, red, 0.0f, 0.0f, a, a);
+    CDraw::Flush(0);
+}
+
 // Green light at the border of the screen and rising crosses
 void CRenderer::DrawHealing(const float time) const
 {
@@ -1630,7 +1671,7 @@ void CRenderer::DrawScoreboard(const float top, const float size)
 
 void CRenderer::DrawAmmoLabels(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov)
 {
-    static const float FADE_START = 18.0f, FADE_END = 26.0f; // distance
+    static const float FADE_START = 9.0f, FADE_END = 12.0f; // distance, about 5 m
     if(m_world->m_hud.health <= 0 || m_world->m_hud.showscores)
         return;
     const float scale = 0.5f*m_height/tanf(0.5f*fov*lynxmath::DEGTORAD);
@@ -1872,6 +1913,9 @@ void CRenderer::DrawHUD(const float dt)
         m_font.DrawGL(textx, texty, textsize, text, color);
     }
 
+    const float hurt = hud.hurttime/HURT_FLASH_TIME; // 1..0
+    if(hurt > 0.0f)
+        DrawHurt(hud.hurtstrength*hurt*hurt);
     DrawHurtMarks();
 
     // Something was picked up
@@ -1879,6 +1923,7 @@ void CRenderer::DrawHUD(const float dt)
     if(hud.healtime > 0.0f && hud.health > 0)
         DrawHealing(healing);
     const float healpulse = GetPulse(healing), supplypulse = GetPulse(supplying);
+    const float hurtpulse = hurt > 0.0f ? hurt*fabsf(cosf(2.0f*lynxmath::PI*hurt)) : 0.0f; // the health flashes
 
     // Everything is near the center, nobody looks at the corners of a wide screen.
     // Left: health. The score is on the scoreboard
@@ -1889,10 +1934,11 @@ void CRenderer::DrawHUD(const float dt)
     const float space = 0.4f*size; // around the text
     const float icon = 0.82f*big; // height
     snprintf(text, sizeof(text), "%i", hud.health);
-    DrawPanel(border - space, bottom - big, icon*m_iconaspect[ICON_HEALTH] + m_font.GetWidth("100", big) + 3.0f*space, big + 0.3f*size, black, 0.35f);
+    DrawPanel(border - space, bottom - big, icon*m_iconaspect[ICON_HEALTH] + m_font.GetWidth("100", big) + 3.0f*space, big + 0.3f*size,
+              vec3_t::Lerp(black, vec3_t(0.85f, 0.04f, 0.02f), hurtpulse), 0.35f + 0.45f*hurtpulse);
     const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, healpulse);
     m_font.DrawGL(border + crosswidth + space, bottom - big, big, text,
-                  vec3_t::Lerp(hud.health <= 25 ? red : white, vec3_t(0.3f, 1.0f, 0.4f), healpulse));
+                  vec3_t::Lerp(hud.health <= 25 && hurtpulse < 0.3f ? red : white, vec3_t(0.3f, 1.0f, 0.4f), healpulse));
 
     // Right: weapon and ammo
     if(hud.weapon != WEAPON_NONE && hud.health > 0)

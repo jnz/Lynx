@@ -468,6 +468,12 @@ CModel* CResourceManager::GetModel(std::string mdlname)
     return model;
 }
 
+void CResourceManager::AddModel(const std::string& mdlname, CModel* model)
+{
+    assert(model && m_modelmap.count(mdlname) == 0);
+    m_modelmap[mdlname] = model;
+}
+
 void CResourceManager::UnloadAllModels()
 {
     std::map<std::string, CModel*>::iterator iter;

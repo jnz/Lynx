@@ -1059,7 +1059,7 @@ static void TestNetwork()
     game.GetPlayer()->ActivateWeapon(WEAPON_SHOTGUN);
 
     // The same for a Molotov cocktail
-    CLynxSys::SetKeyState(9 /* SDL_SCANCODE_F */, true);
+    CLynxSys::SetKeyState(10 /* SDL_SCANCODE_G */, true);
     game.Run(1);
     CLynxSys::ReleaseAllKeys();
     game.Run(20);
@@ -1589,8 +1589,10 @@ static void TestFriendlyFire()
     // Bert knows the direction: the attacker is at -x. Anna was not hit
     const CClientHUD::hurt_t& mark = second.world.m_hud.hurtmarks[0];
     CHECK(mark.time > 0.0f && sinf(mark.angle) < -0.99f);
+    const CClientHUD& hurthud = second.world.m_hud;
+    CHECK(hurthud.hurttime > 0.0f && hurthud.hurtstrength == 1.0f && hurthud.hurtkick == 1.0f); // the screen gets red
     second.world.m_hud.UpdateAim(HURT_TIME); // the renderer does this
-    CHECK(mark.time == 0.0f);
+    CHECK(mark.time == 0.0f && hurthud.hurttime == 0.0f);
     const uint8_t hurts = bert->hud.hurts;
     bert->hud.AddHurt(vec3_t(0.0f, 1.0f, 0.0f)); // the fire on the floor
     CHECK(bert->hud.hurts == hurts);
@@ -3012,6 +3014,41 @@ static void TestCoals()
     for(int i=0;i<200;i++)
         body.Burn(false, 0.1f);
     CHECK(body.burnt == 1.0f && body.heat == 0.0f); // cold, but it stays black
+
+    // A client: the zombie runs, burns, attacks, dies. It is the same body all the time
+    CWorldClient world;
+    for(const char* name : { "zombie/zombie.md5mesh", "zombie/fat.md5mesh" })
+    {
+        CModelMD5* model = new CModelMD5();
+        CHECK(model->Load((CLynx::GetBaseDirModel() + name).c_str(), NULL, false));
+        world.GetResourceManager()->AddModel(CLynx::GetBaseDirModel() + name, model);
+    }
+    CObj source(&world), zombie(&world);
+    source.SetResource(CLynx::GetBaseDirModel() + "zombie/zombie.md5mesh");
+    source.SetAnimation(ANIMATION_RUN);
+    zombie.CopyObjStateFrom(&source);
+    const auto look = [&zombie]() { return (md5_state_t*)zombie.GetMeshState(); };
+    CHECK(look() && look()->burnt == 0.0f);
+    for(int i=0;i<50;i++)
+        look()->Burn(true, 0.1f);
+    look()->wounds.assign(4, 1.0f);
+    for(const animation_t animation : { ANIMATION_ATTACK, ANIMATION_IDLE, ANIMATION_DEATH })
+    {
+        if(animation == ANIMATION_DEATH)
+            source.AddFlags(OBJ_FLAGS_BODY);
+        source.SetAnimation(animation);
+        zombie.CopyObjStateFrom(&source);
+        CHECK(look()->animation == animation && look()->burnt == 1.0f && look()->heat == 1.0f && look()->wounds.size() == 4);
+        CHECK(look()->blend > 0.0f); // a smooth change
+        zombie.Animate(0.3f);
+    }
+    source.SetResource(CLynx::GetBaseDirModel() + "zombie/fat.md5mesh"); // somebody else
+    zombie.CopyObjStateFrom(&source);
+    CHECK(look()->burnt == 0.0f && look()->wounds.empty());
+    look()->wounds.assign(4, 1.0f);
+    source.RemoveFlags(OBJ_FLAGS_BODY); // a player who was revived
+    zombie.CopyObjStateFrom(&source);
+    CHECK(look()->wounds.empty());
 }
 
 // Every zombie has its own colors, but the same ones for every player
@@ -5036,6 +5073,38 @@ static void TestFlare()
     CHECK(!flare->IsBurning());
     g.Run(2.0f);
     CHECK(player->GetHealth() < 100 && g.world.GetObj(id) == NULL); // they are back
+
+    // The player is outside of the light, and a zombie is very close: it does not attack, until the flare is dark
+    for(CGameObjZombie* zombie : g.GetZombies())
+        g.world.DelObj(zombie->GetID());
+    player->SetHealth(100);
+    player->SetOrigin(pos);
+    g.Run(0.5f);
+    CGameObjFlare* second = new CGameObjFlare(&g.world);
+    second->SetOrigin(pos);
+    g.world.AddObj(second);
+    g.Run(1.0f);
+    vec3_t place;
+    bool found = false;
+    for(int i=0;i<32 && !found;i++)
+    {
+        const vec3_t way(sinf(0.2f*i), 0.0f, cosf(0.2f*i));
+        place = second->GetOrigin() + vec3_t(0.0f, 2.0f, 0.0f) + way*(CGameObjFlare::GetFearRadius() + 8.0f);
+        found = g.world.IsVisible(second->GetOrigin() + vec3_t(0.0f, 0.5f, 0.0f), place) &&
+                g.world.IsVisible(place, place + way*5.0f) && !g.world.IsVisible(place, place - vec3_t(0.0f, 6.0f, 0.0f));
+        if(found)
+        {
+            player->SetOrigin(place);
+            CGameObjZombie* zombie = new CGameObjZombie(&g.world);
+            zombie->SetOrigin(place + way*4.0f);
+            g.world.AddObj(zombie);
+        }
+    }
+    CHECK(found);
+    g.Run(5.0f);
+    CHECK(second->IsBurning() && player->GetHealth() == 100 && g.GetZombies().size() == 1);
+    g.Run(5.0f);
+    CHECK(player->GetHealth() < 100);
 
     const std::unique_ptr<CParticleSystem> light(CParticleSystem::CreateSystem("flare", PROPERTYMAP(), g.world.GetResourceManager(), pos));
     dynlight_t red;
