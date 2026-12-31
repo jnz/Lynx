@@ -2405,6 +2405,39 @@ static void TestWeapons()
         CHECK(last < 8.0f);
     }
 
+    // The arms and legs of a zombie keep their length during a change of the animation
+    {
+        CModelMD5 model;
+        CHECK(model.Load((CLynx::GetBaseDirModel() + "zombie/zombie.md5mesh").c_str(), NULL, false));
+        const animation_t anims[] = { ANIMATION_IDLE, ANIMATION_RUN, ANIMATION_ATTACK, ANIMATION_DEATH, ANIMATION_DEATH_FRONT };
+        for(animation_t from : anims)
+        for(animation_t to : anims)
+        for(int start=0;start<20;start++)
+        {
+            md5_state_t state;
+            model.SetAnimation(&state, from);
+            for(int i=0;i<start*4;i++)
+                model.Animate(&state, 0.02f);
+            const std::vector<md5_joint_t> before = state.skel;
+            state.blendtime = 0.12f;
+            state.blendrelative = true;
+            model.SetAnimation(&state, to);
+            float error = 0.0f;
+            for(int i=0;i<8;i++)
+            {
+                model.Animate(&state, 0.02f);
+                for(size_t j=0;j<before.size();j++)
+                {
+                    const int parent = before[j].parent;
+                    if(parent > 0) // the hips move freely
+                        error = std::max(error, fabsf((state.skel[j].pos - state.skel[parent].pos).Abs() -
+                                                      (before[j].pos - before[parent].pos).Abs()));
+                }
+            }
+            CHECK(error < 1.5f); // an arm is 10 units long
+        }
+    }
+
     // The animations have to match the times of the server
     for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
     {

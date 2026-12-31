@@ -131,6 +131,7 @@ struct md5_state_t : public model_state_t
         animdata = NULL;
         blendtime = 0.0f;
         blend = 0.0f;
+        blendrelative = false;
         headless = false;
         woundblood = 1.0f;
     }
@@ -144,6 +145,9 @@ struct md5_state_t : public model_state_t
     /// the state (in seconds, 0 = off)
     float blendtime;
     float blend; ///< time left
+    /// Blend every bone relative to its parent: arms and legs keep their length. Not for
+    /// the weapons, there the hands would slip off. Set it together with blendtime
+    bool blendrelative;
     std::vector<md5_joint_t> blendskel; ///< skeleton at the time of the change
 
     bool headless; ///< draw it without the head

@@ -587,6 +587,20 @@ void CModelMD5::RenderNormals(const model_state_t* mstate, const matrix_t& mvp)
     CDraw::FlushLines();
 }
 
+/// Position and rotation of every joint relative to its parent
+static void MakeRelative(std::vector<md5_joint_t>& skel)
+{
+    for(int i = (int)skel.size()-1; i >= 0; i--) // parents come before their children
+    {
+        if(skel[i].parent < 0)
+            continue;
+        const md5_joint_t& parent = skel[skel[i].parent];
+        const quaternion_t inverse = parent.orient.Inverse();
+        skel[i].pos = inverse.Vec3Multiply(skel[i].pos - parent.pos);
+        skel[i].orient = inverse * skel[i].orient;
+    }
+}
+
 void CModelMD5::Animate(model_state_t* mstate, const float dt) const
 {
     md5_state_t* state = (md5_state_t*)mstate;
@@ -620,16 +634,27 @@ void CModelMD5::Animate(model_state_t* mstate, const float dt) const
     {
         float f = std::min(state->blend / state->blendtime, 1.0f); // 1 = old skeleton
         f = f*f*(3.0f - 2.0f*f);
+        if(state->blendrelative)
+            MakeRelative(state->skel);
         for(i = 0; i < num_joints; i++)
         {
-            const quaternion_t orient = state->skel[i].orient;
+            md5_joint_t& joint = state->skel[i];
+            const quaternion_t orient = joint.orient;
             const quaternion_t& old = state->blendskel[i].orient;
             // More than 106 degrees apart: the drum of the grenade launcher, that has
             // turned to the next chamber. It must not turn back
-            if(fabsf(orient.x*old.x + orient.y*old.y + orient.z*old.z + orient.w*old.w) < 0.6f)
+            if(!state->blendrelative &&
+               fabsf(orient.x*old.x + orient.y*old.y + orient.z*old.z + orient.w*old.w) < 0.6f)
                 continue;
-            state->skel[i].pos += f*(state->blendskel[i].pos - state->skel[i].pos);
-            quaternion_t::Slerp(&state->skel[i].orient, orient, state->blendskel[i].orient, f);
+            joint.pos += f*(state->blendskel[i].pos - joint.pos);
+            quaternion_t::Slerp(&joint.orient, orient, old, f);
+            if(state->blendrelative && joint.parent >= 0) // the parent is always done before
+            {
+                const md5_joint_t& parent = state->skel[joint.parent];
+                joint.pos = parent.pos + parent.orient.Vec3Multiply(joint.pos);
+                joint.orient = parent.orient * joint.orient;
+                joint.orient.Normalize();
+            }
         }
         state->blend -= dt;
     }
@@ -711,6 +736,8 @@ void CModelMD5::SetAnimation(model_state_t* mstate, const animation_t animation)
     else if(state->blendtime > 0.0f)
     {
         state->blendskel = state->skel;
+        if(state->blendrelative)
+            MakeRelative(state->blendskel);
         state->blend = state->blendtime;
     }
     Animate(state, 0.0f);

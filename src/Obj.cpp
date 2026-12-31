@@ -687,6 +687,7 @@ void CObj::UpdateResources()
                 delete m_mesh_state;
             m_mesh_state = new md5_state_t();
             ((md5_state_t*)m_mesh_state)->blendtime = 0.12f; // smooth change from running to falling
+            ((md5_state_t*)m_mesh_state)->blendrelative = true;
         }
         m_mesh = mesh;
         if(m_mesh)
