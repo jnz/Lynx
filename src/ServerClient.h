@@ -26,6 +26,14 @@
 
 #define MAXCLIENTS              (8)
 #define SV_EXTRA_CONNECTIONS    (4)                    ///< to tell somebody that the server is full
+
+// The port is open for everybody. ENet accepts every connection, before we can check the version or the password
+#define SV_CONNECTIONS          (64)                   ///< with the ones that are not logged in yet
+#define SV_CONNECTIONS_PER_IP   (MAXCLIENTS + SV_EXTRA_CONNECTIONS) ///< friends in the same house have the same address
+#define SV_FREE_CONNECTIONS     (16)                   ///< the oldest connections without a login have to go, if there are less
+#define SV_MAX_MESSAGES         (500)                  ///< per second and client. A normal client sends 20
+#define SV_MAX_EVENTS           (2000)                 ///< per frame, the other ones have to wait
+#define SV_MAX_LOG_LINES        (20)                   ///< per second, for everything that a stranger can cause
 #define NET_TIMEOUT             (12000)                ///< ms without an answer to a reliable packet. ENet waits longer and longer
                                                        ///< before it tries again, with 5 s a pause of 3 s could be the end
 #define SV_DEAD_CONNECTION      (1500)                 ///< ms without a packet: the same player can take over

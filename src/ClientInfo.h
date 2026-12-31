@@ -47,6 +47,8 @@ public:
         admin         = false;
         admintries    = 0;
         commandtime   = 0;
+        messagetime   = connecttime;
+        messages      = 0;
         sequence      = 0;
         packets = lostpackets = 0;
         lossout       = 0;
@@ -87,6 +89,9 @@ public:
     int         admintries;    ///< wrong passwords
     std::vector<std::string> commands; ///< from the console, not processed yet
     uint32_t    commandtime;   ///< leveltime, against too many commands
+
+    uint32_t    messagetime;   ///< start of the current second in ms, against too many messages
+    int         messages;      ///< in this second, see SV_MAX_MESSAGES
 
     // Statistics
     uint8_t     sequence;      ///< of the snapshots

@@ -1372,6 +1372,106 @@ static void TestCommands()
     CLynx::cfg.AddLine("playername \"Player\"");
 }
 
+// The port is open for everybody: strangers must not stop the game
+static void TestStrangers()
+{
+    const int port = 29971;
+    game_t game(port);
+    game.Run(60);
+    CHECK(game.client.IsInGame());
+
+    struct stranger_t
+    {
+        stranger_t(const char* ip, const int port)
+        {
+            ENetAddress own;
+            enet_address_set_host(&own, ip);
+            own.port = 0;
+            host = enet_host_create(&own, 64, 2, 0, 0);
+            CHECK(host != NULL);
+            enet_host_compress_with_range_coder(host);
+            enet_address_set_host(&address, "127.0.0.1");
+            address.port = port;
+        }
+        ~stranger_t() { enet_host_destroy(host); }
+        ENetPeer* Connect() { return enet_host_connect(host, &address, 2, NET_VERSION); }
+        void Update()
+        {
+            ENetEvent event;
+            while(enet_host_service(host, &event, 0) > 0)
+                if(event.type == ENET_EVENT_TYPE_RECEIVE)
+                    enet_packet_destroy(event.packet);
+        }
+        ENetHost* host;
+        ENetAddress address;
+    };
+
+    // One address can't get all connections
+    {
+        stranger_t stranger("127.0.0.2", port);
+        for(int i=0;i<40;i++)
+            stranger.Connect();
+        for(int i=0;i<40;i++)
+        {
+            stranger.Update();
+            game.Run(1);
+        }
+        CHECK(game.server.GetClientCount() == 1 + SV_CONNECTIONS_PER_IP);
+        player2_t second(port);
+        for(int i=0;i<60;i++)
+        {
+            stranger.Update();
+            second.Update();
+            game.Run(1);
+        }
+        CHECK(second.client.IsInGame() && game.client.IsInGame());
+    }
+
+    // Many addresses. They never answer, like packets with a wrong sender
+    {
+        std::vector<std::unique_ptr<stranger_t>> strangers;
+        for(int i=0;i<10;i++)
+            strangers.emplace_back(new stranger_t(("127.0.1." + std::to_string(i + 1)).c_str(), port));
+        player2_t second(port);
+        for(int i=0;i<150;i++)
+        {
+            stranger_t& stranger = *strangers[i%strangers.size()];
+            ENetPeer* peer = stranger.Connect();
+            enet_host_flush(stranger.host);
+            if(peer)
+                enet_peer_reset(peer);
+            second.Update();
+            game.Run(1);
+        }
+        CHECK(second.client.IsInGame() && game.client.IsInGame());
+        CHECK(game.server.GetClientCount() <= SV_CONNECTIONS - SV_FREE_CONNECTIONS + 2);
+    }
+
+    // Too many messages, and a packet that is too large
+    stranger_t stranger("127.0.0.3", port);
+    ENetPeer* flood = stranger.Connect();
+    ENetPeer* large = stranger.Connect();
+    for(int i=0;i<40;i++)
+    {
+        stranger.Update();
+        game.Run(1);
+    }
+    CHECK(flood->state == ENET_PEER_STATE_CONNECTED && large->state == ENET_PEER_STATE_CONNECTED);
+    const int clients = game.server.GetClientCount();
+    const std::vector<uint8_t> data(1024*1024);
+    enet_peer_send(large, 0, enet_packet_create(data.data(), data.size(), ENET_PACKET_FLAG_RELIABLE));
+    for(int i=0;i<5*SV_MAX_MESSAGES;i++)
+        enet_peer_send(flood, 0, enet_packet_create(data.data(), 2, ENET_PACKET_FLAG_UNSEQUENCED));
+    for(int i=0;i<40;i++)
+    {
+        stranger.Update();
+        game.Run(1);
+    }
+    CHECK(game.server.GetClientCount() == clients - 1);
+    CHECK(enet_list_empty(&large->sentReliableCommands) == 0); // never accepted
+    CHECK(game.client.IsInGame());
+}
+
 // Password of the server, and a player with a lost connection
 static void TestFriendlyFire()
 {
@@ -5295,6 +5395,7 @@ int main(int argc, char** argv)
         { "Commands", TestCommands },
         { "FriendlyFire", TestFriendlyFire },
         { "Login", TestLogin },
+        { "Strangers", TestStrangers },
         { "NetStats", TestNetStats },
         { "Network", TestNetwork },
         { "BadNetwork", TestBadNetwork },

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdarg.h>
 #include <float.h>
 #include <enet/time.h>
 #include "NetMsg.h"
@@ -14,6 +15,8 @@ CServer::CServer(CWorld* world)
     m_server = NULL;
     m_lastupdate = 0;
     m_lastscoreboard = 0;
+    m_logtime = 0;
+    m_loglines = 0;
     m_updatetime = std::max(SERVER_MIN_UPDATETIME,
                             std::min(CLynx::cfg.GetVarAsInt("sv_updatetime", SERVER_UPDATETIME), SERVER_MAX_UPDATETIME));
     m_uselagcompensation = CLynx::cfg.GetVarAsInt("sv_lagcompensation", 1) != 0;
@@ -36,10 +39,15 @@ bool CServer::Create(int port)
     addr.port = port;
 
     // channel limit 2
-    m_server = enet_host_create(&addr, MAXCLIENTS + SV_EXTRA_CONNECTIONS, 2, 0, 0);
+    m_server = enet_host_create(&addr, SV_CONNECTIONS, 2, 0, 0);
     if(!m_server)
         return false;
     m_server->mtu = NET_MTU;
+    m_server->duplicatePeers = SV_CONNECTIONS_PER_IP;
+    // The default is 32 MB, from everybody. This is also the limit for our own packets
+    m_server->maximumPacketSize = MAX_SV_PACKETLEN;
+    m_server->maximumWaitingData = MAX_SV_PACKETLEN;
+    m_waiting.assign(m_server->peerCount, waiting_t());
     for(size_t i=0;i<m_server->peerCount;i++)
         m_server->peers[i].mtu = NET_MTU;
 
@@ -89,7 +97,8 @@ void CServer::Update(const float dt, const uint32_t ticks)
     CLIENTITER iter;
     CStream stream;
 
-    while(enet_host_service(m_server, &event, 0) > 0)
+    // With a limit, or a flood of packets could stop the game
+    for(int events=0;events<SV_MAX_EVENTS && enet_host_service(m_server, &event, 0) > 0;events++)
     {
         switch (event.type)
         {
@@ -102,8 +111,8 @@ void CServer::Update(const float dt, const uint32_t ticks)
 
             if(event.data != NET_VERSION)
             {
-                fprintf(stderr, "Client %s has a different network version (%u, we have %u)\n",
-                        hostname, (unsigned int)event.data, NET_VERSION);
+                Log("Client %s has a different network version (%u, we have %u)\n",
+                    hostname, (unsigned int)event.data, NET_VERSION);
                 enet_peer_disconnect_now(event.peer, DISCONNECT_VERSION);
                 break;
             }
@@ -119,7 +128,7 @@ void CServer::Update(const float dt, const uint32_t ticks)
             event.peer->data = clientinfo;
             m_clientlist[clientinfo->GetID()] = clientinfo;
 
-            fprintf(stderr, "A new client connected from %s:%u.\n",
+            Log("A new client connected from %s:%u.\n",
                     hostname,
                     event.peer->address.port);
             }
@@ -130,7 +139,19 @@ void CServer::Update(const float dt, const uint32_t ticks)
             stream.SetBuffer(event.packet->data,
                              (unsigned int)event.packet->dataLength,
                              (unsigned int)event.packet->dataLength);
-            OnReceive(&stream, (CClientInfo*)event.peer->data);
+            clientinfo = (CClientInfo*)event.peer->data;
+            if(ticks - clientinfo->messagetime >= 1000)
+            {
+                clientinfo->messagetime = ticks;
+                clientinfo->messages = 0;
+            }
+            if(++clientinfo->messages <= SV_MAX_MESSAGES)
+                OnReceive(&stream, clientinfo);
+            else
+            {
+                Log("Too many messages from %s\n", clientinfo->GetHostname().c_str());
+                DropConnection(event.peer);
+            }
             enet_packet_destroy (event.packet);
             break;
 
@@ -146,6 +167,8 @@ void CServer::Update(const float dt, const uint32_t ticks)
             break;
         }
     }
+
+    DropWaitingConnections(ticks);
 
     if((ticks - m_lastscoreboard) >= SCOREBOARD_INTERVAL)
     {
@@ -174,7 +197,7 @@ void CServer::Update(const float dt, const uint32_t ticks)
             if(!client->got_challenge &&
                (ticks - client->GetConnecttime() > SV_MAX_CHALLENGE_TIME))
             {
-                fprintf(stderr, "Client challenge timeout.\n");
+                Log("Client challenge timeout.\n");
                 Disconnect(client, DISCONNECT_TIMEOUT);
                 continue;
             }
@@ -204,7 +227,7 @@ void CServer::RunInPast(CClientInfo* client, const std::function<void()>& func)
 
 void CServer::OnReceive(CStream* stream, CClientInfo* client)
 {
-    if(client->disconnected) // don't listen to this guy anymore
+    if(client->disconnected || stream->GetBytesToRead() > MAX_CL_PACKETLEN) // don't listen to this guy
         return;
 
     uint8_t type = CNetMsg::ReadHeader(stream);
@@ -221,7 +244,7 @@ void CServer::OnReceive(CStream* stream, CClientInfo* client)
         break;
     case NET_MSG_INVALID:
     default:
-        fprintf(stderr, "Invalid client message\n");
+        Log("Invalid client message\n");
         break;
     }
 }
@@ -278,7 +301,7 @@ void CServer::OnReceiveClientCtrl(CStream* stream, CClientInfo* client)
        !std::isfinite(origin.AbsSquared()) ||
        !std::isfinite(vel.AbsSquared()))
     {
-        fprintf(stderr, "Invalid client message\n");
+        Log("Invalid client message\n");
         return;
     }
 
@@ -342,7 +365,7 @@ void CServer::MoveClient(CClientInfo* client, CObj* obj, const vec3_t& origin, c
     }
 
     // Back to the last good position
-    fprintf(stderr, "SV: Not accepting position of %s: %s\n", client->name.c_str(), error);
+    Log("SV: Not accepting position of %s: %s\n", client->name.c_str(), error);
     obj->SetOrigin(client->movecheck.GetPos());
     obj->SetVel(vec3_t::origin);
     client->movecheck.Reset(obj->GetOrigin(), m_world->GetLeveltime());
@@ -388,7 +411,7 @@ void CServer::Disconnect(CClientInfo* client, const uint32_t reason)
 {
     if(client->disconnected)
         return;
-    fprintf(stderr, "SV: Disconnecting %s: %s\n", client->name.c_str(), GetDisconnectText(reason));
+    Log("SV: Disconnecting %s: %s\n", client->name.c_str(), GetDisconnectText(reason));
     enet_peer_disconnect_later(client->GetPeer(), reason);
     client->disconnected = true;
 }
@@ -401,7 +424,7 @@ void CServer::Kick(CClientInfo* client)
 
 void CServer::RemoveClient(CClientInfo* client)
 {
-    fprintf(stderr, "Client %i disconnected.\n", client->GetID());
+    Log("Client %i disconnected.\n", client->GetID());
 
     // Message to all observer
     EventClientDisconnected e;
@@ -413,6 +436,60 @@ void CServer::RemoveClient(CClientInfo* client)
     if(client->got_challenge)
         Print(NULL, client->name + " has left the game");
     delete client;
+}
+
+void CServer::DropConnection(ENetPeer* peer)
+{
+    if(peer->data)
+        RemoveClient((CClientInfo*)peer->data);
+    enet_peer_reset(peer);
+}
+
+void CServer::DropWaitingConnections(const uint32_t ticks)
+{
+    int available = 0;
+    std::vector<size_t> waiting;
+    for(size_t i=0;i<m_server->peerCount;i++)
+    {
+        const ENetPeer* peer = &m_server->peers[i];
+        const CClientInfo* client = (const CClientInfo*)peer->data; // NULL: ENet has no answer yet
+        if(peer->state == ENET_PEER_STATE_DISCONNECTED)
+            available++;
+        else if(!client || !client->got_challenge)
+        {
+            if(m_waiting[i].connectid != peer->connectID)
+                m_waiting[i] = { peer->connectID, ticks };
+            waiting.push_back(i);
+            continue;
+        }
+        m_waiting[i].connectid = 0;
+    }
+    if(available >= SV_FREE_CONNECTIONS)
+        return;
+    std::stable_sort(waiting.begin(), waiting.end(), [&](const size_t a, const size_t b) {
+        return ticks - m_waiting[a].since > ticks - m_waiting[b].since; }); // the oldest one first
+    const size_t count = std::min(waiting.size(), (size_t)(SV_FREE_CONNECTIONS - available));
+    for(size_t i=0;i<count;i++)
+        DropConnection(&m_server->peers[waiting[i]]);
+    Log("Too many connections without a login, closed %i\n", (int)count);
+}
+
+void CServer::Log(const char* format, ...)
+{
+    const uint32_t now = enet_time_get();
+    if(now - m_logtime >= 1000)
+    {
+        if(m_loglines > SV_MAX_LOG_LINES)
+            fprintf(stderr, "SV: %i more lines\n", m_loglines - SV_MAX_LOG_LINES);
+        m_logtime = now;
+        m_loglines = 0;
+    }
+    if(++m_loglines > SV_MAX_LOG_LINES)
+        return;
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
 }
 
 void CServer::RemoveOldConnection(CClientInfo* client)
@@ -430,8 +507,7 @@ void CServer::RemoveOldConnection(CClientInfo* client)
             client->clientid = ""; // still alive: a copy of the game with the same settings
             return;
         }
-        RemoveClient(old);
-        enet_peer_reset(peer);
+        DropConnection(peer);
         return;
     }
 }
@@ -494,7 +570,7 @@ void CServer::OnReceiveChallenge(CStream* stream, CClientInfo* client)
     client->admin = m_hostkey != "" && password == m_hostkey;
     client->got_challenge = true;
 
-    fprintf(stderr, "SV: Accepting new player: %s.\n", client->name.c_str());
+    Log("SV: Accepting new player: %s.\n", client->name.c_str());
 
     // Now there is a player in the world
     EventNewClientConnected e;
@@ -520,7 +596,7 @@ void CServer::OnReceiveChallenge(CStream* stream, CClientInfo* client)
 
     if(enet_peer_send(client->GetPeer(), 0, packet) != 0)
     {
-        fprintf(stderr, "SV: Failed to send packet\n");
+        Log("SV: Failed to send packet\n");
         enet_packet_destroy(packet);
     }
     Print(NULL, client->name + " has joined the game");
@@ -540,11 +616,11 @@ void CServer::UpdateHistoryBuffer()
             if(known == snapshots.end())
             {
                 client->worldidACK = 0;
-                fprintf(stderr, "Client last known world is not in history buffer\n");
+                Log("Client last known world is not in history buffer\n");
             }
             else if(curtime - (*known).second.leveltime > SERVER_MAX_WORLD_AGE)
             {
-                fprintf(stderr, "Client world is too old (%i ms)\n", (int)(curtime - (*known).second.leveltime));
+                Log("Client world is too old (%i ms)\n", (int)(curtime - (*known).second.leveltime));
                 client->worldidACK = 0;
             }
             else

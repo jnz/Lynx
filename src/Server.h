@@ -2,6 +2,7 @@
 
 #include <enet/enet.h>
 #include <map>
+#include <vector>
 #include "World.h"
 #include "ClientInfo.h"
 #include "Subject.h"
@@ -83,6 +84,12 @@ protected:
     void RemoveClient(CClientInfo* client);
     /// The connection of this player was lost, and now there is a new one
     void RemoveOldConnection(CClientInfo* client);
+    /// Close the connection now, without a message to the other side. Deletes the client
+    void DropConnection(ENetPeer* peer);
+    /// Connections without a login must not block the server for the players, see SV_FREE_CONNECTIONS
+    void DropWaitingConnections(const uint32_t ticks);
+    /// Like fprintf(stderr), but not more than SV_MAX_LOG_LINES per second
+    void Log(const char* format, ...);
 
     /// Delete old history buffer entries if no client needs them any more, or
     /// they are so old, that the client probably is disconnected or has a huge lag.
@@ -98,6 +105,17 @@ private:
     bool m_uselagcompensation; ///< setting sv_lagcompensation
     bool m_usemovecheck; ///< setting sv_movecheck
     std::string m_hostkey;
+
+    /// A connection that is not logged in
+    struct waiting_t
+    {
+        uint32_t connectid; ///< of ENet, 0 = none
+        uint32_t since;     ///< time in ms
+    };
+    std::vector<waiting_t> m_waiting; ///< one for every peer of ENet
+
+    uint32_t m_logtime; ///< start of the current second
+    int m_loglines; ///< in this second
 
     uint32_t m_updatetime; ///< time between two snapshots in ms
     uint32_t m_lastupdate; ///< time of the last snapshot

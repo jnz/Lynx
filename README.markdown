@@ -92,7 +92,8 @@ in the menu, or with *password <password>* before they connect. With *sv_adminpa
 *admin <password>* a player can use *kick <name>*, *map <level>*, *restart* and
 change the *sv_* settings. The player who hosts a game is always the admin. The
 passwords are not encrypted on the way, so don't use an important one. The port
-is UDP 9999.
+is UDP 9999. Everybody can send something to it: the server limits the connections
+without a login, the messages of a client and the lines in the log.
 
 The zombies are coming in waves. The settings are in *game/game.cfg*:
 
