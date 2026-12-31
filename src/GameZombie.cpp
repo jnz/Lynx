@@ -14,6 +14,7 @@
 #define MAX_ZOMBIE_SPEED    18.0f   // the player has a chance to run away
 #define WAVE_FIRST_PAUSE    15000   // ms, enough time to find something
 #define WAVE_PAUSE_TIME     25000
+#define WAVE_RESPAWN_HEALTH 50      // of a dead player after the wave, it is not better than to survive
 #define WAVE_GAMEOVER_TIME  7000
 #define WAVE_SPAWN_INTERVAL 400     // ms between two zombies
 #define SPAWN_MIN_DIST      25.0f   // length of the way to the next player in m
@@ -942,11 +943,18 @@ void CGameZombie::UpdateWaves()
         }
         else if(zombies.empty()) // well done
         {
+            // Everybody has to search for medkits, if there are any
+            const int heal = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2) < 1 ? GAME_OBJ_BASE_HEALTH :
+                             std::max(0, std::min(CLynx::cfg.GetVarAsInt("sv_waveheal", 0), GAME_OBJ_BASE_HEALTH));
             for(CGameObjPlayer* player : players)
             {
                 if(player->IsDead())
+                {
                     player->Respawn();
-                player->SetHealth(GAME_OBJ_BASE_HEALTH);
+                    player->SetHealth(std::max(WAVE_RESPAWN_HEALTH, heal));
+                }
+                else
+                    player->SetHealth(std::min(player->GetHealth() + heal, std::max(GAME_OBJ_BASE_HEALTH, player->GetHealth())));
                 if(CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4) < 1) // or search for it
                     player->RefillAmmo();
             }
@@ -1125,7 +1133,7 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
     const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
     const int molotovs = CLynx::cfg.GetVarAsInt("sv_molotovs", 2);
     const int limit[ITEM_COUNT] = { ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0,
-                                    healthpacks > 0 ? healthpacks + players/2 : 0,
+                                    healthpacks > 0 ? healthpacks + players - 1 : 0,
                                     weapons > 0 ? weapons + players - 1 : 0,
                                     molotovs > 0 ? molotovs + players - 1 : 0,
                                     std::max(0, CLynx::cfg.GetVarAsInt("sv_flares", 1)),

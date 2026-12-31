@@ -62,7 +62,8 @@ name, fullscreen mode, VSync and the amount of blood (normal, reduced or none). 
 Dead players stay on the floor for 20 seconds, everybody can see their name and the time
 that is left, also through walls. A player who is revived has half of the health and all
 weapons, and nothing hurts them for 2 seconds. Everybody else is back after the
-wave, with the first two weapons. The game is over if nobody is alive any more. You can carry one flare
+wave, with the first two weapons and half of the health. The end of a wave does not heal
+anybody, you have to find medkits. The game is over if nobody is alive any more. You can carry one flare
 and one defibrillator. If you die, they are next to you, so somebody else can use them. The
 symbols next to a name show who has something.
 
@@ -122,8 +123,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   take only what you can carry, the rest stays in the box as long as another player can use
   it. 0 = none, then the end of a wave refills the ammo
 - *sv_molotovs*: Molotov cocktails to find, plus one for every other player
-- *sv_healthpacks*: medkits (+50 health), plus one for every second player. They
-  appear like the ammo
+- *sv_healthpacks*: medkits (+50 health), plus one for every other player. They
+  appear like the ammo. 0 = none, then the end of a wave heals everybody
+- *sv_waveheal*: health for everybody at the end of a wave. 0 = search for medkits, 100 = all of it
 - *sv_weapons*: weapons to find in the pause, plus one for every other player. Only those that
   somebody doesn't have yet, and you can't take a weapon twice
 - *sv_flares*: flares to find in the pause

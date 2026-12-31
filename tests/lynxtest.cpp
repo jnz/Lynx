@@ -3256,11 +3256,11 @@ static void TestGibs()
     }
 }
 
-// Build a level out of quads
+// Build a level out of quads. The files are in the temp folder, or two tests at the same time destroy them
 class CTestLevel
 {
 public:
-    CTestLevel() : m_count(0) { m_file = fopen("test.obj", "w"); fprintf(m_file, "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nusemtl a.jpg\nspawn 0 2.1 5\n"); }
+    CTestLevel() : m_dir((std::filesystem::temp_directory_path() / "lynxtest").string() + "/"), m_count(0) { m_file = fopen((m_dir + "test.obj").c_str(), "w"); fprintf(m_file, "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nusemtl a.jpg\nspawn 0 2.1 5\n"); }
     void Quad(const vec3_t& a, const vec3_t& b, const vec3_t& c, const vec3_t& d)
     {
         const vec3_t v[4] = { a, b, c, d };
@@ -3282,13 +3282,13 @@ public:
     {
         fclose(m_file);
         CKDTree tree;
-        CHECK(tree.Load("test.obj", "nolightmap.obj") && tree.WriteToBinary("test.lbsp"));
+        CHECK(tree.Load(m_dir + "test.obj", "nolightmap.obj") && tree.WriteToBinary(m_dir + "test.lbsp"));
         if(m_ladders != "")
-            std::ofstream("ladders.txt") << m_ladders;
-        CHECK(world->LoadLevel("./test.lbsp"));
-        remove("ladders.txt");
-        remove("test.obj");
-        remove("test.lbsp");
+            std::ofstream(m_dir + "ladders.txt") << m_ladders;
+        CHECK(world->LoadLevel(m_dir + "test.lbsp"));
+        remove((m_dir + "ladders.txt").c_str());
+        remove((m_dir + "test.obj").c_str());
+        remove((m_dir + "test.lbsp").c_str());
     }
     void Ladder(const vec3_t& min, const vec3_t& max) // in the direction -z
     {
@@ -3297,6 +3297,7 @@ public:
         m_ladders += line.str();
     }
 private:
+    std::string m_dir;
     FILE* m_file;
     int m_count;
     std::string m_ladders;
@@ -5000,9 +5001,23 @@ static void TestWaves()
                 nearby += (zombie->GetOrigin() - player->GetOrigin()).Abs() < 20.0f;
             fprintf(stderr, "Wave %i in %s: %i of %i zombies have found the player\n", wave, level, nearby, (int)seen);
             CHECK(nearby >= (int)seen*9/10);
+            // Nobody is healed after a wave, only with sv_waveheal or without medkits
+            CLynx::cfg.AddLine(std::string("sv_waveheal ") + (wave == 2 ? "20" : "0"));
+            CLynx::cfg.AddLine(std::string("sv_healthpacks ") + (wave == 3 ? "0" : "2"));
+            CGameObjPlayer* other = AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(0).point);
+            other->SetClientID(&g.game, -1);
+            bool killed;
+            other->DealDamage(1000, other->GetOrigin(), vec3_t::xAxis, NULL, killed);
+            CHECK(other->IsDead());
+            player->SetHealth(30);
             g.KillAll();
             g.Run(0.1f);
             CHECK(g.game.GetWaveState() == WAVE_PAUSE);
+            CHECK(player->GetHealth() == (wave == 1 ? 30 : wave == 2 ? 50 : 100));
+            CHECK(!other->IsDead() && other->GetHealth() == (wave == 3 ? 100 : 50)); // back again
+            g.world.DelObj(other->GetID());
+            CLynx::cfg.AddLine("sv_waveheal 0");
+            CLynx::cfg.AddLine("sv_healthpacks 2");
         }
 
         // Now the player loses
