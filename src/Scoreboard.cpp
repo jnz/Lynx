@@ -25,6 +25,8 @@ void CScoreboard::Write(CStream* stream) const
         stream->WriteWORD(entry.players);
         stream->WriteWORD(entry.headshots);
         stream->WriteChar(entry.health);
+        stream->WriteBYTE(entry.downtime);
+        stream->WriteBYTE(entry.items);
         stream->WriteWORD(entry.ping);
     }
 }
@@ -47,6 +49,8 @@ bool CScoreboard::Read(CStream* stream)
         stream->ReadWORD(&entry.players);
         stream->ReadWORD(&entry.headshots);
         stream->ReadChar(&entry.health);
+        stream->ReadBYTE(&entry.downtime);
+        stream->ReadBYTE(&entry.items);
         stream->ReadWORD(&entry.ping);
         if(stream->GetReadOverflow() || entry.name.size() > MAX_CLIENT_NAME_LEN)
             return false;

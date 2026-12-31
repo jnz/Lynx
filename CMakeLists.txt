@@ -114,6 +114,7 @@ add_library(lynxcore STATIC
     src/ParticleSystemDust.cpp
     src/ParticleSystemExplosion.cpp
     src/ParticleSystemFire.cpp
+    src/ParticleSystemFlare.cpp
     src/ParticleSystemGlow.cpp
     src/ParticleSystemMuzzle.cpp
     src/ParticleSystemTrail.cpp

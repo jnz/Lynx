@@ -13,6 +13,7 @@ class CStream;
 class CScoreboard
 {
 public:
+    enum { ENTRY_FLARE = 1, ENTRY_DEFIB = 2 }; ///< see entry_t::items
     struct entry_t
     {
         uint32_t    objid;
@@ -24,6 +25,8 @@ public:
         uint16_t    headshots;
         int8_t      health; // 0 = dead
         uint16_t    ping;   // ms
+        uint8_t     downtime = 0; ///< dead, but there is time for help: seconds
+        uint8_t     items = 0;    ///< ENTRY_*, what the player can use for the others
     };
 
     void Sort(); // the best player is the first one

@@ -4,6 +4,7 @@
 #include "GameObjPlayer.h"
 #include "GameObjZombie.h"
 #include "ParticleSystemFire.h"
+#include "ParticleSystemFlare.h"
 #include "Rain.h"
 
 #define GRENADE_TIME        2600    // ms until it explodes
@@ -91,6 +92,54 @@ void CGameObjMolotov::Break(const vec3_t& location)
     CreateSoundObj(location, CLynx::GetBaseDirSound() + "molotov.ogg", 300);
     GetWorld()->AddObj(new CGameObjFire(GetWorld(), location, GetOwner()));
     FadeOut();
+}
+
+// Flare ----------------------------------------------------------------------
+
+CGameObjFlare::CGameObjFlare(CWorld* world) : CGameObjProjectile(world)
+{
+    SetResource(CLynx::GetBaseDirModel() + "flare/flare.md5mesh");
+    SetAnimation(ANIMATION_NONE);
+    SetParticleSystem("flare|" + CParticleSystemFlare::GetConfigString(0.001f*GetBurnTime()));
+    m_burnend = GetWorld()->GetLeveltime() + GetBurnTime();
+    m_landed = false;
+}
+
+bool CGameObjFlare::IsBurning()
+{
+    return !(GetFlags() & OBJ_FLAGS_GHOST) && (int32_t)(m_burnend - GetWorld()->GetLeveltime()) > 0;
+}
+
+void CGameObjFlare::OnHitWall(const vec3_t& location, const vec3_t& normal)
+{
+    if(!m_landed)
+        CreateSoundObj(location, CLynx::GetBaseDirSound() + "flare.ogg", 300);
+    m_landed = true;
+    if(GetVel()*normal >= BOUNCE_SOUND_SPEED)
+        CreateSoundObj(location, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("bounce%i.ogg", 2), 200);
+}
+
+void CGameObjFlare::OnHitObj(const vec3_t& location, CGameObj* obj)
+{
+    SetVel(vec3_t(0.0f, std::min(GetVel().y, 0.0f), 0.0f)); // it falls down there
+}
+
+void CGameObjFlare::Fly(const float dt)
+{
+    if(!IsBurning())
+    {
+        FadeOut();
+        return;
+    }
+    if(!locGetIsOnGround())
+        Spin(this, dt);
+    else
+    {
+        SetVel(GetVel()*std::max(0.0f, 1.0f - 4.0f*dt));
+        vec3_t dir;
+        GetRot().GetVec3(&dir, NULL, NULL);
+        SetRot(quaternion_t(vec3_t::yAxis, atan2f(dir.x, dir.z)));
+    }
 }
 
 // Fire -----------------------------------------------------------------------

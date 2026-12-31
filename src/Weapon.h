@@ -80,6 +80,7 @@ struct weapon_t
 typedef enum
 {
     THROW_MOLOTOV = 0,
+    THROW_FLARE,    // the zombies are afraid of it
     THROW_COUNT // last item
 } throw_type_t;
 
@@ -88,6 +89,7 @@ struct throwable_t
     const char*     name;       // for the HUD
     const char*     cmd;        // command of the client to throw it
     int             max;        // more than that is too heavy
+    bool            supply;     // from the start and in every box with ammo. Otherwise it has to be found
 
     static const throwable_t* Get(int type);
 };
@@ -127,6 +129,7 @@ struct port_t
 
 // The pistol is always there: fast in the hand, it aims on its own after a shot, and
 // it is loaded again after some time in the holster
+#define CMD_USE                 "+use" // as long as the key is down
 #define CMD_SIDEARM             "w_last" // the sidearm, or back to the weapon before
 #define CMD_NEXTWEAPON          "w_next" // skips the weapons that the player does not have
 #define CMD_PREVWEAPON          "w_prev"

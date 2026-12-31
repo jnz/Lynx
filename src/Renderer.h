@@ -89,6 +89,8 @@ protected:
     void DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
     /// Red marks around the crosshair: somebody there has hurt us
     void DrawHurtMarks();
+    /// Lying on the floor, or somebody else is lying in front of us: what to do, and the progress
+    void DrawRevive(CWorld* world, const float size);
     /// The most important keys, only for some seconds after the first start
     void DrawKeyHelp(const float dt, const float x, const float y, const float size);
 
@@ -187,7 +189,7 @@ protected:
     unsigned int m_crosshair_height;
 
     /// Symbols of the HUD
-    typedef enum { ICON_HEALTH = 0, ICON_AMMO, ICON_MOLOTOV, ICON_COUNT } icon_t;
+    typedef enum { ICON_HEALTH = 0, ICON_AMMO, ICON_MOLOTOV, ICON_FLARE, ICON_DEFIB, ICON_COUNT } icon_t;
     unsigned int m_icons[ICON_COUNT];
     float        m_iconaspect[ICON_COUNT]; ///< width/height
     /// pulse: 0 = normal, 1 = larger and brighter. Returns the width
@@ -218,6 +220,7 @@ protected:
     float        m_bobdip, m_bobdipspeed; ///< after a jump
     float        m_hittime;             ///< show the hit marker for this time in s
     bool         m_hithead;
+    float        m_down;                ///< 0..1, the camera is on the floor
     uint8_t      m_lasthits;
     uint16_t     m_lastheadshots;
 

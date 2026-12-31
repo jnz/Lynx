@@ -309,7 +309,10 @@ void CMixer::UpdateHUD()
     if(m_hudvalid)
     {
         if(hud.health <= 0 && m_health > 0)
-            Play("death.ogg", 0.9f);
+        {
+            if(hud.downtime == 0) // otherwise the body does it, for everybody
+                Play("death.ogg", 0.9f);
+        }
         else if(hud.health < m_health)
             Play(CLynx::GetRandNumInStr("pain%i.ogg", 4), 0.8f);
         if(hud.hits != m_hits)

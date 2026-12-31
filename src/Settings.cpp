@@ -29,6 +29,8 @@ static const actioninfo_t g_actions[] =
     { "bind_scores",     "Scoreboard",      "Tab" },
     { "bind_chat",       "Chat",            "T" },
     { "bind_molotov",    "Molotov",         "F" },
+    { "bind_flare",      "Flare",           "G" },
+    { "bind_use",        "Use, Revive",     "E" },
     { "bind_weapon1",    "Pistol",          "1" },
     { "bind_weapon2",    "MP5",             "2" },
     { "bind_weapon3",    "Shotgun",         "3" },

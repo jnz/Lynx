@@ -65,6 +65,8 @@ public:
     /// @param dealer     see CGameObj::DealDamage, can be NULL
     /// @param reflected  it was the own weapon, but the victim has aimed at a teammate
     virtual void OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const bool reflected) {}
+    /// A player was revived by another one, see CGameObjPlayer::UpdateRevive
+    virtual void OnPlayerRevived(CGameObjPlayer* player, CGameObjPlayer* helper) {}
 
     /// NULL on a client
     CServer* GetServer() { return m_server; }

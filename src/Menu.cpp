@@ -469,7 +469,7 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     {
         const int rows = (ACTION_COUNT + 1)/2;
         const bool right = i >= rows;
-        keys.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_BIND, right ? 415.0f : 60.0f, y + 25.0f*(i % rows), 25.0f,
+        keys.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_BIND, right ? 415.0f : 60.0f, y + 23.0f*(i % rows), 23.0f,
                                          CSettings::GetLabel((action_t)i), "", i));
         keys.items.back().textoffset_x = right ? 185.0f : 140.0f;
     }

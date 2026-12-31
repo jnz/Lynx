@@ -4,6 +4,7 @@
 #include "ParticleSystemExplosion.h"
 #include "ParticleSystemGlow.h"
 #include "ParticleSystemFire.h"
+#include "ParticleSystemFlare.h"
 #include "ParticleSystemRetro.h"
 #include "ParticleSystemRocket.h"
 #include "ParticleSystemMuzzle.h"
@@ -185,6 +186,10 @@ CParticleSystem* CParticleSystem::CreateSystem(std::string systemname,
     else if(systemname == "fire")
     {
         return new CParticleSystemFire(properties, resman, ownerpos);
+    }
+    else if(systemname == "flare")
+    {
+        return new CParticleSystemFlare(properties, resman, ownerpos);
     }
     else if(systemname == "glow")
     {

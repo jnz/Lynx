@@ -6,6 +6,8 @@
 class CGameObjProjectile;
 
 /// Everything a player gets back after a lost connection
+struct ammobox_t;
+
 struct player_state_t
 {
     int             health; ///< at least 1 for a living player
@@ -14,6 +16,7 @@ struct player_state_t
     int             clip[WEAPON_COUNT]; ///< ammo in the magazine
     int             reserve[WEAPON_COUNT]; ///< ammo without the magazine, -1 = unlimited
     int             throwables[THROW_COUNT]; ///< how many are left
+    bool            defib; ///< a defibrillator to revive somebody
 };
 
 /// A player on the server: weapons, ammo, health.
@@ -36,6 +39,22 @@ public:
     void            CmdReload();
     /// Like CmdFire for every type of throwable, one per click
     void            CmdThrow(const throw_type_t type, const bool active);
+    /// The use key is down: revive somebody who is lying in front of us, see UpdateRevive
+    void            CmdUse(const bool active) { m_usekey = active; }
+    /// Has to be called every frame: goes on with the reviving, if the key is still down
+    void            UpdateRevive();
+    /// Has to be called every frame: nobody has helped in time
+    void            UpdateDown();
+    /// Dead, but another player can still help, see sv_revive. After that the player is a ghost
+    bool            IsDown() const { return m_downend != 0; }
+    /// Get up at the same place, with all weapons
+    void            Revive();
+    /// The client uses this for the hint on the screen, too.
+    /// @param eye,dir  where the helper is looking
+    /// @param body     origin of the player on the floor
+    static bool     CanRevive(const vec3_t& eye, const vec3_t& dir, const vec3_t& body);
+    /// sv_revive: time to help in s, 0 = off
+    static int      GetDownTime();
     /// The player is aiming or looks through the scope
     void            CmdZoom(bool active) { m_zoom = active; }
     /// Take this weapon in the hand, if the player has it. It is ready after a moment
@@ -47,9 +66,16 @@ public:
     void            ResetWeapons(); ///< only the ones from the start
     /// Cheat idkfa
     void            GiveAllWeapons();
-    bool            GiveAmmo(); ///< from a box, a third of the reserve. false: there is no space for it
-    bool            GiveWeapon(const weapon_type_t type); ///< or ammo for it. false: there is nothing to take
+    /// Take ammo out of the box, as much as there is space for. false: there is nothing to take
+    bool            GiveAmmo(ammobox_t& box);
+    bool            GiveAmmo(); ///< the same with a new box
+    /// Could this player use something in the box, now or later?
+    bool            IsUseful(const ammobox_t& box) const;
+    bool            GiveWeapon(const weapon_type_t type); ///< false: the player already has it
     bool            GiveHealth(); ///< from a medkit. false: not hurt
+    bool            GiveFlare(); ///< false: no space for another one
+    bool            GiveDefib(); ///< false: there is already one
+    bool            HasDefib() const { return m_defib; } ///< see CmdUse
     /// Does the player have this weapon? See weapon_type_t
     bool            HasWeapon(const int type) const { return m_owned[type]; }
     void            SetGodMode(const bool god) { m_godmode = god; } ///< only works with sv_cheats 1
@@ -129,8 +155,11 @@ protected:
     void            WeaponSound(const char* suffix, const uint32_t lifetime);
     /// Copy the values to the HUD of the client
     void            UpdateHUD();
-    /// The player is a ghost until the next wave
-    void            Die();
+    /// The player is lying on the floor and waits for help, or is a ghost until the next wave.
+    /// down: false = a ghost at once
+    void            Die(const bool down = true);
+    /// Flare and defibrillator stay at the place of the death, somebody else can use them
+    void            DropItems();
 
 private:
     bool            m_shotdone;     ///< the weapon has already fired since the fire key is down
@@ -148,6 +177,16 @@ private:
 
     /// Damage of a teammate: less, none, or it goes back. false: this player is not hurt
     bool            CheckFriendlyFire(int* damage, const vec3_t& dir, CGameObj* dealer);
+    bool            m_defib;       ///< see HasDefib
+    bool            m_usekey;      ///< see CmdUse
+    bool            m_usedone;     ///< since the key is down
+    int             m_revivetarget; ///< object ID of the player who gets help, 0 = nobody
+    uint32_t        m_revivestart; ///< leveltime
+    uint32_t        m_reviveshow;  ///< leveltime until the progress is visible after the end
+    uint32_t        m_downend;     ///< leveltime, 0 = not lying on the floor
+    uint32_t        m_helptime;    ///< leveltime until somebody is helping, renewed every frame
+    uint32_t        m_protected;   ///< leveltime until nothing hurts
+    void            ShowRevive(const uint8_t progress); ///< on the screen of the player, 0..100
     bool            m_reflected;   ///< see CGameLogic::OnPlayerKilled
 
     int             m_clientid;

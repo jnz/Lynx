@@ -7,6 +7,7 @@
 #include "Frustum.h"
 #include "Draw.h"
 #include "GameLogic.h"
+#include "GameObjPlayer.h"
 #include "Settings.h"
 #include <stdio.h>
 #include <algorithm>
@@ -95,6 +96,7 @@ CRenderer::CRenderer(CWorldClient* world)
     m_bobfall = m_bobdip = m_bobdipspeed = 0.0f;
     m_hittime = 0.0f;
     m_hithead = false;
+    m_down = 0.0f;
     m_lasthits = 0;
     m_lastheadshots = 0;
     m_crosshair_width = 0;
@@ -164,7 +166,7 @@ bool CRenderer::Init(int width, int height)
         fprintf(stderr, "No crosshair found: %s\n", pathcross.c_str());
     m_world->GetResourceManager()->GetTextureDimension(pathcross,
              &m_crosshair_width, &m_crosshair_height);
-    static const char* icons[ICON_COUNT] = { "hud_health.png", "hud_ammo.png", "hud_molotov.png" };
+    static const char* icons[ICON_COUNT] = { "hud_health.png", "hud_ammo.png", "hud_molotov.png", "hud_flare.png", "hud_defib.png" };
     for(int i=0;i<ICON_COUNT;i++)
     {
         const std::string path = CLynx::GetBaseDirTexture() + icons[i];
@@ -324,7 +326,8 @@ void CRenderer::HideBodies(CWorld* world, const vec3_t& campos, const float dt)
     for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
     {
         const CObj* obj = (*iter).second;
-        if((obj->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY)
+        if((obj->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY &&
+           obj->GetResource().find("player/") == std::string::npos) // always show a player who needs help
             bodies.push_back(std::make_pair((obj->GetOrigin() - campos).AbsSquared(), obj->GetID()));
     }
     // One slow frame, e.g. to load something, does not count
@@ -977,7 +980,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     localctrlid = m_world->GetLocalObj()->GetID();
     world = m_world->GetInterpWorld();
 
-    const vec3_t campos = localctrl->GetEyePos();
+    m_down = m_world->m_hud.downtime > 0 ? std::min(1.0f, m_down + 2.2f*dt) : std::max(0.0f, m_down - 3.0f*dt);
+    const vec3_t campos = localctrl->GetEyePos() - vec3_t(0.0f, 2.9f*m_down*m_down*(3.0f - 2.0f*m_down), 0.0f);
     const quaternion_t camrot = localctrl->GetRot();
     m_world->m_hud.UpdateAim(dt);
     const float fov = m_world->m_hud.GetFOV(); // smaller with a scope
@@ -1403,10 +1407,24 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     md5_state_t* viewmodelstate;
     m_world->m_hud.GetModel(&viewmodel, &viewmodelstate);
     const CClientHUD& hud = m_world->m_hud;
-    const float lower = (hud.reloading && !hud.HasReloadAnimation()) || hud.health <= 0 ? 1.0f : hud.throwing > 0.0f ? 0.7f : 0.0f; // the animations go on
-    const float lowerstep = (hud.throwing > 0.0f ? 7.0f : 4.0f)*dt;
+    CModelMD5* defibmodel;
+    md5_state_t* defibstate;
+    const bool defib = m_world->m_hud.GetDefib(&defibmodel, &defibstate); // the weapon has to be away first
+    const float lower = defib ? 1.0f : (hud.reloading && !hud.HasReloadAnimation()) || hud.health <= 0 ? 1.0f : hud.throwing > 0.0f ? 0.7f : 0.0f; // the animations go on
+    const float lowerstep = (hud.throwing > 0.0f || defib ? 7.0f : 4.0f)*dt;
     m_weaponlower += std::max(-lowerstep, std::min(lowerstep, lower - m_weaponlower));
-    if(viewmodel && hud.zoom == 0 && m_weaponlower < 1.0f)
+    if(defib && m_weaponlower >= 1.0f)
+    {
+        glClear(GL_DEPTH_BUFFER_BIT);
+        matrix_t weaponprojection, place;
+        weaponprojection.Perspective(WEAPON_FOV, (float)m_width/(float)m_height, PLANE_NEAR_WEAPON, 50.0f);
+        place.SetTranslation(WEAPON_OFFSET.x, WEAPON_OFFSET.y + m_bobdip, WEAPON_OFFSET.z);
+        m_shader.Bind();
+        m_shader.SetProjection(weaponprojection);
+        defibmodel->Render(defibstate, pass, place);
+        m_world->m_hud.AnimateDefib(dt);
+    }
+    else if(viewmodel && hud.zoom == 0 && m_weaponlower < 1.0f)
     {
         glClear(GL_DEPTH_BUFFER_BIT);
         matrix_t weaponprojection;
@@ -1444,6 +1462,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     DrawNames(world, campos, dir, up, side, fov);
     DrawHUD(dt);
+    DrawRevive(world, std::max(18.0f, floorf(m_height/22.0f)));
     glEnable(GL_DEPTH_TEST);
 }
 
@@ -1600,8 +1619,22 @@ void CRenderer::DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir
     for(const CScoreboard::entry_t& entry : m_world->m_scoreboard.m_entries)
     {
         const CObj* obj = world->GetObj((int)entry.objid);
-        if(!obj || obj->GetID() == m_world->GetLocalObj()->GetID() || (obj->GetFlags() & OBJ_FLAGS_GHOST) || entry.health <= 0)
+        if(!obj || obj->GetID() == m_world->GetLocalObj()->GetID() || (obj->GetFlags() & OBJ_FLAGS_GHOST) || (entry.health <= 0 && entry.downtime == 0))
             continue;
+        if(entry.health <= 0) // needs help: also behind walls and far away
+        {
+            const vec3_t body = obj->GetOrigin() - vec3_t(0.0f, 0.2f, 0.0f) - campos;
+            const float bodydepth = body*dir;
+            if(bodydepth < 1.0f)
+                continue;
+            const float size = floorf(0.9f*textsize);
+            const std::string text = entry.name + "  " + std::to_string(entry.downtime);
+            const float width = m_font.GetWidth(text, size);
+            const float x = 0.5f*m_width + scale*(body*side)/bodydepth, y = 0.5f*m_height - scale*(body*up)/bodydepth;
+            DrawPanel(x - 0.5f*width - 0.3f*size, y - size, width + 0.6f*size, size, vec3_t(0.35f, 0.0f, 0.0f), 0.55f);
+            m_font.DrawGL(x - 0.5f*width, y - size, size, text, vec3_t(1.0f, 0.55f, 0.45f));
+            continue;
+        }
         const vec3_t head = obj->GetOrigin() + vec3_t(0.0f, 2.7f, 0.0f); // the player is 4.1 high, the origin is at 2.0
         const vec3_t diff = head - campos;
         const float depth = diff*dir;
@@ -1613,7 +1646,13 @@ void CRenderer::DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir
         const float alpha = 0.85f*std::min(1.0f, (FADE_END - depth)/(FADE_END - FADE_START));
         const float barwidth = 2.6f*size, barheight = std::max(3.0f, floorf(0.14f*size));
         const float health = std::min(entry.health/100.0f, 1.0f);
-        m_font.DrawGL(x - 0.5f*m_font.GetWidth(entry.name, size), y - 1.3f*size, size, entry.name, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+        const float namewidth = m_font.GetWidth(entry.name, size);
+        m_font.DrawGL(x - 0.5f*namewidth, y - 1.3f*size, size, entry.name, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+        float iconx = x + 0.5f*namewidth + 0.25f*size;
+        if(entry.items & CScoreboard::ENTRY_DEFIB)
+            iconx += DrawIcon(ICON_DEFIB, iconx, y - 1.25f*size, size, 0.0f) + 0.15f*size;
+        if(entry.items & CScoreboard::ENTRY_FLARE)
+            DrawIcon(ICON_FLARE, iconx, y - 1.25f*size, size, 0.0f);
         DrawPanel(x - 0.5f*barwidth - 1.0f, y - 0.1f*size - 1.0f, barwidth + 2.0f, barheight + 2.0f, vec3_t(0.0f, 0.0f, 0.0f), 0.6f*alpha);
         DrawPanel(x - 0.5f*barwidth, y - 0.1f*size, barwidth*health, barheight,
                   vec3_t::Lerp(vec3_t(1.0f, 0.2f, 0.12f), vec3_t(0.35f, 0.9f, 0.4f), health), alpha);
@@ -1649,6 +1688,53 @@ void CRenderer::DrawHurtMarks()
     }
 }
 
+void CRenderer::DrawRevive(CWorld* world, const float size)
+{
+    const CClientHUD& hud = m_world->m_hud;
+    const float y = 0.62f*m_height;
+    const auto bar = [&]() {
+        const float width = 9.0f*size, height = floorf(0.35f*size), x = 0.5f*(m_width - width);
+        DrawPanel(x - 2.0f, y + 1.35f*size - 2.0f, width + 4.0f, height + 4.0f, vec3_t(0.0f, 0.0f, 0.0f), 0.6f);
+        DrawPanel(x, y + 1.35f*size, width*std::min((int)hud.revive, 100)/100.0f, height, vec3_t(1.0f, 0.82f, 0.25f), 0.95f);
+    };
+    if(hud.downtime > 0)
+    {
+        if(hud.revive > 0)
+        {
+            DrawCentered(y, "Somebody is reviving you", size, vec3_t(0.5f, 1.0f, 0.55f));
+            bar();
+        }
+        else if(hud.wavestate != WAVE_GAMEOVER)
+            DrawCentered(y, ("You are down. Time for help: " + std::to_string(hud.downtime)).c_str(), size, vec3_t(1.0f, 0.55f, 0.45f));
+        return;
+    }
+    if(hud.health <= 0)
+        return;
+    if(hud.revive > 0)
+    {
+        DrawCentered(y, hud.revive < 100 ? "Reviving..." : "Clear!", size);
+        bar();
+        return;
+    }
+
+    CObj* controller = m_world->GetLocalController();
+    vec3_t back;
+    controller->GetDir(&back, NULL, NULL);
+    const vec3_t eye = controller->GetEyePos();
+    for(const CScoreboard::entry_t& entry : m_world->m_scoreboard.m_entries)
+    {
+        const CObj* obj = entry.downtime > 0 && entry.health <= 0 ? world->GetObj((int)entry.objid) : NULL;
+        if(!obj || (obj->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) != OBJ_FLAGS_BODY ||
+           !CGameObjPlayer::CanRevive(eye, -back, obj->GetOrigin()) || !world->IsVisible(eye, obj->GetOrigin()))
+            continue;
+        if(hud.defib)
+            DrawCentered(y, ("Hold " + CSettings::GetKeyName(CSettings::GetKey(ACTION_USE)) + " to revive " + entry.name).c_str(), size);
+        else
+            DrawCentered(y, ("You need a defibrillator to revive " + entry.name).c_str(), size, vec3_t(0.75f, 0.75f, 0.75f));
+        return;
+    }
+}
+
 void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const float size)
 {
     static const float HELP_TIME = 25.0f; // s
@@ -1657,7 +1743,7 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
         return;
     time -= dt;
     static const struct { action_t action; const char* text; } keys[] = {
-        { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_SIDEARM, "Pistol and back" },
+        { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_THROW2, "Throw a flare" }, { ACTION_USE, "Revive a player" }, { ACTION_SIDEARM, "Pistol and back" },
         { ACTION_NEXTWEAPON, "Next weapon" }, { ACTION_FLASHLIGHT, "Flashlight" }, { ACTION_SCORES, "Scoreboard" }, { ACTION_CHAT, "Chat" } };
     const float alpha = std::min(1.0f, time), line = 1.15f*size;
     float column = 0.0f, width = 0.0f; // the text begins behind the longest key
@@ -1783,6 +1869,16 @@ void CRenderer::DrawHUD(const float dt)
         const float x = right - m_font.GetWidth(molotovs, size);
         m_font.DrawGL(x, bottom - big - 2.0f*size, size, molotovs, hud.throwables[THROW_MOLOTOV] == 0 ? red : white);
         DrawIcon(ICON_MOLOTOV, x - 0.25f*size - iconsize*m_iconaspect[ICON_MOLOTOV], bottom - big - 2.12f*size, iconsize, supplypulse);
+        // Only if there is one, they are rare
+        float left = x - 0.7f*size - iconsize*m_iconaspect[ICON_MOLOTOV];
+        for(const icon_t extra : { ICON_FLARE, ICON_DEFIB })
+        {
+            if(!(extra == ICON_FLARE ? hud.throwables[THROW_FLARE] > 0 : hud.defib != 0))
+                continue;
+            left -= iconsize*m_iconaspect[extra];
+            DrawIcon(extra, left, bottom - big - 2.12f*size, iconsize, 0.0f);
+            left -= 0.3f*size;
+        }
     }
 
     // Waves
@@ -1805,7 +1901,7 @@ void CRenderer::DrawHUD(const float dt)
     case WAVE_FIGHT:
         snprintf(text, sizeof(text), "Wave %i - %i left", hud.wave, hud.enemies);
         DrawCentered(12.0f, text, size);
-        if(hud.health <= 0)
+        if(hud.health <= 0 && hud.downtime == 0)
             DrawCentered(12.0f + 1.3f*line, "You are dead. Wait for the next wave", size);
         break;
     case WAVE_GAMEOVER:

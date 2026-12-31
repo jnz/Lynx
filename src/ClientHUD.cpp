@@ -28,6 +28,8 @@ CClientHUD::CClientHUD(void)
     headshots = 0;
     healed = supplied = 0;
     hurts = hurtdir = 0;
+    downtime = defib = revive = 0;
+    m_defibmodel = NULL;
     for(hurt_t& mark : hurtmarks)
         mark.angle = mark.time = 0.0f;
     healtime = supplytime = killtime = 0.0f;
@@ -104,7 +106,7 @@ void CClientHUD::UpdateAim(const float dt)
 {
     for(hurt_t& mark : hurtmarks)
         mark.time = health > 0 ? std::max(0.0f, mark.time - dt) : 0.0f;
-    const bool possible = !reloading && health > 0 && sight_t::Get(weapon);
+    const bool possible = !m_defibmodel && !reloading && health > 0 && sight_t::Get(weapon);
     const float step = dt/AIM_TIME;
     const float faster = GetWeapon()->IsSidearm() ? dt/AIM_TIME_SIDEARM : step;
     aim = std::max(0.0f, std::min(aim + (possible && (aimkey || aimhold > 0.0f) ? faster : -step), 1.0f));
@@ -136,6 +138,9 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->WriteBYTE(supplied);
         stream->WriteBYTE(hurts);
         stream->WriteBYTE(hurtdir);
+        stream->WriteBYTE(downtime);
+        stream->WriteBYTE(defib);
+        stream->WriteBYTE(revive);
         stream->WriteBYTE(wavestate);
         stream->WriteBYTE(wave);
         stream->WriteWORD(enemies);
@@ -151,6 +156,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const uint8_t oldhealed = healed;
         const uint8_t oldsupplied = supplied;
         const uint8_t oldhurts = hurts;
+        const uint8_t oldrevive = revive;
 
         stream->ReadInt16(&score);
         stream->ReadChar(&health);
@@ -173,6 +179,9 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->ReadBYTE(&supplied);
         stream->ReadBYTE(&hurts);
         stream->ReadBYTE(&hurtdir);
+        stream->ReadBYTE(&downtime);
+        stream->ReadBYTE(&defib);
+        stream->ReadBYTE(&revive);
         stream->ReadBYTE(&wavestate);
         stream->ReadBYTE(&wave);
         stream->ReadWORD(&enemies);
@@ -221,7 +230,19 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
             m_model->SetAnimation(&m_model_state, ANIMATION_NONE);
             m_model->SetAnimation(&m_model_state, ANIMATION_RELOAD);
         }
-        if(!GetWeapon()->scope || reloading || health <= 0)
+        if(health <= 0 || (revive == 0 && oldrevive > 0 && oldrevive < 100)) // the key was released too early
+            m_defibmodel = NULL;
+        else if(revive > 0 && oldrevive == 0 && resman)
+        {
+            m_defibmodel = (CModelMD5*)resman->GetModel(CLynx::GetBaseDirModel() + "defib/defib.md5mesh");
+            if(m_defibmodel)
+            {
+                m_defib_state.skel.clear();
+                m_defibmodel->SetAnimation(&m_defib_state, ANIMATION_NONE);
+                m_defibmodel->SetAnimation(&m_defib_state, ANIMATION_FIRE);
+            }
+        }
+        if(!GetWeapon()->scope || reloading || health <= 0 || revive > 0)
             zoom = 0;
     }
 }
@@ -245,6 +266,22 @@ void CClientHUD::UpdateModel(CResourceManager* resman)
         m_model->SetAnimation(&m_model_state,
                               m_model->HasAnimation(ANIMATION_RAISE) ? ANIMATION_RAISE : ANIMATION_IDLE);
     }
+}
+
+bool CClientHUD::GetDefib(CModelMD5** model, md5_state_t** state)
+{
+    *model = m_defibmodel;
+    *state = &m_defib_state;
+    return m_defibmodel != NULL;
+}
+
+void CClientHUD::AnimateDefib(const float dt)
+{
+    if(!m_defibmodel)
+        return;
+    m_defibmodel->Animate(&m_defib_state, dt);
+    if(m_defib_state.animation != ANIMATION_FIRE) // it is over
+        m_defibmodel = NULL;
 }
 
 void CClientHUD::Animate(float dt)

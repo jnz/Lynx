@@ -315,6 +315,10 @@ void CServer::OnReceiveClientCtrl(CStream* stream, CClientInfo* client)
     if(teleportid != client->teleportid)
         return; // the client does not know its new position yet
 
+    // Dead and lying on the floor. Only a ghost can move again
+    if((obj->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY)
+        return;
+
     MoveClient(client, obj, origin, vel, movetime);
 }
 
@@ -578,6 +582,9 @@ void CServer::SendScoreboard()
         entry.players = (uint16_t)std::min(client->playerkills, 0xffff);
         entry.headshots = client->hud.headshots;
         entry.health = client->hud.health;
+        entry.downtime = client->hud.downtime;
+        entry.items = (client->hud.throwables[THROW_FLARE] > 0 ? CScoreboard::ENTRY_FLARE : 0) |
+                      (client->hud.defib ? CScoreboard::ENTRY_DEFIB : 0);
         entry.ping = (uint16_t)std::min(client->GetPeer()->roundTripTime, (enet_uint32)0xffff);
         board.m_entries.push_back(entry);
     }

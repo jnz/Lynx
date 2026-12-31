@@ -27,6 +27,11 @@ public:
     /// Everybody fights against the zombies. Without waves and zombies, everybody is an enemy
     virtual bool IsTeammate(const CGameObjPlayer* player, const CGameObjPlayer* other) const;
     virtual void OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const bool reflected);
+    virtual void OnPlayerRevived(CGameObjPlayer* player, CGameObjPlayer* helper);
+    /// Tell the others what a player has found, e.g. "Bert picked up a Shotgun".
+    /// @param what  with article
+    /// @param hint  only for the player who has found it
+    void         PrintPickup(CGameObjPlayer* player, const std::string& what, const std::string& hint);
     /// Current wave, starts with 1
     int          GetWave() const { return m_wave; }
     /// Fight, pause or game over
@@ -68,15 +73,15 @@ protected:
     bool         FindSpawnPos(const std::vector<CGameObjPlayer*>& players, vec3_t* pos) const;
     /// Remove all objects of this type, see CObj::GetType
     void         RemoveObjects(const int type);
-    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks) and weapons
-    /// (sv_weapons) appear in the pause between two waves, where nobody is, and
+    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks), weapons (sv_weapons),
+    /// flares (sv_flares) and defibrillators (sv_defibs) appear in the pause between two waves, where nobody is, and
     /// nobody can see it. They stay there until someone takes them.
-    void         UpdateItems(const std::vector<CGameObjPlayer*>& alive, const int players);
+    void         UpdateItems(const std::vector<CGameObjPlayer*>& alive, const std::vector<CGameObjPlayer*>& players);
     /// behind: a place behind the back of all players is good enough
     bool         FindItemPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, const bool behind, vec3_t* pos) const;
     /// What is still needed in this pause?
     void         Restock(const std::vector<CGameObjPlayer*>& alive, std::vector<CObj*>& items, const int players);
-    /// Prefer one that somebody needs, and that is not in the level yet
+    /// One that somebody still needs, prefer those that are not in the level yet. WEAPON_NONE = everybody has all of them
     weapon_type_t GetRandomWeapon(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const;
     /// Number of zombies: 40 % of the first wave more with every wave
     static int   GetWaveSize(const int firstwave, const int wave);

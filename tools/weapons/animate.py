@@ -645,6 +645,31 @@ def launcher():
             L=[(0, 'holdL'), (.16, 'away'), (.34, 'magopen'), (.48, 'mag'), (2.07, 'mag'), (2.17, 'magopen'), (2.29, 'away'), (2.45, 'holdL')],
             bump=[(.50, 7, 15, (0, 0, -.005, 0, 1.4, 0)), (2.04, 8, 13, (0, 0, .012, 1.5, -2.6, 0))]))})
 
-WEAPONS = dict(grenadelauncher=grenadelauncher, mp5=mp5, pistol=pistol, shotgun=shotgun, double=double, sniper=sniper, k98=k98, launcher=launcher)
+def defib():
+    """A paddle in every hand. CGameObjPlayer::REVIVE_TIME: the shock is at 1.5 s, the weapon needs .14 s to go away"""
+    c = (0, .20, 0); R0 = np.array((.36, -.10, -.19))
+    w = Weapon('defib', (0, 0, 0), tuple(R0), (0, 0, 0), pivots=dict(toob=c)); w.parents = dict(toob='cam')
+    fist = Grip([[0, 5, 5]] + [[25, 30, 12]]*4, opp=30, side=-8)
+    w.poses['holdR'] = grasp('R', 'body', w.only('body'), (-.004, 0, -.004), d=(-.30, -.95, .05), t=(.15, 0, 1), start=fist)
+    w.poses['holdL'] = grasp('L', 'toob', w.only('toob'), (-.004, .20, -.004), d=(-.30, .95, .05), t=(.15, 0, 1), start=fist)
+    S_ = 1.36 # shock
+    #       time   x     y     z    roll pitch yaw (to the other hand)
+    keys = [(0,   .22, .150, -.52,  0,  30,  20), (.24, .345, .092, -.185, 4, 6, 72), (.30, .345, .088, -.180, 4, 4, 78), (.80, .345, .088, -.180, 4, 4, 78),
+            (.96, .360, .120, -.160, 0,   6,  14), (1.18, .490, .105, -.165, 0, 14, 5), (S_, .505, .104, -.172, 0, 15, 5),
+            (S_ + .05, .465, .112, -.135, 0, 8, 8), (S_ + .16, .492, .105, -.162, 0, 13, 5), (1.82, .24, .160, -.56, 0, 40, 15)]
+    def rub(t, s): # against each other, to spread the gel
+        return s*.022*math.sin(2*math.pi*(t - .32)*4.2) if .32 < t < .32 + 2/4.2 else 0.
+    times = sorted({k[0] for k in keys} | set(np.arange(.30, .82, .02).round(3)))
+    at = lambda t: pchip([k[0] for k in keys], [np.array(k[1:]) for k in keys], t)
+    right, left = [], []
+    for t in times:
+        x, y, z, r, p, a = at(t)
+        right.append((t, (x - R0[0] + rub(t, .5), -y - R0[1], z - R0[2] + rub(t, 1), -r, p, a)))
+        left.append((t, (x - c[0] - rub(t, .5), y - c[1], z - c[2] - rub(t, 1), r, p, -a)))
+    clip = dict(gun=right, parts=dict(toob=left))
+    away = dict(gun=[(0, right[-1][1])], parts=dict(toob=[(0, left[-1][1])]))
+    export(w, {'fire': (1.82, 60, clip), 'idle': (.5, 4, away)})
+
+WEAPONS = dict(defib=defib, grenadelauncher=grenadelauncher, mp5=mp5, pistol=pistol, shotgun=shotgun, double=double, sniper=sniper, k98=k98, launcher=launcher)
 if __name__ == '__main__':
     for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else WEAPONS: WEAPONS[n]()

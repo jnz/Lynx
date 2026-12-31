@@ -87,7 +87,8 @@ const port_t* port_t::Get(int type)
 
 static const throwable_t g_throwables[] =
 {
-    { "Molotovs", "molotov", 2 }
+    { "Molotovs", "molotov", 2, true },
+    { "Flares",   "flare",   1, false }
 };
 static_assert(sizeof(g_throwables)/sizeof(g_throwables[0]) == THROW_COUNT, "throwable table is not complete");
 

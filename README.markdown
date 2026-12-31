@@ -32,6 +32,10 @@ Controls
 - R: reload, L: flashlight (only in levels with lamps)
 - F: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
   have two of them, every box with ammo contains another one
+- G: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
+  of the light: they run away and wait outside
+- E: hold it next to a dead player to bring them back. You need a defibrillator for
+  that, and 1.5 seconds without a zombie
 - Tab: scoreboard, Esc: menu
 - 1: pistol, 2: MP5, 3: shotgun, 4: double shotgun, 5: rocket launcher,
   6: sniper rifle (goes through up to 10 zombies), 7: K98 (up to 4), 8: grenade launcher. You start
@@ -54,6 +58,13 @@ the crosshair shows where you were hit from.
 *Settings* in the menu changes the keys, mouse, volume, field of view, player
 name, fullscreen mode, VSync and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
 *game/game.cfg*.
+
+Dead players stay on the floor for 20 seconds, everybody can see their name and the time
+that is left, also through walls. A player who is revived has half of the health and all
+weapons, and nothing hurts them for 2 seconds. Everybody else is back after the
+wave, with the first two weapons. The game is over if nobody is alive any more. You can carry one flare
+and one defibrillator. If you die, they are next to you, so somebody else can use them. The
+symbols next to a name show who has something.
 
 Type *help* in the console for a list of the commands. The name of a setting
 from *game/game.cfg* shows its value, *volume 50* changes it until the game
@@ -102,10 +113,16 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_maxzombies*: max. number of zombies in the level at the same time
 - *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
   appear in the pause between two waves, where nobody is, and stay until someone
-  takes them. 0 = none, then the end of a wave refills the ammo
+  takes them. You take only what you can carry, the rest stays in the box as long as another
+  player can use it. 0 = none, then the end of a wave refills the ammo
 - *sv_healthpacks*: medkits (+50 health), plus one for every second player. They
   appear like the ammo
-- *sv_weapons*: weapons to find in the pause, plus one for every other player
+- *sv_weapons*: weapons to find in the pause, plus one for every other player. Only those that
+  somebody doesn't have yet, and you can't take a weapon twice
+- *sv_flares*: flares to find in the pause
+- *sv_defibs*: defibrillators to find, in the first and in every second pause, only with
+  two or more players
+- *sv_revive*: 20 = so many seconds are left to revive a dead player, 0 = off
 - *sv_zombiesizes*: 1 = small and tall zombies. Tall ones have more health
 - *sv_bodies*: number of dead zombies that stay until the pause
 - *sv_friendlyfire*: damage for your teammates, 0.0 = none, 0.2 = 20 %, 1.0 = everything.

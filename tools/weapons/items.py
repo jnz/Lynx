@@ -1,7 +1,7 @@
 """Things that are lying in the level (the box with ammo and the medkit) or flying
 through it (grenade and Molotov cocktail).
 
-usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo medkit grenade molotov rocket casing riflecasing shellcasing
+usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo medkit grenade molotov flare aed rocket casing riflecasing shellcasing
 """
 import bpy, math, os, sys
 import numpy as np
@@ -87,6 +87,41 @@ def molotov():
     prism('rag end', [(-.010, .252), (-.018, .249), (-.026, .230), (-.024, .212), (-.018, .214), (-.017, .232)], .018, cloth, .003, seg=2)
     finish('molotov')
 
+def flare():
+    """Red signal flare, the burning end is at x = 0. It lies on the floor"""
+    red, white, dark, bolt = (material(m) for m in ('red', 'white', 'hole', 'bolt'))
+    r0 = .017
+    turned = lambda name, profile, mat: loft(name, [(x, 2*r, r0 - r, r0 + r) for x, r in profile], mat, n=20, power=2)
+    turned('body', [(-.250, .0140), (-.247, .0160), (-.030, .0160), (-.027, .0140)], red)
+    turned('label', [(-.190, .0160), (-.1895, .0165), (-.100, .0165), (-.0995, .0160)], white)
+    turned('stripe', [(-.160, .0164), (-.1597, .0168), (-.146, .0168), (-.1457, .0164)], red)
+    turned('cap', [(-.262, .0150), (-.260, .0172), (-.236, .0172), (-.234, .0160)], dark)
+    turned('collar', [(-.034, .0160), (-.033, .0170), (-.026, .0170), (-.025, .0130)], bolt)
+    turned('tip', [(-.026, .0120), (-.006, .0110), (.0, .0060)], dark)
+    finish('flare')
+
+def aed():
+    """Case of the defibrillator: yellow, with a heart and a lightning bolt on the lid"""
+    yellow, white, red, bolt, dark = (material(m) for m in ('yellow', 'white', 'red', 'bolt', 'hole'))
+    L, W, H = .30, .25, .105
+    prism('case', [(-L/2, .003), (L/2, .003), (L/2, H*.56), (-L/2, H*.56)], W, yellow, .022, seg=4)
+    prism('gap', [(-L/2 + .005, H*.5), (L/2 - .005, H*.5), (L/2 - .005, H*.65), (-L/2 + .005, H*.65)], W - .010, dark, .014, seg=3)
+    prism('lid', [(-L/2, H*.59), (L/2, H*.59), (L/2, H), (-L/2, H)], W, yellow, .022, seg=4)
+    def plate(name, pts, mat, low, high): # flat shape on the lid
+        n = len(pts)
+        add(name, [(x, y, H + z) for z in (low, high) for x, y in pts], [list(range(n)), list(range(2*n - 1, n - 1, -1))] + [[i, i + n, (i + 1) % n + n, (i + 1) % n] for i in range(n)], mat, 0, 1, 'body')
+    plate('field', [(.088*math.cos(a), .088*math.sin(a)) for a in np.linspace(0, math.tau, 40, endpoint=False)], white, -.001, .0016)
+    heart = [(16*math.sin(a)**3, 13*math.cos(a) - 5*math.cos(2*a) - 2*math.cos(3*a) - math.cos(4*a)) for a in np.linspace(0, math.tau, 48, endpoint=False)]
+    plate('heart', [(.0041*y + .008, -.0041*x) for x, y in heart], red, .0010, .0030)
+    zigzag = [(.055, -.006), (.004, .024), (.006, .004), (-.040, .012), (.006, -.022), (.004, -.004)]
+    plate('bolt', zigzag, yellow, .0024, .0044)
+    for x in (-1, 1): # latches, corners and handle
+        prism('latch', [(x*.090 - .014, H*.36), (x*.090 + .014, H*.36), (x*.090 + .014, H*.80), (x*.090 - .014, H*.80)], .006, dark, .0015, y=W/2 + .002)
+        prism('mount', [(x*.055 - .009, H*.34), (x*.055 + .009, H*.34), (x*.055 + .009, H*.56), (x*.055 - .009, H*.56)], .026, dark, .002, y=W/2 + .010)
+        prism('corner', [(x*.128 - .014, .001), (x*.128 + .014, .001), (x*.128 + .014, H*.5), (x*.128 - .014, H*.5)], W + .003, dark, .004)
+    prism('handle', [(-.064, H*.36), (.064, H*.36), (.064, H*.54), (-.064, H*.54)], .014, dark, .005, y=W/2 + .028, seg=3)
+    finish('aed')
+
 def casing():
     """Empty 9 mm case, it lies along x"""
     brass, dark = material('brass'), material('hole')
@@ -145,6 +180,6 @@ def export(name, size=1024):
     for s in ('', '_bump', '_orm'):
         Image.open('%s/%s%s.jpg' % (OUT, name, s)).resize((size, size), Image.LANCZOS).save('%s/%s%s.jpg' % (path, name, s), quality=92, subsampling=0)
 
-ITEMS = dict(ammo=ammo, medkit=medkit, grenade=grenade, molotov=molotov, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
+ITEMS = dict(ammo=ammo, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
 for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ITEMS:
-    reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('ammo', 'medkit') else 128 if n.endswith('casing') else 512)
+    reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('ammo', 'medkit', 'aed') else 128 if n.endswith('casing') else 512)

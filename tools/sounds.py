@@ -3,7 +3,7 @@
 Creates game/baselynx/sound from free recordings (CC0 or own ones).
 Where they come from is written in game/baselynx/sound/sources.txt.
 
-  python3 tools/sounds.py <directory with the unpacked downloads> game/baselynx/sound
+  python3 tools/sounds.py <directory with the unpacked downloads> game/baselynx/sound [name ...]
 
 Needs numpy and ffmpeg.
 """
@@ -137,6 +137,37 @@ def crack():
     return x/np.abs(x).max()
 
 
+def flare(length):
+    """Burning magnesium, made without a recording: hiss, crackle, and it goes out at the end"""
+    rnd = np.random.default_rng(11); n = int(length*SR); t = np.arange(n)/SR
+    f = np.fft.rfftfreq(n, 1/SR)
+    hiss = np.fft.irfft(np.fft.rfft(rnd.normal(size=n))*np.exp(-(np.log(np.maximum(f, 1)/3800)/.75)**2), n)
+    low = np.fft.irfft(np.fft.rfft(rnd.normal(size=n))*np.exp(-(np.log(np.maximum(f, 1)/420)/.5)**2), n)
+    slow = np.interp(t, np.arange(0, length + .1, .05), rnd.uniform(.75, 1.0, int(length/.05) + 3)[:len(np.arange(0, length + .1, .05))])
+    x = (hiss/hiss.std() + .5*low/low.std())*slow*.2
+    for p in rnd.integers(0, n - 2000, int(length*9)): # sparks
+        k = rnd.integers(200, 900); x[p:p+k] += rnd.normal(size=k)*np.exp(-np.arange(k)*6/k)*rnd.uniform(.2, .7)
+    return x*np.minimum(1, t/.05)*np.minimum(1, (length - t)/1.6)**1.3
+
+
+def defib(length=1.45):
+    """The capacitor is charged: a tone that gets higher"""
+    t = np.arange(int(length*SR))/SR; p = np.minimum(t/1.15, 1)
+    phase = 2*np.pi*np.cumsum(520 + 1500*p**1.6)/SR
+    x = (np.sin(phase) + .3*np.sin(2*phase) + .12*np.sin(3*phase))*(.25 + .5*p)
+    beep = (t > 1.18)*(np.sin(2*np.pi*2350*t)*(np.sin(2*np.pi*11*t) > 0))
+    return (x*(t < 1.18) + .5*beep)*np.minimum(1, t/.04)*np.minimum(1, (length - t)/.03)
+
+
+def shock():
+    """The discharge: a deep thump and a short electric buzz"""
+    rnd = np.random.default_rng(3); t = np.arange(int(.55*SR))/SR
+    thump = np.sin(2*np.pi*(62*t + 3.2*(1 - np.exp(-t*30))))*np.exp(-t*11)
+    buzz = np.sign(np.sin(2*np.pi*100*t))*rnd.normal(size=len(t))*np.exp(-t*24)
+    snap = rnd.normal(size=len(t))*np.exp(-t*350)
+    return thump + .22*buzz + .5*snap
+
+
 def loudness(x):
     """The loudest 50 ms"""
     n = SR//20
@@ -197,6 +228,9 @@ def sounds():
     out['molotov'] = mix(cut(GLASS % 1, pitch=0.8), cut(GLASS % 3, pitch=1.1, at=0.02), cut(GLASS % 5, pitch=0.9, at=0.07, gain=0.8),
                          cut(HIT % 'Stone', pitch=1.3, gain=0.5), cut(AIR, 0.08, 0.95, pitch=0.5, high=900, gain=0.9, at=0.08, fade=0.8, attack=0.10)), 0.24
     out['fire'] = fire(7.4), 0.12
+    out['flare'] = flare(7.6), 0.09
+    out['defib'] = defib(), 0.06
+    out['shock'] = shock(), 0.26
     out['firerain'] = firerain(), 0.12
     out['rain'] = rain(9.0), 0.06
     for i, (a, b) in enumerate(((1, 5), (6, 3), (2, 4))):
@@ -241,6 +275,8 @@ def main():
     global source
     source, dest = sys.argv[1:3]
     for name, (x, level) in sounds().items():
+        if sys.argv[3:] and name not in sys.argv[3:]:
+            continue
         x = x*level/loudness(x)
         x = np.where(np.abs(x) > 0.6, np.sign(x)*(0.6 + 0.35*np.tanh((np.abs(x) - 0.6)/0.35)), x) # soft limiter
         path = os.path.join(dest, name + '.ogg')

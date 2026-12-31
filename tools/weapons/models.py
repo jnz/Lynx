@@ -800,7 +800,39 @@ def grenadelauncher():
         turned('stripe', [(.0760, .0187), (.0762, .0190), (.0815, .0190), (.0817, .0187)], yellow, z=z, y=y, n=32, joint='toob')
     finish('grenadelauncher')
 
-WEAPONS = dict(grenadelauncher=grenadelauncher, mp5=mp5, pistol=pistol, shotgun=shotgun, double=double, sniper=sniper, k98=k98, launcher=launcher)
+def defib():
+    """Two paddles of a defibrillator, body: right hand, toob: left hand. The metal plate is in
+    front (x), the handle behind it is upright"""
+    grey, dark, red, plate, yellow = (material(m) for m in ('ivory', 'gray polymer', 'red', 'bright', 'yellow'))
+    for joint in ('body', 'toob'):
+        y0 = 0 if joint == 'body' else .20
+        def moved(o):
+            for v in o.data.vertices: v.co.y += y0
+            return o
+        side = 1 if joint == 'body' else -1 # the cable leaves on the outside
+        moved(loft('grip', [(-.060,.026,-.014,.014),(-.045,.030,-.016,.015),(-.015,.032,-.018,.016),(.020,.032,-.018,.016),(.045,.030,-.016,.015),(.060,.026,-.014,.014)], dark, axis='Z', n=26, power=2.4, joint=joint))
+        for z in (-1, 1): # the frame between handle and plate
+            pts = [(-.016, .050), (-.012, .068), (.050, .066), (.062, .050), (.050, .044), (.014, .050)]
+            moved(prism('arm', [(x, z*h) for x, h in pts], .032, grey, .005, seg=3, joint=joint))
+        moved(loft('housing', [(.046,.070,-.052,.052),(.050,.092,-.066,.066),(.066,.100,-.072,.072),(.072,.098,-.071,.071)], grey, n=48, power=5, joint=joint))
+        moved(loft('rim', [(.071,.104,-.075,.075),(.073,.108,-.077,.077),(.079,.108,-.077,.077),(.081,.104,-.075,.075)], dark, n=48, power=5, joint=joint))
+        moved(loft('plate', [(.080,.092,-.066,.066),(.0835,.090,-.065,.065),(.0840,.086,-.063,.063)], plate, n=48, power=5, joint=joint))
+        moved(loft('button', [(.064,.020,-.006,.014),(.072,.020,-.006,.014),(.0745,.016,-.004,.012)], red, axis='Z', n=20, power=2, joint=joint))
+        moved(prism('stripe', [(.0520, -.058), (.0600, -.063), (.0600, .063), (.0520, .058)], .0985, yellow, .001, joint=joint))
+        # Spiral cable from the lower end down out of the view
+        r, R, turns, n, m = .0032, .0090, 13, 13*14, 7; path = []
+        for i in range(n + 1):
+            t = i/n; a = math.tau*turns*t; f = min(1, 6*t); z = -.066 - .26*t
+            c = np.array([-.004 - .10*t*t, -side*.05*t*t, z]); path.append(c + R*f*np.array([math.cos(a), math.sin(a), 0]))
+        v, faces = [], []
+        for i, p in enumerate(path):
+            d = path[min(i + 1, n)] - path[max(i - 1, 0)]; d /= np.linalg.norm(d); u = np.cross(d, (.1, .2, 1)); u /= np.linalg.norm(u); w = np.cross(d, u)
+            v += [tuple(p + r*(math.cos(math.tau*k/m)*u + math.sin(math.tau*k/m)*w)) for k in range(m)]
+        faces = [[i*m + k, i*m + (k + 1) % m, (i + 1)*m + (k + 1) % m, (i + 1)*m + k] for i in range(n) for k in range(m)] + [list(range(m)), list(range(n*m, n*m + m))[::-1]]
+        moved(add('cable', v, faces, dark, 0, 1, joint))
+    finish('defib')
+
+WEAPONS = dict(defib=defib, grenadelauncher=grenadelauncher, mp5=mp5, pistol=pistol, shotgun=shotgun, double=double, sniper=sniper, k98=k98, launcher=launcher)
 if __name__ == '__main__':
     names = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else list(WEAPONS)
     for name in names:

@@ -192,7 +192,8 @@ void CClient::Update(const float dt, const uint32_t ticks)
     bool forcesend = false;
     InputGetCmdList(&clcmdlist, &forcesend);
     InputMouseMove(); // update m_lat and m_lon
-    m_gamelogic->ClientMove(GetLocalController(), clcmdlist);
+    // Somebody who is lying on the floor can only look around
+    m_gamelogic->ClientMove(GetLocalController(), m_world->m_hud.downtime > 0 ? std::vector<std::string>() : clcmdlist);
 
     // Send input to server
     SendClientState(clcmdlist, forcesend, ticks);
@@ -452,7 +453,7 @@ void CClient::InputGetCmdList(std::vector<std::string>* clcmdlist, bool* forcese
 
     static const struct { action_t action; const char* cmd; } movekeys[] = {
         { ACTION_FORWARD, "+mf" }, { ACTION_BACK, "+mb" }, { ACTION_LEFT, "+ml" }, { ACTION_RIGHT, "+mr" },
-        { ACTION_FIRE, "+fire" }, { ACTION_RELOAD, "reload" } };
+        { ACTION_FIRE, "+fire" }, { ACTION_RELOAD, "reload" }, { ACTION_USE, CMD_USE } };
     for(const auto& key : movekeys)
         if(CSettings::GetState(key.action))
             clcmdlist->push_back(key.cmd);

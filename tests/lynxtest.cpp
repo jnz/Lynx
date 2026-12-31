@@ -3712,7 +3712,7 @@ static void TestAmmo()
             return items;
         };
         std::set<int> known, weapons;
-        int taken = 0, healed = 0, found = 0, refilled = 0, behind = 0;
+        int taken = 0, healed = 0, found = 0, behind = 0;
         for(int wave=0;wave<25;wave++)
         {
             for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
@@ -3741,8 +3741,8 @@ static void TestAmmo()
             const std::vector<CGameObjItem*> boxes = GetItems(&g.world, ITEM_AMMO);
             const std::vector<CGameObjItem*> kits = GetItems(&g.world, ITEM_HEALTH);
             const std::vector<CGameObjItem*> guns = GetItems(&g.world, ITEM_WEAPON);
-            CHECK(boxes.size() == 3 && kits.size() == 1 && guns.size() >= 2 && guns.size() <= 5);
-            if(boxes.empty() || kits.empty() || guns.empty())
+            CHECK(boxes.size() == 3 && kits.size() == 1 && guns.size() <= 5 && (!guns.empty() || weapons.size() == 6));
+            if(boxes.empty() || kits.empty())
                 break;
 
             // Shots go through it
@@ -3765,25 +3765,27 @@ static void TestAmmo()
             CHECK(g.world.GetObj(id) != NULL && player->GetReserve() == full);
             player->SetOrigin(spawn);
 
-            // Weapons: a new one is in the hand, for a known one there is only ammo
-            const CGameObjItem* gun = *std::max_element(guns.begin(), guns.end(), [&](const CGameObjItem* a, const CGameObjItem* b)
-                { return player->HasWeapon(a->GetWeaponType()) && !player->HasWeapon(b->GetWeaponType()); });
-            const int gunid = gun->GetID(), type = gun->GetWeaponType();
-            CHECK(type != WEAPON_PISTOL && type != WEAPON_MP5);
-            const bool isnew = !player->HasWeapon(type);
-            PutOnItem(player, gun);
-            g.Run(0.1f);
-            CHECK((g.world.GetObj(gunid) == NULL) == isnew);
-            if(isnew)
+            // Weapons: a new one is in the hand, a known one stays there
+            if(!guns.empty())
             {
-                CHECK(player->HasWeapon(type) && player->GetWeaponType() == type);
-                CHECK(player->GetReserve() == weapon_t::Get(type)->reserve/2);
-                weapons.insert(type);
-                found++;
-                CHECK(player->GiveWeapon((weapon_type_t)type) && player->GetReserve() > weapon_t::Get(type)->reserve/2);
-                refilled++;
+                const CGameObjItem* gun = *std::max_element(guns.begin(), guns.end(), [&](const CGameObjItem* a, const CGameObjItem* b)
+                    { return player->HasWeapon(a->GetWeaponType()) && !player->HasWeapon(b->GetWeaponType()); });
+                const int gunid = gun->GetID(), type = gun->GetWeaponType();
+                CHECK(type != WEAPON_PISTOL && type != WEAPON_MP5);
+                const bool isnew = !player->HasWeapon(type);
+                PutOnItem(player, gun);
+                g.Run(0.1f);
+                CHECK((g.world.GetObj(gunid) == NULL) == isnew);
+                if(isnew)
+                {
+                    CHECK(player->HasWeapon(type) && player->GetWeaponType() == type);
+                    CHECK(player->GetReserve() == weapon_t::Get(type)->reserve/2);
+                    weapons.insert(type);
+                    found++;
+                    CHECK(!player->GiveWeapon((weapon_type_t)type) && player->GetReserve() == weapon_t::Get(type)->reserve/2);
+                }
+                CHECK(weapons.size() == 6 || isnew); // at first the missing ones
             }
-            CHECK(weapons.size() == 6 || isnew); // at first the missing ones
 
             // Shoot and reload in the sky
             player->ActivateWeapon(WEAPON_MP5);
@@ -3844,7 +3846,7 @@ static void TestAmmo()
         }
         fprintf(stderr, "Items in %s: %i (%i behind the player), %i boxes, %i medkits, %i weapons, %i types\n", level.c_str(),
                 (int)known.size(), behind, taken, healed, found, (int)weapons.size());
-        CHECK(taken == 25 && healed == 25 && weapons.size() == 6 && refilled == 6);
+        CHECK(taken == 25 && healed == 25 && weapons.size() == 6 && found == 6);
 
         // Without these settings, there is nothing
         for(const char* name : { "sv_ammoboxes", "sv_healthpacks", "sv_weapons" })
@@ -4528,7 +4530,13 @@ static void TestThrowables()
     {
         const throw_type_t t = (throw_type_t)type;
         const int max = throwable_t::Get(type)->max;
-        CHECK(player->GetThrowables(t) == max);
+        const bool supply = throwable_t::Get(type)->supply;
+        CHECK(player->GetThrowables(t) == (supply ? max : 0));
+        if(!supply) // it has to be found
+        {
+            CHECK(!player->GiveAmmo() && player->GetThrowables(t) == 0);
+            continue;
+        }
         for(int i=0;i<200;i++)
         {
             player->CmdThrow(t, true);
@@ -4820,7 +4828,7 @@ static void TestWaves()
         CHECK(g.game.GetWaveState() == WAVE_FIGHT && g.game.GetWave() == 4);
         for(int i=0;i<120*5 && !player->IsDead();i++)
             g.Run(0.2f);
-        CHECK(player->IsDead() && (player->GetFlags() & OBJ_FLAGS_GHOST));
+        CHECK(player->IsDead() && player->IsDown() && !(player->GetFlags() & OBJ_FLAGS_GHOST));
         g.Run(0.1f);
         CHECK(g.game.GetWaveState() == WAVE_GAMEOVER);
         g.Run(8.0f);
@@ -4828,6 +4836,342 @@ static void TestWaves()
         CHECK(player->GetHealth() == 100 && !(player->GetFlags() & OBJ_FLAGS_GHOST));
     }
     CLynx::cfg.AddLine("sv_waves 0");
+}
+
+// Zombies run away from a flare, and come back
+static void TestFlare()
+{
+    CLynx::cfg.AddLine("sv_waves 0");
+    CLynx::cfg.AddLine("sv_zombies 0");
+    wavegame_t g("testlvl/level1.lbsp");
+    const vec3_t pos = g.world.GetBSP()->GetSpawnPoint(0).point;
+    CGameObjPlayer* player = AddTestPlayer(&g.world, pos);
+    g.Run(1.0f);
+    for(int i=0;i<3;i++)
+    {
+        CGameObjZombie* zombie = new CGameObjZombie(&g.world);
+        zombie->SetOrigin(player->GetOrigin() + vec3_t(4.0f*(i - 1), 0.5f, i == 1 ? 5.0f : 3.0f));
+        g.world.AddObj(zombie);
+    }
+    g.Run(3.0f);
+    CHECK(player->GetHealth() < 100); // they are hungry
+    vec3_t center = pos;
+    const auto nearest = [&]() {
+        float dist = 1e6f;
+        for(const CGameObjZombie* zombie : g.GetZombies())
+            dist = std::min(dist, (zombie->GetOrigin() - center).Abs());
+        return dist;
+    };
+
+    player->CmdThrow(THROW_FLARE, true);
+    player->CmdThrow(THROW_FLARE, false);
+    CHECK(nearest() < 9.0f && player->GiveFlare() && !player->GiveFlare());
+    player->SetLookDir(quaternion_t(vec3_t::xAxis, -1.5f)); // to the feet
+    player->CmdThrow(THROW_FLARE, true);
+    CHECK(player->GetThrowables(THROW_FLARE) == 0);
+    g.Run(0.4f);
+    player->SetHealth(100);
+    player->SetOrigin(pos);
+    CGameObjFlare* flare = NULL;
+    for(OBJITER iter=g.world.ObjBegin();iter!=g.world.ObjEnd();iter++)
+        if((*iter).second->GetType() == GAME_OBJ_TYPE_PROJECTILE)
+            flare = dynamic_cast<CGameObjFlare*>((*iter).second);
+    CHECK(flare && flare->IsBurning());
+    if(!flare)
+        return;
+    const int id = flare->GetID();
+    g.Run(2.5f);
+    CHECK((flare->GetOrigin() - pos).Abs() < 14.0f && flare->locGetIsOnGround());
+    center = flare->GetOrigin();
+    const float away = nearest();
+    g.Run(4.0f);
+    fprintf(stderr, "Flare: zombies %.1f and %.1f away, health %i\n", away, nearest(), player->GetHealth());
+    CHECK(away > 0.9f*CGameObjFlare::GetFearRadius() && nearest() > 0.9f*CGameObjFlare::GetFearRadius() && player->GetHealth() == 100);
+    g.Run(1.3f);
+    CHECK(!flare->IsBurning());
+    g.Run(2.0f);
+    CHECK(player->GetHealth() < 100 && g.world.GetObj(id) == NULL); // they are back
+
+    const std::unique_ptr<CParticleSystem> light(CParticleSystem::CreateSystem("flare", PROPERTYMAP(), g.world.GetResourceManager(), pos));
+    dynlight_t red;
+    for(int i=0;i<100;i++)
+        light->Update(0.02f, i*20, pos, true);
+    CHECK(light->GetLight(pos, &red) && red.color.x > 1.0f && red.color.y < 0.4f);
+    for(int i=0;i<350;i++)
+        light->Update(0.02f, 2000 + i*20, pos, true);
+    CHECK(!light->GetLight(pos, &red));
+}
+
+// Dead players are lying on the floor, and somebody with a defibrillator can help
+static void TestRevive()
+{
+    CLynx::cfg.AddLine("sv_waves 1");
+    CLynx::cfg.AddLine("sv_zombies 1");
+    CLynx::cfg.AddLine("sv_ammoboxes 0");
+    CLynx::cfg.AddLine("sv_healthpacks 0");
+    CLynx::cfg.AddLine("sv_weapons 0");
+    CLynx::cfg.AddLine("sv_flares 0");
+    CLynx::cfg.AddLine("sv_defibs 0");
+    CLynx::cfg.AddLine("sv_revive 20");
+    {
+        wavegame_t g("testlvl/level1.lbsp");
+        const vec3_t pos = g.world.GetBSP()->GetSpawnPoint(0).point;
+        CGameObjPlayer* helper = AddTestPlayer(&g.world, pos);
+        CGameObjPlayer* victim = AddTestPlayer(&g.world, pos + vec3_t(0.0f, 0.0f, -3.5f));
+        for(CGameObjPlayer* player : { helper, victim })
+            player->SetClientID(&g.game, -1);
+        g.Run(0.5f);
+        const vec3_t place = victim->GetOrigin();
+        CGameObjZombie* zombie = new CGameObjZombie(&g.world);
+        zombie->SetOrigin(place + vec3_t(3.0f, 0.0f, 0.0f));
+        const auto use = [&](const float seconds) {
+            for(int i=0;i<(int)(50.0f*seconds);i++)
+            {
+                helper->CmdUse(true);
+                helper->UpdateRevive();
+                g.Run(0.021f);
+            }
+        };
+        const auto look = [&]() { // to the body
+            helper->SetOrigin(place + vec3_t(0.0f, 0.0f, 3.5f));
+            helper->SetLookDir(quaternion_t(vec3_t::xAxis, -0.8f));
+        };
+
+        CHECK(!victim->HasDefib() && victim->GiveDefib() && !victim->GiveDefib() && victim->GiveFlare());
+        victim->GiveWeapon(WEAPON_K98);
+        victim->ActivateWeapon(WEAPON_K98);
+        bool killed;
+        victim->DealDamage(500, place, vec3_t::xAxis, zombie, killed);
+        CHECK(killed && victim->IsDead() && victim->IsDown() && victim->GetWeaponType() == WEAPON_NONE);
+        CHECK((victim->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) == OBJ_FLAGS_BODY);
+        CHECK(!victim->HasDefib() && victim->GetThrowables(THROW_FLARE) == 0);
+        g.Run(0.1f);
+        CHECK(victim->GetAnimation() == ANIMATION_DEATH && !victim->GiveDefib() && !victim->GiveFlare());
+        // Both things are next to the body now, and the helper takes them
+        for(const item_type_t type : { ITEM_DEFIB, ITEM_FLARE })
+        {
+            const std::vector<CGameObjItem*> items = GetItems(&g.world, type);
+            CHECK(items.size() == 1 && !g.world.GetBSP()->IsSphereStuck(items[0]->GetOrigin(), 0.9f*CGameObjItem::Radius()));
+            if(items.empty())
+                return;
+            look();
+            use(0.2f); // not possible without it
+            CHECK(victim->IsDead());
+            helper->CmdUse(false);
+            helper->UpdateRevive();
+            helper->SetOrigin(items[0]->GetOrigin() + vec3_t(0.0f, 1.5f, 0.0f));
+            g.Run(0.1f);
+            CHECK(GetItems(&g.world, type).empty());
+            if(type == ITEM_DEFIB)
+                helper->UpdateRevive();
+        }
+        CHECK(helper->HasDefib() && helper->GetThrowables(THROW_FLARE) == 1);
+
+        // Too short, looking away, too far away
+        look();
+        use(1.0f);
+        const int clip = helper->GetClip();
+        helper->CmdFire(true); // both hands are busy
+        helper->CmdFire(false);
+        CHECK(helper->GetClip() == clip && victim->IsDead());
+        helper->CmdUse(false);
+        helper->UpdateRevive();
+        use(1.0f);
+        CHECK(victim->IsDead() && helper->HasDefib());
+        helper->CmdUse(false);
+        helper->UpdateRevive();
+        helper->SetLookDir(quaternion_t(vec3_t::yAxis, lynxmath::PI));
+        use(2.0f);
+        CHECK(victim->IsDead() && helper->HasDefib());
+        look();
+        helper->SetOrigin(place + vec3_t(0.0f, 0.0f, 9.0f));
+        use(2.0f);
+        CHECK(victim->IsDead() && helper->HasDefib());
+
+        // Now it works, and the zombie next to them is thrown back
+        g.world.AddObj(zombie, true);
+        look();
+        for(int i=0;i<100 && victim->IsDead();i++)
+        {
+            zombie->SetOrigin(place + vec3_t(3.0f, 0.0f, 0.0f));
+            helper->SetHealth(100);
+            use(0.021f);
+        }
+        CHECK(!victim->IsDead() && !victim->IsDown() && !helper->HasDefib());
+        CHECK(victim->GetHealth() == 50 && victim->GetWeaponType() == WEAPON_K98 && victim->HasWeapon(WEAPON_K98));
+        CHECK(!(victim->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) && (victim->GetOrigin() - place).Abs() < 1.0f);
+        CHECK(zombie->GetVel().x > 5.0f);
+        victim->DealDamage(40, place, vec3_t::xAxis, zombie, killed);
+        CHECK(victim->GetHealth() == 50);
+        g.world.DelObj(zombie->GetID());
+        g.Run(2.2f);
+        victim->DealDamage(40, place, vec3_t::xAxis, NULL, killed);
+        CHECK(victim->GetHealth() == 10);
+
+        // Nobody has helped in time. With the help in the last second, there is a bit more time
+        helper->GiveDefib();
+        victim->Kill();
+        CHECK(victim->IsDown());
+        g.Run(18.9f);
+        look();
+        helper->CmdUse(false);
+        helper->UpdateRevive();
+        CHECK(victim->IsDown());
+        use(1.7f);
+        CHECK(!victim->IsDead());
+        victim->Kill();
+        for(int i=0;i<210;i++)
+        {
+            helper->SetHealth(100); // the next wave is here
+            g.Run(0.1f);
+        }
+        CHECK(victim->IsDead() && !victim->IsDown() && (victim->GetFlags() & OBJ_FLAGS_GHOST));
+        helper->GiveDefib();
+        look();
+        use(2.0f);
+        CHECK(victim->IsDead() && helper->HasDefib());
+        victim->Respawn();
+        CHECK(!victim->IsDead() && !(victim->GetFlags() & (OBJ_FLAGS_BODY|OBJ_FLAGS_GHOST)) && !victim->HasWeapon(WEAPON_K98));
+
+        // Switched off
+        CLynx::cfg.AddLine("sv_revive 0");
+        victim->Kill();
+        CHECK(victim->IsDead() && !victim->IsDown() && (victim->GetFlags() & OBJ_FLAGS_GHOST));
+        CLynx::cfg.AddLine("sv_revive 20");
+    }
+
+    // What is left in a box is for the others, and nobody can take a weapon twice
+    {
+        wavegame_t g("testlvl/level1.lbsp");
+        const vec3_t pos = g.world.GetBSP()->GetSpawnPoint(0).point;
+        CGameObjPlayer* first = AddTestPlayer(&g.world, pos);
+        CGameObjPlayer* second = AddTestPlayer(&g.world, pos + vec3_t(0.0f, 0.0f, -6.0f));
+        for(CGameObjPlayer* player : { first, second })
+            player->SetClientID(&g.game, -1);
+        g.Run(0.5f);
+        const vec3_t away = second->GetOrigin(), place = first->GetOrigin();
+        const auto put = [&](const item_type_t type, const weapon_type_t weapon) {
+            CGameObjItem* item = new CGameObjItem(&g.world, type, weapon);
+            item->SetOrigin(place - vec3_t(0.0f, 1.4f, 0.0f));
+            g.world.AddObj(item, true);
+            return item;
+        };
+        const auto visit = [&](CGameObjPlayer* player, const int id) { // is it still there?
+            (player == first ? second : first)->SetOrigin(away);
+            player->SetOrigin(place);
+            g.Run(0.1f);
+            return g.world.GetObj(id) != NULL;
+        };
+        first->GiveWeapon(WEAPON_SHOTGUN);
+        second->GiveWeapon(WEAPON_GRENADE);
+        first->ActivateWeapon(WEAPON_SHOTGUN);
+        second->ActivateWeapon(WEAPON_GRENADE);
+        const int shells = first->GetReserve(), grenades = second->GetReserve();
+        const int box = put(ITEM_AMMO, WEAPON_NONE)->GetID();
+        CHECK(visit(first, box) && first->GetReserve() > shells); // the grenades are left
+        const int now = first->GetReserve();
+        g.Run(0.5f);
+        CHECK(first->GetReserve() == now); // only once
+        CHECK(visit(second, box) && second->GetReserve() > grenades);
+        CHECK(((CGameObjItem*)g.world.GetObj(box))->m_ammo.reserve[WEAPON_GRENADE] == 0);
+
+        const int gun = put(ITEM_WEAPON, WEAPON_GRENADE)->GetID();
+        CHECK(visit(second, gun) && !visit(first, gun) && first->HasWeapon(WEAPON_GRENADE));
+    }
+
+    // Defibrillators are only for teams, a flare is for everybody
+    CLynx::cfg.AddLine("sv_flares 1");
+    CLynx::cfg.AddLine("sv_defibs 1");
+    for(const int players : { 1, 2 })
+    {
+        wavegame_t g("urban/urban.lbsp");
+        for(int i=0;i<players;i++)
+            AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(i).point)->SetClientID(&g.game, -1);
+        g.Run(8.0f);
+        CHECK(GetItems(&g.world, ITEM_FLARE).size() == 1);
+        CHECK(GetItems(&g.world, ITEM_DEFIB).size() == (size_t)(players - 1));
+    }
+
+    // With clients: keys, HUD, scoreboard
+    CLynx::cfg.AddLine("sv_flares 0");
+    CLynx::cfg.AddLine("sv_defibs 0");
+    CLynx::cfg.AddLine("playername \"Anna\"");
+    {
+        const int port = 29984;
+        game_t game(port);
+        game.Run(60);
+        player2_t second(port);
+        const auto run = [&](const int frames) {
+            for(int i=0;i<frames;i++)
+            {
+                second.Update();
+                game.Run(1);
+            }
+        };
+        run(60);
+        second.client.AddCommand("name Bert");
+        run(30);
+        CClientInfo* anna = FindClient(game.server, "Anna");
+        CClientInfo* bert = FindClient(game.server, "Bert");
+        CHECK(anna && bert);
+        if(!anna || !bert)
+            return;
+        CGameObjPlayer* helper = CGameObjPlayer::Find(&game.worldsv, anna->m_obj);
+        CGameObjPlayer* victim = CGameObjPlayer::Find(&game.worldsv, bert->m_obj);
+        const vec3_t place = game.worldsv.GetBSP()->GetSpawnPoint(0).point;
+        victim->Teleport(place);
+        run(30);
+        helper->GiveDefib();
+        helper->GiveFlare();
+        victim->Kill();
+        const vec3_t body = victim->GetOrigin();
+        helper->Teleport(body + vec3_t(0.5f, 0.0f, 0.5f)); // so close, the direction does not matter
+        run(120);
+        const CClientHUD& hud = game.worldcl.m_hud;
+        CHECK(hud.defib == 1 && hud.throwables[THROW_FLARE] == 1 && hud.revive == 0 && hud.downtime == 0);
+        CHECK(second.world.m_hud.downtime >= 17 && second.world.m_hud.downtime <= 20 && second.world.m_hud.health == 0);
+        CHECK(fabsf(victim->GetOrigin().x - body.x) < 0.1f && fabsf(victim->GetOrigin().z - body.z) < 0.1f);
+        for(const CScoreboard::entry_t& entry : game.worldcl.m_scoreboard.m_entries)
+        {
+            CHECK(entry.items == (entry.name == "Anna" ? CScoreboard::ENTRY_FLARE | CScoreboard::ENTRY_DEFIB : 0));
+            CHECK((entry.downtime > 0) == (entry.name == "Bert"));
+        }
+        second.client.TakeMessages();
+        CLynxSys::SetKeyState(8 /* SDL_SCANCODE_E */, true);
+        run(80);
+        CHECK(hud.revive > 10 && hud.revive < 100 && second.world.m_hud.revive > 10);
+        run(110);
+        CLynxSys::ReleaseAllKeys();
+        CHECK(!victim->IsDead() && hud.defib == 0);
+        run(50);
+        CHECK(hud.revive == 0 && second.world.m_hud.revive == 0 && second.world.m_hud.downtime == 0 && second.world.m_hud.health == 50);
+        std::string text;
+        for(const std::string& line : second.client.TakeMessages())
+            text += line + "\n";
+        CHECK(text.find("Anna has revived Bert") != std::string::npos);
+
+        // Everybody can read who has found something, but only once and not for ammo
+        game.client.TakeMessages();
+        helper->Teleport(place + vec3_t(0.0f, 60.0f, 0.0f)); // out of reach
+        for(int i=0;i<2;i++)
+            for(const item_type_t type : { ITEM_WEAPON, ITEM_DEFIB, ITEM_AMMO })
+            {
+                CGameObjItem* item = new CGameObjItem(&game.worldsv, type, type == ITEM_WEAPON ? WEAPON_SHOTGUN : WEAPON_NONE);
+                item->SetOrigin(victim->GetOrigin() - vec3_t(0.0f, 1.4f, 0.0f));
+                game.worldsv.AddObj(item);
+            }
+        run(30);
+        std::string finder, other;
+        for(const std::string& line : second.client.TakeMessages())
+            finder += line + "\n";
+        for(const std::string& line : game.client.TakeMessages())
+            other += line + "\n";
+        CHECK(victim->HasDefib() && victim->HasWeapon(WEAPON_SHOTGUN));
+        CHECK(std::count(finder.begin(), finder.end(), '\n') == 2 && finder.find("You have found a Shotgun\n") != std::string::npos);
+        CHECK(std::count(other.begin(), other.end(), '\n') == 2 && other.find("Bert picked up a Shotgun\n") != std::string::npos);
+        CHECK(other.find("Bert picked up a defibrillator\n") != std::string::npos);
+    }
+    CLynx::cfg.AddLine("playername \"Player\"");
 }
 
 int main(int argc, char** argv)
@@ -4886,6 +5230,8 @@ int main(int argc, char** argv)
         { "ZombieSizes", TestZombieSizes },
         { "DoubleShotgun", TestDoubleShotgun },
         { "Throwables", TestThrowables },
+        { "Flare", TestFlare },
+        { "Revive", TestRevive },
         { "WallShots", TestWallShots },
         { "Waves", TestWaves },
         { "Ammo", TestAmmo },

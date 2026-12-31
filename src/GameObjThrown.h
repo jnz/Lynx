@@ -45,6 +45,32 @@ private:
     void             Break(const vec3_t& location);
 };
 
+/// It burns for some seconds with a bright light. Zombies run away from it, but it hurts
+/// nobody. See CGameObjZombie::UpdateFear
+class CGameObjFlare :
+    public CGameObjProjectile
+{
+public:
+    CGameObjFlare(CWorld* world);
+
+    virtual void     OnHitWall(const vec3_t& location, const vec3_t& normal);
+    virtual void     OnHitObj(const vec3_t& location, CGameObj* obj);
+    virtual void     Fly(const float dt);
+    virtual float    GetBounce() const { return 0.3f; }
+    virtual float    GetGravityScale() const { return CGameObjGrenade::THROW_GRAVITY; }
+
+    /// Is there still light?
+    bool             IsBurning();
+
+    static float     GetThrowSpeed() { return 42.0f; } ///< m/s
+    static float     GetFearRadius() { return 14.0f; } ///< m, no zombie wants to be closer
+    static uint32_t  GetBurnTime() { return 8000; } ///< ms
+
+private:
+    uint32_t         m_burnend; ///< leveltime
+    bool             m_landed;  ///< it has touched the level
+};
+
 // Burning floor. Zombies catch fire, players only get hurt as long as they are
 // in it.
 class CGameObjFire :

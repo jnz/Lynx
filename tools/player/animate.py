@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Movements of the players: model/player/{idle,run,idlepistol,runpistol}.md5anim
+"""Movements of the players: model/player/{idle,run,idlepistol,runpistol,death}.md5anim
 
 The weapon does not turn with the body: the renderer draws it at the joint handR,
 straight forward. So both hands are placed first, where they are on the weapons of
@@ -106,3 +106,4 @@ for name, clip, time, fps, speed in (('idle', ready, 4.0, 12, 0), ('run', runnin
         write(name + ('pistol' if pistol else ''), f, time, fps, speed=speed)
         poses = [f(time*i/20) for i in range(20)]
         print('   arms stretched to %.2f, forearms twisted up to %.0f degrees' % (max(p.reach for p in poses), max(p.twist for p in poses)))
+write('death', z.death, z.DEATH, 24, loop=False) # the same fall as the zombies, without a weapon

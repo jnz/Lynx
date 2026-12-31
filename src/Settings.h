@@ -18,6 +18,8 @@ typedef enum
     ACTION_SCORES,
     ACTION_CHAT,
     ACTION_THROW1, // the order of throw_type_t
+    ACTION_THROW2,
+    ACTION_USE,    // hold it to revive somebody
     ACTION_WEAPON1, // the order of weapon_type_t
     ACTION_WEAPON8 = ACTION_WEAPON1 + 7,
     ACTION_SIDEARM, // pistol and back

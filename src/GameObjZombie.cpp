@@ -3,6 +3,7 @@
 #include "NavGrid.h"
 #include "GameLogic.h"
 #include "GameObjPlayer.h"
+#include "GameObjThrown.h"
 #include "ParticleSystemFire.h"
 
 struct monster_t
@@ -43,6 +44,7 @@ static const monster_t g_monster_table[] =
 #define PUSH_ALIVE          0.65f   // part of the speed of a dead one
 #define STAGGER_TIME        180     // ms
 #define GIB_SPEED           16.0f   // of a body that is torn apart, explosion
+#define ATTACK_DIST         6.5f    // m
 #define ATTACK_DELAY        500     // ms until the first hit. Gives the player a chance to escape
 #define ATTACK_INTERVAL     1000    // ms between two hits
 
@@ -93,6 +95,7 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(wo
     m_burnend = 0;
     m_nextburn = 0;
     m_burnowner = 0;
+    m_fearend = 0;
     SetAnimation(ANIMATION_IDLE);
     m_think.AddFunc(new CThinkFuncZombie(GetWorld()->GetLeveltime() + 50, GetWorld(), this));
     currenttarget = -1;
@@ -227,6 +230,93 @@ void CGameObjZombie::DealDamage(int damage,
     }
 }
 
+void CGameObjZombie::Repel(const vec3_t& vel, const uint32_t time)
+{
+    if(GetHealth() <= 0)
+        return;
+    const uint32_t now = GetWorld()->GetLeveltime();
+    m_jumping = false;
+    SetVel(vel);
+    StopAttack();
+    m_staggerend = now + time/2;
+    m_fearend = now + time;
+}
+
+bool CGameObjZombie::UpdateFear(const uint32_t leveltime)
+{
+    static const float RIM = 3.0f; // they are waiting here
+    const vec3_t pos = GetOrigin();
+    const float radius = CGameObjFlare::GetFearRadius();
+    CGameObjFlare* flare = NULL;
+    vec3_t away;
+    float dist = radius + RIM;
+    for(CObj* obj : GetWorld()->GetNearObj(pos, 2.0f*radius, GetID(), GAME_OBJ_TYPE_PROJECTILE))
+    {
+        CGameObjFlare* other = dynamic_cast<CGameObjFlare*>((CGameObj*)obj);
+        if(!other || !other->IsBurning())
+            continue;
+        vec3_t diff = pos - other->GetOrigin();
+        const float height = fabsf(diff.y);
+        diff.y = 0.0f;
+        if(diff.Abs() >= dist || height > radius || !GetWorld()->IsVisible(other->GetOrigin() + vec3_t(0.0f, 0.5f, 0.0f), pos))
+            continue;
+        dist = diff.Abs();
+        away = diff;
+        flare = other;
+    }
+
+    const auto wait = [&]() {
+        SetVel(vec3_t(0.0f, GetVel().y, 0.0f) + GetSeparation());
+        SetAnimation(ANIMATION_IDLE);
+        StopAttack();
+        m_lastmoved = leveltime; // it is not lost, see IsHelpless
+        return true;
+    };
+    if(!flare)
+        return leveltime < m_fearend ? wait() : false;
+    if(dist >= radius)
+    {
+        const CGameObj* target = (CGameObj*)GetWorld()->GetObj(currenttarget);
+        const vec3_t way = target ? target->GetOrigin() - pos : vec3_t::origin;
+        if(!target || way*away >= 0.0f || way.AbsSquared() <= ATTACK_DIST*ATTACK_DIST)
+            return false; // somebody outside of the light has bad luck
+        SetRot(quaternion_t(GetRot(), TurnTo(flare->GetOrigin()), 0.5f));
+        return wait();
+    }
+
+    m_fearend = leveltime + 500 + rand()%700;
+    // Straight away from the light, or where the most space is
+    const float angle = dist > 0.1f ? atan2f(away.x, away.z) : 2.4f*GetID();
+    vec3_t best;
+    float bestspace = 0.0f;
+    for(const float turn : { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f })
+    {
+        const vec3_t dir(sinf(angle + turn), 0.0f, cosf(angle + turn));
+        bsp_sphere_trace_t trace;
+        trace.start = pos + vec3_t(0.0f, CWorld::StepHeight(), 0.0f);
+        trace.dir = dir*8.0f;
+        trace.radius = 0.7f*GetRadius();
+        GetWorld()->GetBSP()->TraceSphere(&trace);
+        const float space = std::max(0.0f, std::min(trace.f, 1.0f))*(0.4f + 0.6f*cosf(turn));
+        if(space > bestspace + 0.02f)
+        {
+            bestspace = space;
+            best = dir;
+        }
+    }
+    if(bestspace < 0.12f) // in a corner
+    {
+        SetRot(quaternion_t(GetRot(), TurnTo(flare->GetOrigin()), 0.5f));
+        return wait();
+    }
+    SetRot(quaternion_t(GetRot(), TurnTo(pos + best*5.0f), 0.6f));
+    SetVel(best*(1.15f*GetSpeed()) + GetSeparation() + vec3_t(0.0f, GetVel().y, 0.0f));
+    SetAnimation(ANIMATION_RUN);
+    StopAttack();
+    m_lastmoved = leveltime;
+    return true;
+}
+
 void CGameObjZombie::Ignite(const int owner)
 {
     if(GetHealth() <= 0)
@@ -319,11 +409,19 @@ vec3_t CGameObjZombie::GetSeparation()
     return push;
 }
 
+// Nobody wants to eat the ones who are lying on the floor
+static std::vector<CObj*> GetLivingPlayers(const CWorld* world, const vec3_t& pos, const float radius, const int exclude)
+{
+    std::vector<CObj*> players = world->GetNearObj(pos, radius, exclude, GAME_OBJ_TYPE_PLAYER);
+    players.erase(std::remove_if(players.begin(), players.end(), [](const CObj* obj) { return ((const CGameObj*)obj)->GetHealth() <= 0; }), players.end());
+    return players;
+}
+
 void CGameObjZombie::FindVictim()
 {
     CObj* victim;
     const std::vector<CObj*> objlist =
-        GetWorld()->GetNearObj(GetOrigin(), m_nav ? 1e6f : 50.0f, GetID(), GAME_OBJ_TYPE_PLAYER);
+        GetLivingPlayers(GetWorld(), GetOrigin(), m_nav ? 1e6f : 50.0f, GetID());
     if(m_nav && objlist.size() > 0) // a horde: always the nearest player
     {
         const vec3_t pos = GetOrigin();
@@ -528,13 +626,19 @@ bool CThinkFuncZombie::DoThink(uint32_t leveltime)
         return false;
     }
 
+    if(zombie->UpdateFear(leveltime))
+    {
+        SetThinktime(leveltime + 40 + rand()%60);
+        return false;
+    }
+
     if(rand()%30 == 0)
         zombie->ChangeVictim(); // maybe someone else is nearer now
 
     vec3_t dir = target->GetOrigin() - GetObj()->GetOrigin();
 
     SetThinktime(leveltime + 50+rand()%100);
-    const bool inrange = dir.AbsSquared() <= 42.0f;
+    const bool inrange = dir.AbsSquared() <= ATTACK_DIST*ATTACK_DIST;
     quaternion_t qTo = zombie->TurnTo(inrange ? target->GetOrigin() : zombie->GetWayTo(target));
     quaternion_t qFrom = zombie->GetRot();
 

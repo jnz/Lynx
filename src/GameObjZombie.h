@@ -70,6 +70,12 @@ public:
     /// Has to be called regularly. true: no movement for some seconds
     bool            IsHelpless(const uint32_t leveltime);
 
+    /// Zombies are afraid of a burning flare: they run away, wait where the light ends, and don't
+    /// attack as long as they are in it. true: it has decided what to do now
+    bool            UpdateFear(const uint32_t leveltime);
+    /// Throw it back, without damage. It needs the time in ms to recover
+    void            Repel(const vec3_t& vel, const uint32_t time);
+
     /// Set it on fire. owner: the player who gets the points
     void            Ignite(const int owner);
     /// See Ignite
@@ -115,6 +121,7 @@ private:
     uint32_t        m_burnend; ///< leveltime, 0 = it is not burning
     uint32_t        m_nextburn; ///< leveltime of the next damage
     int             m_burnowner;
+    uint32_t        m_fearend; ///< leveltime, it does not come back at once
     /// Jump to the next node of the grid
     void            StartJump(const CNavGrid::step_t& next);
 };

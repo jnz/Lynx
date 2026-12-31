@@ -85,6 +85,9 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"rocket/rocket.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
     {"grenade/grenade.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
     {"molotov/molotov.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"flare/flare.md5mesh"            , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"aed/aed.md5mesh"                , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"defib/defib.md5mesh"            , LYNX_RESOURCE_TYPE_MD5}   ,
     {"weapon/pistol.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
     {"weapon/pistol_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
     {"weapon/pistol_in.ogg"           , LYNX_RESOURCE_TYPE_SOUND} ,
@@ -123,6 +126,9 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"bounce2.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
     {"molotov.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
     {"fire.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"flare.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"defib.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"shock.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"firerain.ogg"                    , LYNX_RESOURCE_TYPE_SOUND} ,
     {"rain.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
     {"gib1.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
@@ -377,7 +383,10 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
         {
             // set player animation to run, if horizontal speed is > 0
             const bool pistol = obj->GetWeaponType() == WEAPON_PISTOL;
-            if((obj->GetVel().x*obj->GetVel().x + obj->GetVel().z*obj->GetVel().z) > 0.25f)
+            ((CGameObjPlayer*)obj)->UpdateDown();
+            if(obj->GetHealth() <= 0)
+                obj->SetAnimation(ANIMATION_DEATH);
+            else if((obj->GetVel().x*obj->GetVel().x + obj->GetVel().z*obj->GetVel().z) > 0.25f)
                 obj->SetAnimation(pistol ? ANIMATION_RUN_PISTOL : ANIMATION_RUN);
             else
                 obj->SetAnimation(pistol ? ANIMATION_IDLE_PISTOL : ANIMATION_IDLE);
@@ -386,7 +395,8 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
             if(client) // safety check: maybe the object is associated with an invalid client id
             {
                 ProcessClientCmds((CGameObjPlayer*)obj, client);
-                ClientMouse(obj, client->lat, client->lon);
+                if(!((CGameObjPlayer*)obj)->IsDown()) // only the head can turn
+                    ClientMouse(obj, client->lat, client->lon);
                 std::vector<std::string> commands;
                 commands.swap(client->commands);
                 for(const std::string& line : commands)
@@ -669,6 +679,24 @@ void CGameZombie::OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const
     GetServer()->Print(NULL, killer->name + " killed " + (teammate ? "teammate " : "") + client->name + suffix);
 }
 
+void CGameZombie::OnPlayerRevived(CGameObjPlayer* player, CGameObjPlayer* helper)
+{
+    if(player->GetClient() && helper->GetClient())
+        GetServer()->Print(NULL, helper->GetClient()->name + " has revived " + player->GetClient()->name);
+}
+
+void CGameZombie::PrintPickup(CGameObjPlayer* player, const std::string& what, const std::string& hint)
+{
+    CClientInfo* finder = player->GetClient();
+    if(!finder)
+        return;
+    for(CLIENTITER iter=GetServer()->GetClientBegin();iter!=GetServer()->GetClientEnd();iter++)
+    {
+        CClientInfo* client = (*iter).second;
+        GetServer()->Print(client, client == finder ? "You have found " + what + hint : finder->name + " picked up " + what);
+    }
+}
+
 void CGameZombie::RestartGame()
 {
     m_sessions.clear();
@@ -738,10 +766,14 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         // the same keys, and the world on the screen goes on.
         const uint32_t age = now - client->inputtime;
         if(age > INPUT_TIMEOUT)
+        {
             client->firing = false;
+            clientobj->CmdUse(false);
+        }
         if(client->inputrendertime != 0)
             client->rendertime = client->inputrendertime + age;
         clientobj->CmdFire(client->firing);
+        clientobj->UpdateRevive();
         return;
     }
 
@@ -751,6 +783,7 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         bool bFire = false;
         bool bZoom = false;
         bool bClick = false;
+        bool bUse = false;
         bool bThrow[THROW_COUNT] = {};
 
         // Calculate real view direction of the player.
@@ -775,6 +808,8 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
                 bClick = true;
             else if(cmd == "+zoom")
                 bZoom = true;
+            else if(cmd == CMD_USE)
+                bUse = true;
             else if(cmd == "reload")
                 clientobj->CmdReload();
             else if(cmd == CMD_SIDEARM)
@@ -796,8 +831,10 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         clientobj->CmdFire(bFire, bClick);
         for(int k=0;k<THROW_COUNT;k++)
             clientobj->CmdThrow((throw_type_t)k, bThrow[k]);
+        clientobj->CmdUse(bUse);
         client->firing = bFire;
     }
+    clientobj->UpdateRevive();
     client->inputs.clear();
 }
 
@@ -918,7 +955,7 @@ void CGameZombie::UpdateWaves()
         break;
     }
 
-    UpdateItems(alive, (int)players.size());
+    UpdateItems(alive, players);
 
     // Nobody wants to search for the last zombie: if it does not find a way to
     // the players, it gets another place.
@@ -955,7 +992,7 @@ void CGameZombie::UpdateWaves()
     }
 }
 
-void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const int players)
+void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const std::vector<CGameObjPlayer*>& players)
 {
     if(alive.empty())
         return;
@@ -978,16 +1015,19 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const i
             lost &= (player->GetOrigin() - item->GetOrigin()).AbsSquared() > ITEM_LOST_DIST*ITEM_LOST_DIST;
             if(owner || !item->IsTouching(player))
                 continue;
-            const bool isnew = type == ITEM_WEAPON && !player->HasWeapon(weapon);
-            if(!(type == ITEM_AMMO ? player->GiveAmmo() : type == ITEM_HEALTH ? player->GiveHealth() : player->GiveWeapon(weapon)))
+            if(!(type == ITEM_AMMO ? player->GiveAmmo(item->m_ammo) : type == ITEM_HEALTH ? player->GiveHealth() :
+                 type == ITEM_FLARE ? player->GiveFlare() : type == ITEM_DEFIB ? player->GiveDefib() : player->GiveWeapon(weapon)))
                 continue;
             owner = player;
-            if(isnew)
+            if(type == ITEM_FLARE)
+                PrintPickup(player, "a flare", ": zombies are afraid of it");
+            else if(type == ITEM_DEFIB)
+                PrintPickup(player, "a defibrillator", ": revive a dead player with it");
+            if(type == ITEM_WEAPON)
             {
                 if(pause) // not in the middle of a fight
                     player->ActivateWeapon(weapon);
-                if(player->GetClient())
-                    GetServer()->Print(player->GetClient(), std::string("You have found a weapon: ") + weapon_t::Get(weapon)->name);
+                PrintPickup(player, std::string(weapon == WEAPON_MP5 ? "an " : "a ") + weapon_t::Get(weapon)->name, "");
             }
         }
         if(!owner && !lost)
@@ -999,6 +1039,13 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const i
             owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : "ammo.ogg"), 200);
         else
             m_newitems[type]++;
+        // The rest in the box is for the others, also for those who are dead at the moment
+        if(owner && type == ITEM_AMMO && std::any_of(players.begin(), players.end(), [&](const CGameObjPlayer* player) {
+               return player != owner && player->IsUseful(item->m_ammo); }))
+        {
+            iter++;
+            continue;
+        }
         GetWorld()->DelObj(item->GetID());
         iter = items.erase(iter);
     }
@@ -1006,13 +1053,18 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const i
     if(!pause)
         return;
     if(m_restock)
-        Restock(alive, items, players);
+        Restock(alive, items, (int)players.size());
     m_restock = false;
     for(int i=0;i<ITEM_COUNT;i++)
     {
         if(m_newitems[i] < 1 || now < m_nextitem[i])
             continue;
         const weapon_type_t weapon = i == ITEM_WEAPON ? GetRandomWeapon(alive, items) : WEAPON_NONE;
+        if(i == ITEM_WEAPON && weapon == WEAPON_NONE) // everybody has everything
+        {
+            m_newitems[i] = 0;
+            continue;
+        }
         vec3_t pos;
         if(!FindItemPos(alive, items, m_itemtries[i] >= ITEM_TRIES, &pos))
         {
@@ -1047,13 +1099,21 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
         iter = items.erase(iter);
     }
 
+    // A box that is not empty yet is as good as a new one
+    for(CObj* item : items)
+        ((CGameObjItem*)item)->m_ammo.Fill();
+
     // More players need more
     const int ammoboxes = CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4);
     const int healthpacks = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2);
     const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
     const int limit[ITEM_COUNT] = { ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0,
                                     healthpacks > 0 ? healthpacks + players/2 : 0,
-                                    weapons > 0 ? weapons + players - 1 : 0 };
+                                    weapons > 0 ? weapons + players - 1 : 0,
+                                    std::max(0, CLynx::cfg.GetVarAsInt("sv_flares", 1)),
+                                    // Every second wave, and nobody needs it alone
+                                    players > 1 && CGameObjPlayer::GetDownTime() > 0 && (m_wave < 2 || m_wave % 2 == 0) ?
+                                        std::max(0, CLynx::cfg.GetVarAsInt("sv_defibs", 1)) : 0 };
     for(int i=0;i<ITEM_COUNT;i++)
     {
         const int count = (int)std::count_if(items.begin(), items.end(), [&](const CObj* item)
@@ -1079,16 +1139,18 @@ weapon_type_t CGameZombie::GetRandomWeapon(const std::vector<CGameObjPlayer*>& a
     {
         if(i == WEAPON_PISTOL || i == WEAPON_MP5) // everyone starts with them
             continue;
-        const bool wanted = std::any_of(alive.begin(), alive.end(), [i](const CGameObjPlayer* player) { return !player->HasWeapon(i); });
-        const bool there = std::any_of(items.begin(), items.end(), [i](const CObj* item) { return item->GetWeaponType() == i; });
-        const int value = (wanted ? 1 : 0) + (there ? 0 : 2);
+        const int missing = (int)std::count_if(alive.begin(), alive.end(), [i](const CGameObjPlayer* player) { return !player->HasWeapon(i); });
+        const int there = (int)std::count_if(items.begin(), items.end(), [i](const CObj* item) { return item->GetWeaponType() == i; });
+        if(missing <= there) // nobody can take it twice
+            continue;
+        const int value = there == 0 ? 1 : 0;
         if(value > best)
             candidates.clear();
         best = std::max(best, value);
         if(value == best)
             candidates.push_back((weapon_type_t)i);
     }
-    return candidates[rand()%candidates.size()];
+    return candidates.empty() ? WEAPON_NONE : candidates[rand()%candidates.size()];
 }
 
 bool CGameZombie::FindItemPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, const bool behind, vec3_t* pos) const

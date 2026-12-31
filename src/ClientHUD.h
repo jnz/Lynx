@@ -53,6 +53,11 @@ public:
     uint8_t           hurts;              ///< somebody has hurt us, see AddHurt
     uint8_t           hurtdir;            ///< where is the attacker? 256 = 360 degree around the y axis
 
+    // Help for dead players, see CGameObjPlayer::UpdateRevive
+    uint8_t           downtime;           ///< we are lying on the floor: seconds left, 0 = no
+    uint8_t           defib;              ///< bool: we have a defibrillator
+    uint8_t           revive;             ///< we are helping, or somebody helps us: 0..100, 0 = no
+
     // Zombie waves
     uint8_t           wavestate;          ///< wave_state_t
     uint8_t           wave;               ///< current wave, starts with 1
@@ -98,6 +103,9 @@ public:
     /// Weapon in the hand of the player, *model is NULL if there is none
     void        GetModel(CModelMD5** model, md5_state_t** state);
     void        Animate(float dt); ///< weapon model
+    /// The defibrillator in both hands. false: there is only the weapon
+    bool        GetDefib(CModelMD5** model, md5_state_t** state);
+    void        AnimateDefib(const float dt); ///< call it as soon as it is visible
     /// Reloading and raising the weapon have to end in time: the server has the
     /// times from the weapon table
     static float GetAnimationSpeed(const CModelMD5* model, animation_t animation, const weapon_t* weapon);
@@ -111,6 +119,8 @@ protected:
     CModelMD5*  m_model;
     md5_state_t m_model_state;
     bool        m_startreload; ///< play the reload animation as soon as the weapon is quiet
+    CModelMD5*  m_defibmodel; ///< see GetDefib, NULL = it is not in the hands
+    md5_state_t m_defib_state; ///< animation of m_defibmodel
     bool        m_known; ///< there was a packet of the server
 
 private:
