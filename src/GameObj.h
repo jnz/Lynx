@@ -28,6 +28,12 @@ public:
 
     virtual int GetType() const { return GAME_OBJ_TYPE_OBJ; }
 
+    /// Object ID of the one who is responsible for the damage of this object. For a
+    /// rocket this is the player who has fired it, and not the rocket
+    virtual int GetAttacker() const { return GetID(); }
+    /// Weapon for the message about a dead player. NULL: this is not the weapon of a player
+    virtual const char* GetWeaponName() const { return NULL; }
+
     /// <= 0: dead
     int GetHealth() const { return m_health; }
     /// Change the health, without any consequences

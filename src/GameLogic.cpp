@@ -7,6 +7,12 @@
 #define CROWD_HEIGHT        3.0f
 #define CROWD_SLOWDOWN      0.35f
 
+float CGameLogic::GetFriendlyFire()
+{
+    const float factor = CLynx::cfg.GetVarFloat("sv_friendlyfire", 0.0f)->value;
+    return factor > 0.0f ? std::min(factor, 1.0f) : 0.0f; // also for nonsense like NaN
+}
+
 CGameLogic::CGameLogic(CWorld* world, CServer* server)
 {
     m_world = world;

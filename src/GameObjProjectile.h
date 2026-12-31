@@ -29,6 +29,7 @@ public:
     // which player fired this?
     void             SetOwner(int objid) { m_owner = objid; }
     int              GetOwner() const { return m_owner; }
+    virtual int      GetAttacker() const { return m_owner; }
 
 protected:
     // Damage, particles and sound. After that, this is only a ghost

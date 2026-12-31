@@ -13,6 +13,9 @@
 #define CLIMB_SPEED     (14.0f) ///< m/s on a ladder
 #define LADDER_DIST     (0.4f)  ///< max. distance to a ladder in m
 
+class CGameObj;
+class CGameObjPlayer;
+
 /// Base class for the rules of the game, and the movement code of the players.
 ///
 /// The movement (ClientMove) is used by the client too: it moves the player at once and
@@ -50,6 +53,18 @@ public:
 
     /// false: a dead player has to wait until the game logic calls Respawn
     virtual bool IsInstantRespawn() const { return true; }
+
+    /// Friendly fire: do these two players fight together? other can be NULL: the player who
+    /// has fired e.g. a rocket has left the game
+    virtual bool IsTeammate(const CGameObjPlayer* player, const CGameObjPlayer* other) const { return false; }
+    /// Setting sv_friendlyfire: 0..1, this part of the damage is left for a teammate.
+    /// With sv_friendlyfire_reflect the attacker gets it instead
+    static float GetFriendlyFire();
+    /// A player is dead: points and messages. It is called before the player respawns.
+    /// @param victim     the player
+    /// @param dealer     see CGameObj::DealDamage, can be NULL
+    /// @param reflected  it was the own weapon, but the victim has aimed at a teammate
+    virtual void OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const bool reflected) {}
 
     /// NULL on a client
     CServer* GetServer() { return m_server; }

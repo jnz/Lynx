@@ -102,6 +102,11 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_weapons*: weapons to find in the pause, plus one for every other player
 - *sv_zombiesizes*: 1 = small and tall zombies. Tall ones have more health
 - *sv_bodies*: number of dead zombies that stay until the pause
+- *sv_friendlyfire*: damage for your teammates, 0.0 = none, 0.2 = 20 %, 1.0 = everything.
+  Your own grenades always hurt you. With *sv_waves 0* and *sv_zombies 0* everybody is an
+  enemy, and gets the full damage
+- *sv_friendlyfire_reflect*: 1 = this damage hurts the shooter instead of the teammate.
+  Both are in the menu, too (*Host a Multiplayer Game*)
 - *vsync*: 1 = no torn picture, 0 = the mouse reacts a bit faster (up to 100 frames per
   second)
 - *weaponbob*: 1 = the weapon moves with your steps, 0 = off

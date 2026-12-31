@@ -84,24 +84,14 @@ void CGameObjProjectile::DealDamageToNearbyObjs(const vec3_t& location,
         if(damage < 1.0f || !GetWorld()->IsVisible(location, hitobj->GetOrigin()))
             continue;
 
+        const int health = hitobj->GetHealth();
         hitobj->DealDamage((int)(damage+0.5f),
                            hitobj->GetOrigin(),
                            diff.Normalized()*35.0f, // away from the explosion
                            this,
                            killed_me);
-        if(player && hitobj->GetID() != player->GetID())
+        // Not for a teammate without friendly fire. The one who dies gives the points to the owner
+        if(player && hitobj->GetID() != player->GetID() && (killed_me || hitobj->GetHealth() != health))
             client->hud.hits++;
-        if(!killed_me || !player) // object is not dead or no owner, continue
-            continue;
-        if(hitobj->GetID() == player->GetID())
-        {
-            client->hud.score--; // self kill, too bad
-        }
-        else
-        {
-            // we have killed someone, we should give the
-            // original owner of the projectile some credit points
-            client->hud.score++;
-        }
     }
 }

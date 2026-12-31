@@ -18,6 +18,7 @@ public:
     virtual float    GetSplashDamageRadius() const { return 13.0f; }
     virtual float    GetDamage() const { return (float)weapon_t::Get(WEAPON_GRENADE)->damage; }
     virtual float    GetOwnerFactor() const { return 0.4f; } // it hurts, but it is not the end
+    virtual const char* GetWeaponName() const { return weapon_t::Get(WEAPON_GRENADE)->name; }
 
     static float     GetLaunchSpeed() { return 74.0f; } // m/s
     static const float THROW_GRAVITY; // the normal one is good for jumps, but nobody could throw something
@@ -53,6 +54,8 @@ public:
     CGameObjFire(CWorld* world, const vec3_t& location, const int owner);
 
     void             Burn(); // hurt everybody who is in it
+    virtual int      GetAttacker() const { return m_owner; }
+    virtual const char* GetWeaponName() const { return "Molotov"; }
     bool             IsInside(const CObj* obj) const;
     const std::vector<vec3_t>& GetFlames() const { return m_flames; }
 

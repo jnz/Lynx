@@ -10,6 +10,7 @@
 #include "Draw.h"
 #include "Settings.h"
 #include "ClientHUD.h"
+#include "GameLogic.h"
 
 //-Menu Global Stuff----------------------------------------------------
 
@@ -29,6 +30,10 @@
 #define LABEL_SIZE       62.0f
 #define BUTTON_HEIGHT    96.0f // of a label in the main menu, with some space around the text
 #define SETTING_COLUMN   250.0f // the values are here
+
+// Label and variable in the host menu
+static const char* const FRIENDLYFIRE_ITEM[] = { "Friendly fire", "sv_friendlyfire" };
+static const char* const REFLECT_ITEM[] = { "Reflect damage", "sv_friendlyfire_reflect" };
 
 enum
 {
@@ -107,6 +112,13 @@ void CMenu::ChangeOption(const int step)
         }
         else if(name == "fov")
             CSettings::Set(name, std::to_string(std::max(FOV_MIN, std::min(CClientHUD::GetFOVSetting() + 5*step, FOV_MAX))));
+        else if(name == "sv_friendlyfire")
+        {
+            char value[32];
+            const int percent = (int)(100.0f*CGameLogic::GetFriendlyFire() + 0.5f);
+            snprintf(value, sizeof(value), "%.1f", 0.1f*std::max(0, std::min(percent/10 + step, 10)));
+            CSettings::Set(name, value);
+        }
         else if(name == "blood")
             CSettings::Set(name, std::to_string((CSettings::GetBlood() + step + 3) % 3));
         else if(name != "playername") // on or off
@@ -138,6 +150,11 @@ std::string CMenu::GetSettingText(const menu_item_t& item) const
         return "< " + std::to_string(GetPercent(item.fieldid, 80)) + " % >";
     if(item.fieldid == "fov")
         return "< " + std::to_string(CClientHUD::GetFOVSetting()) + " >";
+    if(item.fieldid == "sv_friendlyfire")
+    {
+        const int percent = (int)(100.0f*CGameLogic::GetFriendlyFire() + 0.5f);
+        return percent > 0 ? "< " + std::to_string(percent) + " % >" : "< off >";
+    }
     if(item.fieldid == "blood")
     {
         static const char* names[] = { "< none >", "< reduced >", "< normal >" };
@@ -353,6 +370,13 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
                 (menu2_serveraddr.height - TEXT_SIZE)/2,
                 "level"));
                 y += menu2_serveraddr.height * scaleheight;
+    for(const char* const* setting : { FRIENDLYFIRE_ITEM, REFLECT_ITEM })
+    {
+        menu1_host.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CHANGE, x, y, 35.0f, setting[0], setting[1]));
+        menu1_host.items.back().textoffset_x = SETTING_COLUMN;
+        y += 35.0f;
+    }
+    y += 6.0f;
     menu1_host.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_START_SERVER_AND_CLIENT, x, y, BUTTON_HEIGHT, "Start Server")); y += BUTTON_HEIGHT * scaleheight;
     menu1_host.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return"));
 

@@ -274,6 +274,8 @@ void CGameZombie::Notify(EventNewClientConnected e)
     e.client->hud.score = session.score;
     e.client->hud.headshots = session.headshots;
     e.client->deaths = session.deaths;
+    e.client->zombiekills = session.zombiekills;
+    e.client->playerkills = session.playerkills;
     // A lost connection is not a way to come back to life
     const bool samewave = m_wavestate != WAVE_OFF && m_wavestate != WAVE_PAUSE && session.wave == m_wave;
     if(session.player.health > 0 || samewave)
@@ -288,7 +290,8 @@ void CGameZombie::Notify(EventClientDisconnected e)
     assert(player->GetType() == GAME_OBJ_TYPE_PLAYER);
     if(!e.client->clientid.empty())
         m_sessions[e.client->clientid] = { GetWorld()->GetLeveltime(), m_wave, player->GetState(),
-                                           e.client->hud.score, e.client->hud.headshots, e.client->deaths };
+                                           e.client->hud.score, e.client->hud.headshots, e.client->deaths,
+                                           e.client->zombiekills, e.client->playerkills };
     player->SetClientID(this, -1);
     GetWorld()->DelObj(e.client->m_obj);
     e.client->m_obj = 0;
@@ -628,6 +631,44 @@ void CGameZombie::ProcessAdminCommand(CClientInfo* client, const std::string& cm
     }
 }
 
+bool CGameZombie::IsTeammate(const CGameObjPlayer* player, const CGameObjPlayer* other) const
+{
+    return m_wavestate != WAVE_OFF || CLynx::cfg.GetVarAsInt("sv_zombies", 10) > 0;
+}
+
+void CGameZombie::OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const bool reflected)
+{
+    CClientInfo* client = victim->GetClient();
+    if(!client)
+        return;
+    const char* weapon = dealer ? dealer->GetWeaponName() : NULL;
+    if(!weapon)
+    {
+        const bool zombie = dealer && dealer->GetType() == GAME_OBJ_TYPE_ZOMBIE;
+        GetServer()->Print(NULL, client->name + (zombie ? " was killed by a zombie" : " has died"));
+        return;
+    }
+    const std::string suffix = std::string(" (") + weapon + ")";
+    if(dealer->GetAttacker() == victim->GetID())
+    {
+        client->hud.score--; // too bad
+        GetServer()->Print(NULL, client->name + (reflected ? " was killed by reflected friendly fire" : " has killed themselves") + suffix);
+        return;
+    }
+    CGameObjPlayer* attacker = CGameObjPlayer::Find(GetWorld(), dealer->GetAttacker());
+    CClientInfo* killer = attacker ? attacker->GetClient() : NULL;
+    if(!killer) // e.g. the grenade of somebody who has left
+    {
+        GetServer()->Print(NULL, client->name + " has died" + suffix);
+        return;
+    }
+    const bool teammate = IsTeammate(victim, attacker);
+    killer->playerkills++;
+    if(!teammate) // no points for a friend
+        killer->hud.score++;
+    GetServer()->Print(NULL, killer->name + " killed " + (teammate ? "teammate " : "") + client->name + suffix);
+}
+
 void CGameZombie::RestartGame()
 {
     m_sessions.clear();
@@ -645,6 +686,8 @@ void CGameZombie::RestartGame()
             player->GetClient()->hud.score = 0;
             player->GetClient()->hud.headshots = 0;
             player->GetClient()->deaths = 0;
+            player->GetClient()->zombiekills = 0;
+            player->GetClient()->playerkills = 0;
         }
     }
     m_wave = 0;

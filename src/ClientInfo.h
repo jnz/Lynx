@@ -39,6 +39,8 @@ public:
         inputrendertime = 0;
         firing        = false;
         deaths        = 0;
+        zombiekills   = 0;
+        playerkills   = 0;
         name          = "unnamed";
         got_challenge = false;
         disconnected  = false;
@@ -72,6 +74,8 @@ public:
     CMoveCheck  movecheck;     ///< Is the movement of the client possible?
     CClientHUD  hud; ///< sent with every snapshot
     int         deaths;        ///< for the scoreboard
+    int         zombiekills;   ///< for the scoreboard
+    int         playerkills;   ///< for the scoreboard, teammates too
     std::string name;          ///< human readable name
     float       lat, lon;      ///< mouse lat and lon
     uint32_t    rendertime;    ///< see client_input_t

@@ -19,6 +19,9 @@ public:
         std::string name;
         int16_t     score;
         uint16_t    deaths;
+        uint16_t    zombies;   // killed zombies
+        uint16_t    players;   // killed players, teammates too
+        uint16_t    headshots;
         int8_t      health; // 0 = dead
         uint16_t    ping;   // ms
     };

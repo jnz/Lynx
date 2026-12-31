@@ -25,6 +25,7 @@ CGameObjPlayer::CGameObjPlayer(CWorld* world) : CGameObj(world)
         m_throwdone[i] = false;
 
     m_clientid = -1;
+    m_reflected = false;
     m_gamelogic = NULL;
     m_weapon = WEAPON_NONE;
     m_godmode = false;
@@ -446,9 +447,12 @@ void CGameObjPlayer::FireBullets()
     {
         CGameObj* obj = (CGameObj*)GetWorld()->GetObj(hit.objid);
         bool killed = false;
+        const int health = obj->GetHealth();
         const vec3_t point = obj->ToWorld(hit.point); // it has moved since then
         obj->DealBulletDamage((int)(hit.damage + 0.5f), point, hit.dir, this, killed, hit.bullets, hit.headshot,
                               weapon->push*sqrtf((float)hit.bullets/weapon->bullets), weapon->splatter);
+        if(obj->GetType() == GAME_OBJ_TYPE_PLAYER && !killed && obj->GetHealth() == health)
+            continue; // no friendly fire
         if(!killed && hit.legdamage > 0.0f)
             obj->HurtLegs((int)(hit.legdamage + 0.5f));
         if(weapon->retroblood)
@@ -458,8 +462,6 @@ void CGameObjPlayer::FireBullets()
         client->hud.hits++;
         if(hit.headshot)
             client->hud.headshots++;
-        if(killed)
-            client->hud.score++;
     }
 }
 
@@ -538,12 +540,48 @@ void CGameObjPlayer::CmdThrow(const throw_type_t type, const bool active)
     UpdateHUD();
 }
 
-void CGameObjPlayer::AddScore(CWorld* world, const int playerid, const int score)
+CGameObjPlayer* CGameObjPlayer::Find(CWorld* world, const int objid)
 {
-    CGameObjPlayer* player = (CGameObjPlayer*)world->GetObj(playerid);
-    CClientInfo* client = player && player->GetType() == GAME_OBJ_TYPE_PLAYER ? player->GetClient() : NULL;
-    if(client)
-        client->hud.score += score;
+    CGameObj* obj = (CGameObj*)world->GetObj(objid);
+    return obj && obj->GetType() == GAME_OBJ_TYPE_PLAYER ? (CGameObjPlayer*)obj : NULL;
+}
+
+void CGameObjPlayer::AddZombieKill(CWorld* world, const int playerid)
+{
+    CGameObjPlayer* player = Find(world, playerid);
+    CClientInfo* client = player ? player->GetClient() : NULL;
+    if(!client)
+        return;
+    client->hud.score++;
+    client->zombiekills++;
+}
+
+const char* CGameObjPlayer::GetWeaponName() const
+{
+    return GetWeapon()->name;
+}
+
+bool CGameObjPlayer::CheckFriendlyFire(int* damage, const vec3_t& dir, CGameObj* dealer)
+{
+    if(!m_gamelogic || !dealer || !dealer->GetWeaponName() || dealer->GetAttacker() == GetID())
+        return true;
+    CGameObjPlayer* attacker = Find(GetWorld(), dealer->GetAttacker()); // NULL: has left the game
+    if(!m_gamelogic->IsTeammate(this, attacker))
+        return true;
+
+    *damage = (int)(*damage*CGameLogic::GetFriendlyFire() + 0.5f);
+    if(*damage < 1)
+        return false;
+    if(!CLynx::cfg.GetVarAsInt("sv_friendlyfire_reflect", 0))
+        return true;
+    if(attacker)
+    {
+        bool killed;
+        attacker->m_reflected = true;
+        attacker->DealDamage(*damage, attacker->GetOrigin(), -dir, dealer, killed);
+        attacker->m_reflected = false;
+    }
+    return false;
 }
 
 void CGameObjPlayer::Respawn(const vec3_t& location,
@@ -577,6 +615,8 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
     killed_me = false;
     if(IsDead() || (m_godmode && CLynx::cfg.GetVarAsInt("sv_cheats", 0)))
         return;
+    if(!CheckFriendlyFire(&damage, dir, dealer))
+        return;
 
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
 
@@ -594,6 +634,8 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
         CClientInfo* client = GetClient();
         if(client)
             client->deaths++;
+        if(m_gamelogic)
+            m_gamelogic->OnPlayerKilled(this, dealer, m_reflected);
         SpawnGibs(GetOrigin(), dir, 9);
         if(m_gamelogic && !m_gamelogic->IsInstantRespawn())
             Die();

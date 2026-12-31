@@ -574,6 +574,9 @@ void CServer::SendScoreboard()
         entry.name = client->name.substr(0, MAX_CLIENT_NAME_LEN);
         entry.score = client->hud.score;
         entry.deaths = (uint16_t)std::min(client->deaths, 0xffff);
+        entry.zombies = (uint16_t)std::min(client->zombiekills, 0xffff);
+        entry.players = (uint16_t)std::min(client->playerkills, 0xffff);
+        entry.headshots = client->hud.headshots;
         entry.health = client->hud.health;
         entry.ping = (uint16_t)std::min(client->GetPeer()->roundTripTime, (enet_uint32)0xffff);
         board.m_entries.push_back(entry);

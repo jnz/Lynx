@@ -99,8 +99,11 @@ public:
     int             GetReserve() const { return m_reserve[m_weapon]; } ///< -1 = unlimited
     /// Not able to shoot
     bool            IsReloading() const { return m_reloadend != 0; }
-    /// Points for a player that might be gone already
-    static void     AddScore(CWorld* world, const int playerid, const int score);
+    /// Player with this object ID. NULL: it has left the game, or this is something else
+    static CGameObjPlayer* Find(CWorld* world, const int objid);
+    /// Points for somebody who has killed a zombie. Nothing happens, if this is not a player
+    static void     AddZombieKill(CWorld* world, const int playerid);
+    virtual const char* GetWeaponName() const;
     /// Move the player to another place, without the collision test
     void            Teleport(const vec3_t& location);
 
@@ -142,6 +145,10 @@ private:
     int             m_reloadsounds; ///< how many sounds of this reload have been played
     bool            m_zoom;         ///< is the player aiming or looking through the scope?
     quaternion_t    m_lookdir; ///< see SetLookDir
+
+    /// Damage of a teammate: less, none, or it goes back. false: this player is not hurt
+    bool            CheckFriendlyFire(int* damage, const vec3_t& dir, CGameObj* dealer);
+    bool            m_reflected;   ///< see CGameLogic::OnPlayerKilled
 
     int             m_clientid;
     CGameLogic*     m_gamelogic;

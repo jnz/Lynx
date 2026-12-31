@@ -186,7 +186,5 @@ void CGameObjFire::Burn()
         }
         bool killed = false;
         ((CGameObj*)obj)->DealDamage(FIRE_PLAYER_DAMAGE, obj->GetOrigin(), vec3_t(0.0f, 1.0f, 0.0f), this, killed);
-        if(killed)
-            CGameObjPlayer::AddScore(GetWorld(), m_owner, obj->GetID() == m_owner ? -1 : 1);
     }
 }

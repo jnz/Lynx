@@ -1538,34 +1538,33 @@ void CRenderer::DrawScoreboard(const float top, const float size)
     const CClientHUD& hud = m_world->m_hud;
     const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.62f, 0.62f, 0.62f), red(1.0f, 0.3f, 0.22f), gold(1.0f, 0.8f, 0.35f);
     const float line = 1.15f*size, border = 0.6f*size;
-    const float width = std::min(20.0f*size, m_width - 2.0f*border);
+    const float width = std::min(29.0f*size, m_width - 2.0f*border);
     const float x = 0.5f*(m_width - width), right = x + width - border;
     char text[64];
 
     // The numbers are aligned to the right, this is the right side of the columns
-    const float columns[4] = { right - 9.0f*size, right - 6.0f*size, right - 3.0f*size, right };
+    static const int COLUMNS = 6;
+    static const struct { const char* title; float pos; } columns[COLUMNS] = {
+        { "Zombies", 17.6f }, { "Players", 14.0f }, { "Headshots", 9.2f }, { "Deaths", 5.9f }, { "Health", 2.6f }, { "Ping", 0.0f } };
     const auto draw = [&](const int column, const float y, const std::string& str, const vec3_t& color)
     {
-        m_font.DrawGL(columns[column] - m_font.GetWidth(str, size), y, size, str, color);
+        m_font.DrawGL(right - columns[column].pos*size - m_font.GetWidth(str, size), y, size, str, color);
     };
 
     float y = top;
     DrawPanel(x, y, width, line*(entries.size() + 2) + border, vec3_t(0.0f, 0.0f, 0.0f), 0.72f);
     DrawPanel(x, y, width, line, vec3_t(0.35f, 0.02f, 0.02f), 0.8f);
     m_font.DrawGL(x + border, y + 0.07f*size, size, "LYNX", white);
-    snprintf(text, sizeof(text), "Your headshots: %i", hud.headshots);
-    m_font.DrawGL(0.5f*(m_width - m_font.GetWidth(text, size)), y + 0.07f*size, size, text, white);
     if(hud.wavestate != WAVE_OFF && hud.wave > 0)
     {
         snprintf(text, sizeof(text), "Wave %i", hud.wave);
-        draw(3, y + 0.07f*size, text, gold);
+        draw(COLUMNS - 1, y + 0.07f*size, text, gold);
     }
     y += line + 0.15f*size;
 
-    static const char* titles[4] = { "Health", "Frags", "Deaths", "Ping" };
     m_font.DrawGL(x + border, y, size, "Player", grey);
-    for(int i=0;i<4;i++)
-        draw(i, y, titles[i], grey);
+    for(int i=0;i<COLUMNS;i++)
+        draw(i, y, columns[i].title, grey);
     y += line;
 
     const CObj* localobj = m_world->GetLocalObj();
@@ -1576,13 +1575,15 @@ void CRenderer::DrawScoreboard(const float top, const float size)
         if(localobj && (uint32_t)localobj->GetID() == entry.objid) // this is us
             DrawPanel(x, y, width, line, white, 0.13f);
         std::string name = entry.name;
-        while(!name.empty() && x + border + m_font.GetWidth(name, size) > columns[0] - 2.5f*size)
+        while(!name.empty() && x + border + m_font.GetWidth(name, size) > right - (columns[0].pos + 3.6f)*size)
             name.pop_back();
         m_font.DrawGL(x + border, y, size, name, color);
-        draw(0, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
-        draw(1, y, std::to_string(entry.score), color);
-        draw(2, y, std::to_string(entry.deaths), color);
-        draw(3, y, std::to_string(entry.ping), color);
+        draw(0, y, std::to_string(entry.zombies), color);
+        draw(1, y, std::to_string(entry.players), color);
+        draw(2, y, std::to_string(entry.headshots), color);
+        draw(3, y, std::to_string(entry.deaths), color);
+        draw(4, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
+        draw(5, y, std::to_string(entry.ping), color);
         y += line;
     }
 }

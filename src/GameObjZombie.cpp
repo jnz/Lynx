@@ -175,6 +175,9 @@ void CGameObjZombie::DealDamage(int damage,
         return;
     }
 
+    if(fire || dealer)
+        CGameObjPlayer::AddZombieKill(GetWorld(), fire ? m_burnowner : dealer->GetAttacker());
+
     const bool explosion = dealer && dealer->GetType() == GAME_OBJ_TYPE_PROJECTILE;
     // A single bullet in the head takes the head, and not the rest of the body
     const bool headonly = m_headshot && m_bullets == 1;
@@ -257,7 +260,6 @@ void CGameObjZombie::UpdateFire(const uint32_t leveltime)
     if(killed)
     {
         m_burnend = leveltime + BURN_BODY_TIME;
-        CGameObjPlayer::AddScore(GetWorld(), m_burnowner, 1);
     }
 }
 

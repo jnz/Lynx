@@ -1371,6 +1371,135 @@ static void TestCommands()
 }
 
 // Password of the server, and a player with a lost connection
+static void TestFriendlyFire()
+{
+    CLynx::cfg.AddLine("playername \"Anna\"");
+    const int port = 29985;
+    game_t game(port);
+    game.Run(60);
+    player2_t second(port);
+    const auto run = [&](const int frames) {
+        for(int i=0;i<frames;i++)
+        {
+            second.Update();
+            game.Run(1);
+        }
+    };
+    run(60);
+    second.client.AddCommand("name Bert");
+    run(30);
+    CClientInfo* anna = FindClient(game.server, "Anna");
+    CClientInfo* bert = FindClient(game.server, "Bert");
+    CHECK(anna && bert);
+    if(!anna || !bert)
+        return;
+    for(OBJITER iter=game.worldsv.ObjBegin();iter!=game.worldsv.ObjEnd();++iter)
+        if((*iter).second->GetType() == GAME_OBJ_TYPE_ZOMBIE)
+            game.worldsv.DelObj((*iter).first); // nobody else is allowed to bite
+    CGameObjPlayer* shooter = CGameObjPlayer::Find(&game.worldsv, anna->m_obj);
+    CGameObjPlayer* victim = CGameObjPlayer::Find(&game.worldsv, bert->m_obj);
+    const auto message = [&]() {
+        run(15);
+        second.client.TakeMessages();
+        std::string text;
+        for(const std::string& line : game.client.TakeMessages())
+            text += line + "\n";
+        return text;
+    };
+    const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    const auto set = [&](const char* factor, const char* reflect) {
+        CLynx::cfg.AddLine(std::string("sv_friendlyfire ") + factor);
+        CLynx::cfg.AddLine(std::string("sv_friendlyfire_reflect ") + reflect);
+        for(CGameObjPlayer* player : { shooter, victim })
+        {
+            if(player->IsDead())
+                player->Respawn();
+            player->SetHealth(100);
+        }
+        shooter->ActivateWeapon(WEAPON_MP5);
+    };
+    bool killed;
+    const auto shoot = [&](const int damage) {
+        victim->DealBulletDamage(damage, victim->GetOrigin(), vec3_t::xAxis, shooter, killed, 1, false);
+    };
+    message();
+
+    // Part of the damage
+    static const struct { const char* factor; const char* reflect; int victim, shooter; } tests[] = {
+        { "0.0", "0", 100, 100 }, { "0.2", "0", 92, 100 }, { "1.0", "0", 60, 100 }, { "7", "0", 60, 100 }, { "-1", "0", 100, 100 },
+        { "0.0", "1", 100, 100 }, { "0.2", "1", 100, 92 }, { "1.0", "1", 100, 60 } };
+    for(const auto& test : tests)
+    {
+        set(test.factor, test.reflect);
+        shoot(40);
+        CHECK(!killed && victim->GetHealth() == test.victim && shooter->GetHealth() == test.shooter);
+    }
+
+    // An explosion next to both: the own rocket always hurts
+    const auto explode = [&]() {
+        CGameObjRocket rocket(&game.worldsv);
+        rocket.SetOwner(shooter->GetID());
+        victim->SetOrigin(shooter->GetOrigin());
+        rocket.DealDamageToNearbyObjs(shooter->GetOrigin(), { shooter, victim });
+    };
+    const uint8_t hits = anna->hud.hits;
+    set("0.0", "0");
+    explode();
+    CHECK(shooter->GetHealth() == 20 && victim->GetHealth() == 100 && anna->hud.hits == hits); // no hit marker
+    set("0.5", "0");
+    explode();
+    CHECK(shooter->GetHealth() == 20 && victim->GetHealth() == 60 && anna->hud.hits == (uint8_t)(hits + 1));
+
+    // A zombie does not care
+    set("0.0", "0");
+    CGameObjZombie* zombie = new CGameObjZombie(&game.worldsv);
+    zombie->SetOrigin(victim->GetOrigin() + vec3_t(0.0f, 500.0f, 0.0f));
+    victim->DealDamage(30, victim->GetOrigin(), vec3_t::xAxis, zombie, killed);
+    CHECK(victim->GetHealth() == 70);
+    message();
+    victim->DealDamage(300, victim->GetOrigin(), vec3_t::xAxis, zombie, killed);
+    CHECK(killed && has(message(), "Bert was killed by a zombie"));
+
+    // Points and messages
+    anna->hud.score = 0;
+    set("1.0", "0");
+    shoot(300);
+    CHECK(killed && bert->deaths == 2 && anna->playerkills == 1 && anna->hud.score == 0); // no points for a teammate
+    CHECK(has(message(), "Anna killed teammate Bert (MP5)"));
+    set("1.0", "1");
+    shoot(300);
+    CHECK(!killed && victim->GetHealth() == 100 && bert->deaths == 2 && anna->playerkills == 1 && anna->deaths == 1);
+    CHECK(has(message(), "Anna was killed by reflected friendly fire (MP5)"));
+    set("0.0", "0");
+    shooter->SetHealth(10);
+    explode();
+    CHECK(anna->deaths == 2 && has(message(), "Anna has killed themselves (Rocket Launcher)"));
+    set("0.0", "0");
+    zombie->DealBulletDamage(5000, zombie->GetOrigin(), vec3_t::xAxis, shooter, killed, 1, false);
+    CHECK(killed && anna->zombiekills == 1 && anna->playerkills == 1);
+    delete zombie;
+
+    // The clients can see it
+    run(70);
+    const std::vector<CScoreboard::entry_t>& scores = game.worldcl.m_scoreboard.m_entries;
+    const auto entry = std::find_if(scores.begin(), scores.end(), [](const CScoreboard::entry_t& e) { return e.name == "Anna"; });
+    CHECK(entry != scores.end() && (*entry).zombies == 1 && (*entry).players == 1 && (*entry).deaths == 2);
+
+    // A deathmatch: no waves and no zombies
+    CLynx::cfg.AddLine("sv_waves 0");
+    CLynx::cfg.AddLine("sv_zombies 0");
+    {
+        CWorld world;
+        CServer server(&world);
+        CGameZombie deathmatch(&world, &server);
+        CHECK(deathmatch.InitGame("testlvl/level1.lbsp") && !deathmatch.IsTeammate(shooter, victim));
+        CLynx::cfg.AddLine("sv_zombies 3");
+        CHECK(deathmatch.IsTeammate(shooter, victim));
+    }
+    CLynx::cfg.AddLine("sv_friendlyfire_reflect 0");
+    CLynx::cfg.AddLine("playername \"Player\"");
+}
+
 static void TestLogin()
 {
     CLynx::cfg.AddLine("sv_password \"\"");
@@ -2266,7 +2395,7 @@ static void TestScoreboard()
 {
     CScoreboard board, copy;
     for(int i=0;i<SCOREBOARD_MAX_PLAYERS;i++)
-        board.m_entries.push_back({ (uint32_t)i + 1, "player" + std::to_string(i), (int16_t)(i%5 - 1), (uint16_t)i, 100, 20 });
+        board.m_entries.push_back({ (uint32_t)i + 1, "player" + std::to_string(i), (int16_t)(i%5 - 1), (uint16_t)i, (uint16_t)(i*3), (uint16_t)(i%4), (uint16_t)(1000*i), 100, 20 });
     board.Sort();
     CHECK(board.m_entries[0].score == 3 && board.m_entries[0].deaths == 4); // fewer deaths are better
     CHECK(board.m_entries.back().score == -1);
@@ -2278,6 +2407,8 @@ static void TestScoreboard()
     CHECK(copy.Read(&stream));
     CHECK(copy.m_entries.size() == board.m_entries.size());
     CHECK(copy.m_entries[5].name == board.m_entries[5].name && copy.m_entries[5].score == board.m_entries[5].score);
+    CHECK(copy.m_entries[5].zombies == board.m_entries[5].zombies && copy.m_entries[5].players == board.m_entries[5].players &&
+          copy.m_entries[5].headshots == board.m_entries[5].headshots && copy.m_entries[5].deaths == board.m_entries[5].deaths);
 
     // Incomplete data: keep the old list
     std::vector<uint8_t> data(stream.GetBuffer(), stream.GetBuffer() + size);
@@ -4756,6 +4887,7 @@ int main(int argc, char** argv)
         { "Console", TestConsole },
         { "Cheats", TestCheats },
         { "Commands", TestCommands },
+        { "FriendlyFire", TestFriendlyFire },
         { "Login", TestLogin },
         { "NetStats", TestNetStats },
         { "Network", TestNetwork },

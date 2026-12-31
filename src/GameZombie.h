@@ -24,6 +24,9 @@ public:
     virtual void Precache(CResourceManager* resman); ///< preload resources
 
     virtual bool IsInstantRespawn() const { return m_wavestate == WAVE_OFF; }
+    /// Everybody fights against the zombies. Without waves and zombies, everybody is an enemy
+    virtual bool IsTeammate(const CGameObjPlayer* player, const CGameObjPlayer* other) const;
+    virtual void OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const bool reflected);
     /// Current wave, starts with 1
     int          GetWave() const { return m_wave; }
     /// Fight, pause or game over
@@ -88,6 +91,8 @@ private:
         int16_t        score;
         uint16_t       headshots;
         int            deaths;
+        int            zombiekills;
+        int            playerkills;
     };
     std::map<std::string, session_t> m_sessions; ///< key: clientid
     std::string  m_nextlevel; ///< see GetNextLevel
