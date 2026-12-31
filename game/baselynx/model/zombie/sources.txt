@@ -1,8 +1,10 @@
-Shape and textures: "Male City Zombie, Ready for use in Game Engines." by Rikindle3D, CC0
+Shape: "Male City Zombie, Ready for use in Game Engines." by Rikindle3D, CC0
 https://opengameart.org/content/male-city-zombie-ready-for-use-in-game-engines
 
 Skeleton, weights, movements (tools/zombie/animate.py) and the variants (pale, fat, burnt, armless) are our own, made
-with the scripts in tools/zombie. The skeleton and the animations of the download are not used.
+with the scripts in tools/zombie. The skeleton, the animations and the textures of the download are not used.
+
+Textures (*body*.jpg, *outfit*.jpg): our own, painted by tools/zombie/textures.py
 
 Close-up materials (material_*.jpg): pictures by Jan Zwiener, made with ChatGPT for this game, converted with
 tools/zombie/materials.py

@@ -1,10 +1,12 @@
 """Skeleton and weights for the zombie, writes model/zombie/zombie.md5mesh.
 
 The body is "Male City Zombie" by Rikindle3D, CC0 (opengameart.org). Only the
-mesh and the textures are used: its skeleton, weights and animations are not.
+mesh is used: its skeleton, weights, animations and textures are not.
 
 usage (in the main folder):
   SRC=<folder with InfectedCityMan.fbx> blender -b --factory-startup -P tools/zombie/rig.py
+  OUT=<folder> blender -b --factory-startup -P tools/zombie/unwrap.py   # texture coordinates
+  python3 tools/zombie/textures.py <folder>   # paints skin and clothes
   python3 tools/zombie/animate.py     # the movements
   python3 tools/zombie/crawler.py     # the same for the crawler
   python3 tools/zombie/variants.py    # the other zombies
@@ -12,7 +14,6 @@ usage (in the main folder):
 import bpy, os
 import numpy as np
 from collections import defaultdict
-from PIL import Image
 
 SRC = os.environ['SRC']
 OUT = os.environ.get('OUT', 'game/baselynx/model/zombie')
@@ -152,12 +153,3 @@ head = ['MD5Version 10', 'commandline ""', '', 'numJoints %i' % len(NAMES), 'num
 head += ['\t"%s"\t%i %s ( 0 0 0 )' % (n, NAMES.index(JOINTS[n][0]) if JOINTS[n][0] else -1, f3(b*SCALE)) for n, b in zip(NAMES, bind)]
 os.makedirs(OUT, exist_ok=True)
 open(OUT + '/zombie.md5mesh', 'w').write('\n'.join(head + ['}', ''] + out))
-
-for name, tex in (('body', 'City_Infected_Man_Body1'), ('outfit', 'City_Man_Infected_Outfit1')):
-    for s, kind in (('', 'BaseColor'), ('_bump', 'Normal'), ('_orm', 'OcclusionRoughnessMetallic')):
-        path = '%s/%s%s.jpg' % (OUT, name, s)
-        image = Image.open('%s/InfectedCityMan_%s_%s.png' % (SRC, tex, kind)).convert('RGB').resize((1024, 1024), Image.LANCZOS)
-        if os.path.exists(path):
-            print(path, 'difference to the old one: %.2f' % np.abs(np.asarray(image, float) - np.asarray(Image.open(path), float)).mean())
-        else:
-            image.save(path, quality=93, subsampling=0)

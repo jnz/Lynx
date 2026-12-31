@@ -1,6 +1,6 @@
-// Close-up materials of the zombies. The textures of the models are only good
-// enough for the large areas: where is blood, where is it dark. The details come
-// from tiled materials, projected on the bind pose from three sides.
+// Close-up materials of the zombies. The textures of the models (tools/zombie/textures.py)
+// have about 15 pixels for each cm. Pores and threads are smaller: they come from tiled
+// materials, projected on the bind pose from three sides.
 
 uniform sampler2DArray materials; // 4 colors, then 4 normal maps
 uniform int closeup;              // layer of this mesh, -1 = off
@@ -11,6 +11,10 @@ uniform int closeup;              // layer of this mesh, -1 = off
 #define ZOMBIE_CLOTH 2
 #define ZOMBIE_BURNT 3
 #define ZOMBIE_MATERIALS 4
+
+// Color of the clean skin and cloth in the textures, like in textures.py
+const vec3 cleanskin = vec3(0.42, 0.37, 0.32);
+const vec3 cleancloth = vec3(0.32, 0.32, 0.32);
 
 in vec3 fragbindnormal;
 in vec4 fragbindtangent;

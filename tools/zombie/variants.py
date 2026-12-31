@@ -1,66 +1,16 @@
 #!/usr/bin/env python3
-"""Makes more zombies from model/zombie/zombie.md5mesh: other bodies, clothes
-and skin. All of them share the skeleton and the animations.
+"""Makes more zombies from model/zombie/zombie.md5mesh: other bodies and textures.
+All of them share the skeleton and the animations. First: unwrap.py, textures.py
 
 usage (in the main folder): python3 tools/zombie/variants.py
 Needs numpy and Pillow.
 """
 import os
-import re
 import numpy as np
 from PIL import Image
+from md5 import Model
 
 DIR = 'game/baselynx/model/zombie/'
-
-
-def rotation(q):
-    x, y, z = q
-    w = -np.sqrt(max(0, 1 - x*x - y*y - z*z))
-    return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
-                     [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
-
-
-class Model:
-    def __init__(self, path):
-        text = open(path).read()
-        num = r'\(\s*([-\d.e]+)\s+([-\d.e]+)\s+([-\d.e]+)\s*\)'
-        self.head = text[:text.index('mesh {')]
-        joints = re.findall(r'"([^"]+)"\s+(-?\d+)\s+' + num + r'\s*' + num, self.head)
-        self.names = [j[0] for j in joints]
-        self.pos = np.array([j[2:5] for j in joints], float)
-        self.rot = np.array([rotation(np.array(j[5:8], float)) for j in joints])
-        self.meshes = []
-        for block in text.split('mesh {')[1:]:
-            v = np.array(re.findall(r'\tvert \d+ \( ([-\d.e]+) ([-\d.e]+) \) (\d+) (\d+)', block), float)
-            t = np.array(re.findall(r'\ttri \d+ (\d+) (\d+) (\d+)', block), int)
-            w = np.array([(a, b, c, d, e) for a, b, c, d, e in re.findall(r'\tweight \d+ (\d+) ([-\d.e]+) ' + num, block)], float)
-            W = np.zeros((len(v), len(joints)))
-            P = np.zeros((len(v), 3))
-            for i, (_, _, start, count) in enumerate(v):
-                for j, bias, *p in w[int(start):int(start + count)]:
-                    j = int(j)
-                    W[i, j] += bias
-                    P[i] += bias*(self.pos[j] + self.rot[j] @ p)
-            self.meshes.append(dict(shader=re.search(r'shader "([^"]+)"', block)[1], uv=v[:, :2], tris=t, W=W, P=P))
-
-    def joints(self, *keys):
-        """Mask of the joints with one of these words in the name"""
-        return np.array([any(k in n for k in keys) for n in self.names])
-
-    def save(self, path):
-        out = [self.head.rstrip(), '']
-        for m in self.meshes:
-            verts, weights = [], []
-            for uv, W, P in zip(m['uv'], m['W'], m['P']):
-                js = [j for j in np.argsort(-W)[:4] if W[j] > .01]
-                s = W[js].sum()
-                verts.append('( %.5f %.5f ) %i %i' % (*uv, len(weights), len(js)))
-                weights += ['%i %.4f ( %.5f %.5f %.5f )' % (j, W[j]/s, *(self.rot[j].T @ (P - self.pos[j]))) for j in js]
-            out += ['mesh {', '\tshader "%s"' % m['shader'], '', '\tnumverts %i' % len(verts)]
-            out += ['\tvert %i %s' % x for x in enumerate(verts)] + ['', '\tnumtris %i' % len(m['tris'])]
-            out += ['\ttri %i %i %i %i' % (i, *t) for i, t in enumerate(m['tris'])] + ['', '\tnumweights %i' % len(weights)]
-            out += ['\tweight %i %s' % x for x in enumerate(weights)] + ['}', '']
-        open(path, 'w').write('\n'.join(out))
 
 
 def thicken(model, belly, chest, limbs, head=1.0):
@@ -125,49 +75,28 @@ def cutarm(model, side, part, blood):
         m['P'], m['W'], m['uv'], m['tris'] = m['P'][used], m['W'][used], m['uv'][used], tris.reshape(-1, 3)
 
 
-def paint(source, target, folder, color, blood, contrast=1.0, bloodcolor=(1, 1, 1), rough=1.0):
-    """New color of the skin or the cloth, blood: how much of it stays"""
-    x = np.asarray(Image.open(DIR + source + '.jpg').convert('RGB'), float)/255
-    red = np.clip((x[..., 0] - 1.75*np.maximum(x[..., 1], x[..., 2]))/.22, 0, 1)[..., None]*blood
-    lum = x.mean(2, keepdims=True)
-    clean = lum[red[..., 0] < .05]
-    level = np.clip(lum/clean.mean(), .25, 2.2)**contrast
-    out = np.array(color)*level*(1 - red) + x*np.array(bloodcolor)*red
-    Image.fromarray((np.clip(out, 0, 1)*255).astype(np.uint8)).save(folder + target + '.jpg', quality=93, subsampling=0)
-    orm = np.asarray(Image.open(DIR + source + '_orm.jpg').convert('RGB'), float)
-    orm[..., 1] = np.clip(orm[..., 1]*(red[..., 0] + (1 - red[..., 0])*rough), 40, 255)
-    Image.fromarray(orm.astype(np.uint8)).save(folder + target + '_orm.jpg', quality=92, subsampling=0)
-    Image.open(DIR + source + '_bump.jpg').save(folder + target + '_bump.jpg', quality=93, subsampling=0)
-
-
 def bloodspot():
-    """Texture coordinate in the middle of a lot of blood"""
+    """Texture coordinate in the middle of a lot of flesh"""
     x = np.asarray(Image.open(DIR + 'body.jpg').convert('RGB').resize((64, 64), Image.BOX), float)
     y, x = np.unravel_index((x[..., 0] - 2*x[..., 1]).argmax(), (64, 64))
     return (x + .5)/64, (y + .5)/64
 
 
-def variant(name, skin, cloth, shape=None, folder=DIR):
+def variant(name, textures, shape=None, folder=DIR):
     os.makedirs(folder, exist_ok=True)
     model = Model(DIR + 'zombie.md5mesh')
     if shape:
         shape(model)
     for m in model.meshes:
-        source = m['shader']
-        m['shader'] = name + '_' + source
-        paint(source, m['shader'], folder, **(skin if source == 'body' else cloth))
+        m['shader'] = textures + m['shader']
     model.save(folder + name + '.md5mesh')
     print(name, sum(len(m['tris']) for m in model.meshes), 'triangles')
 
 
-variant('pale', dict(color=(.42, .45, .37), blood=.45), dict(color=(.13, .19, .30), blood=.25, contrast=.8),
-        lambda m: thicken(m, 1.0, 1.05, 1.05))
-variant('fat', dict(color=(.47, .37, .29), blood=.6), dict(color=(.40, .34, .20), blood=.55, contrast=.8),
-        lambda m: thicken(m, 1.75, 1.25, 1.28, 1.08))
-variant('burnt', dict(color=(.055, .046, .042), blood=.55, contrast=1.6, bloodcolor=(.75, .5, .4), rough=.75),
-        dict(color=(.030, .028, .027), blood=.3, contrast=1.5), lambda m: thicken(m, .85, .92, .82, .97))
-variant('armless', dict(color=(.40, .33, .29), blood=.9), dict(color=(.24, .10, .055), blood=.7, contrast=.9),
-        lambda m: cutarm(m, 'L', .35, bloodspot()))
+# The shader gives every zombie its own colors, so some of them share the textures
+variant('pale', 'pale_', lambda m: thicken(m, 1.0, 1.05, 1.05))
+variant('fat', 'pale_', lambda m: thicken(m, 1.75, 1.25, 1.28, 1.08))
+variant('burnt', 'burnt_', lambda m: thicken(m, .85, .92, .82, .97))
+variant('armless', '', lambda m: cutarm(m, 'L', .35, bloodspot()))
 # This one has its own movements, see crawler.py
-variant('crawler', dict(color=(.40, .19, .15), blood=.9, contrast=1.35, rough=.7), dict(color=(.10, .095, .085), blood=.5),
-        lambda m: thicken(m, .82, .95, .92), folder='game/baselynx/model/crawler/')
+variant('crawler', 'crawler_', lambda m: thicken(m, .82, .95, .92), folder='game/baselynx/model/crawler/')

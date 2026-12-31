@@ -53,11 +53,16 @@ vec3 Environment(vec3 pos, vec3 normal, vec3 texcolor)
     return sky*fresnel;
 }
 
-// The folds and the blood of the texture stay, but the cloth or the skin gets
-// another color
-vec3 Dye(vec3 texcolor)
+// The folds and the spots of the texture stay, but the cloth or the skin gets
+// another color. keep: 1 = blood, hair and eyes stay as they are
+vec3 Dye(vec3 texcolor, float keep)
 {
     vec4 color = mix(dye[1], dye[0], smoothstep(41.9, 42.3, fragbindpos.z)); // the belt
+    if(closeup >= 0)
+    {
+        vec3 spots = texcolor/(closeup == ZOMBIE_CLOTH ? cleancloth : cleanskin);
+        return mix(texcolor, color.xyz*min(spots, vec3(2.2)), color.w*(1.0 - keep));
+    }
     float blood = clamp((texcolor.x - 1.75*max(texcolor.y, texcolor.z))/0.22, 0.0, 1.0);
     vec3 average = textureLod(tex, fragtexcoord, 10.0).xyz;
     float level = clamp(dot(texcolor, vec3(1.0))/dot(average, vec3(1.0)), 0.25, 2.2);
@@ -134,26 +139,17 @@ void main()
     }
 
     vec4 texcolor = texture(tex, fragtexcoord);
-    float smoothlod = 0.0;
-    if(closeup >= 0)
-    {
-        // Only the large areas of the coarse textures are useful, not the small dark spots
-        vec2 size = vec2(textureSize(tex, 0));
-        vec2 dx = dFdx(fragtexcoord)*size;
-        vec2 dy = dFdy(fragtexcoord)*size;
-        smoothlod = max(0.5*log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0)), log2(size.x) - 7.0);
-        texcolor = textureLod(tex, fragtexcoord, smoothlod);
-        // Some of the normals point to the side, there would be black spots
-        n = textureLod(normalmap, fragtexcoord, smoothlod - 1.0).xyz*2.0 - 1.0;
-        n = normalize(vec3(0.35*n.xy, max(n.z, 0.6)));
-    }
     float ao = 1.0;
+    float keep = 0.0; // blood, flesh, hair and eyes of a zombie
     if(pbr > 0)
     {
-        vec3 orm = closeup >= 0 ? textureLod(ormmap, fragtexcoord, smoothlod).xyz : texture(ormmap, fragtexcoord).xyz;
+        vec3 orm = texture(ormmap, fragtexcoord).xyz;
         ao = orm.x;
-        roughness = closeup == ZOMBIE_CLOTH ? max(orm.y, 0.8) : orm.y;
-        metalness = orm.z;
+        roughness = orm.y;
+        if(closeup >= 0) // there is no metal
+            keep = orm.z;
+        else
+            metalness = orm.z;
     }
     float film = 0.0; // of water
     if(rainheight.z > 0.0)
@@ -170,9 +166,10 @@ void main()
         roughness = pbr > 0 ? mix(roughness, min(roughness, mix(0.42, 0.22, film)), wet) : roughness;
         n = normalize(mix(n, vec3(0.0, 0.0, 1.0), wet*mix(0.3, 0.8, film)));
     }
-    vec3 skin = texcolor.xyz; // without the dye
+    // Below the red areas, the skin is gone
+    float open = closeup == ZOMBIE_SKIN ? keep*smoothstep(1.6, 3.0, texcolor.x/max(max(texcolor.y, texcolor.z), 0.01)) : 0.0;
     if(dye[0].w + dye[1].w > 0.0)
-        texcolor.xyz = Dye(texcolor.xyz);
+        texcolor.xyz = Dye(texcolor.xyz, keep);
     vec3 slope = vec3(0.0); // of the close-up materials
     vec3 place = fragbindpos/22.0 + dirt.xyz; // one picture is about 60 cm large
     vec3 placedx = dFdx(place);
@@ -181,22 +178,16 @@ void main()
     {
         float size = closeup == ZOMBIE_CLOTH ? 1.5 : 1.0;
         closeup_t material = CloseUp(closeup, place*size, placedx*size, placedy*size);
-        float level = dot(material.color, vec3(0.333));
-        texcolor.xyz *= material.color;
-        slope = material.slope;
-        if(closeup == ZOMBIE_SKIN)
+        if(open > 0.0)
         {
-            // Below the red areas, the skin is gone
-            float open = (skin.x - 1.3*max(skin.y, skin.z) - 0.05)/0.25;
-            open = smoothstep(0.35, 0.65, open + 0.5*(1.0 - level) + 0.15*Spots(fragbindpos*0.9));
-            if(open > 0.0)
-            {
-                closeup_t flesh = CloseUp(ZOMBIE_FLESH, place*1.3, placedx*1.3, placedy*1.3);
-                texcolor.xyz = mix(texcolor.xyz, vec3(0.21, 0.036, 0.030)*flesh.color, open);
-                slope = mix(slope, flesh.slope, open);
-                roughness = pbr > 0 ? mix(roughness, 0.42, open) : roughness;
-            }
+            closeup_t flesh = CloseUp(ZOMBIE_FLESH, place*1.3, placedx*1.3, placedy*1.3);
+            material.color = mix(material.color, flesh.color, open);
+            material.slope = mix(material.slope, flesh.slope, open);
         }
+        // Not on the hair and the eyes
+        float strength = closeup == ZOMBIE_SKIN ? 0.6*(1.0 - keep*(1.0 - open)) : 0.7;
+        texcolor.xyz *= mix(vec3(1.0), material.color, strength);
+        slope = strength*material.slope;
     }
     if(dirt.w > 0.0)
     {
