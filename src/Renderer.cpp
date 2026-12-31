@@ -1011,7 +1011,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     {
         m_hotbarrel.Shoot(playerhud.weapon);
         if(playerhud.weapon == WEAPON_DOUBLE_SHOTGUN)
+        {
             m_hotair = 0.0f;
+            m_litter.AddBlast(world->GetBSP(), campos, dir, m_rain.GetWet());
+        }
         m_muzzleflash = 1.0f;
         const port_t* port = port_t::Get(playerhud.weapon);
         m_ejecttime = port ? port->delay : 0.0f;
@@ -1290,6 +1293,9 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             weaponmatrix.MultiplyVec3Fast(&pos, &muzzle);
             obj->GetParticleSystem()->MoveTo(pos);
         }
+        vec3_t shotdir;
+        if(shooter && shooter->GetWeaponType() == WEAPON_DOUBLE_SHOTGUN && obj->GetParticleSystem()->TakeShot(&shotdir))
+            m_litter.AddBlast(world->GetBSP(), obj->GetOrigin(), shotdir, m_rain.GetWet());
 
         decal_t decal;
         if(obj->GetParticleSystem()->TakeDecal(obj->GetOrigin(), &decal))

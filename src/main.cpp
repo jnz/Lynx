@@ -213,9 +213,10 @@ int main(int argc, char** argv)
                 fprintf(stderr, "Warning: Frame time too large: %f\n", dt);
             dt = 0.150f;
         }
+        const bool wasplaying = playing;
         playing = g_client && g_client->IsInGame() && g_worldcl->GetBSP()->IsLoaded();
         oldtime = time;
-        g_netgraph.Update(time, g_client && g_client->IsInGame() ? g_client : NULL, g_worldcl);
+        g_netgraph.Update(time, wasplaying && playing, g_client && g_client->IsInGame() ? g_client : NULL, g_worldcl);
         fpscounter++;
         if(time - fpstimer > 1000.0f)
         {

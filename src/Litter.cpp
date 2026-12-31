@@ -23,6 +23,9 @@
 #define WALL_DIST           4.0f    // the wind collects them at a wall
 #define REST_TIME           0.25f   // until it lies flat
 #define BURN_TIME           1.2f
+#define BLAST_DIST          20.0f   // of the double shotgun, 9 m
+#define BLAST_INNER         0.94f   // cosine: 20 degrees, the full strength
+#define BLAST_OUTER         0.74f   // 42 degrees
 #define PICTURES_X          4       // columns and rows in litter.png, see tools/fxtex.py
 #define PICTURES_Y          2
 
@@ -232,6 +235,33 @@ void CLitter::AddBurst(const vec3_t& pos, const float size)
         Fly(piece, away*(Random(8.0f, 20.0f)*f) + vec3_t(0.0f, Random(7.0f, 17.0f)*f, 0.0f));
         if(dist < 0.35f*size && Random(0.0f, 1.0f) < 0.6f) // it burns in the air
             piece.burnt = std::max(piece.burnt, 0.01f);
+    }
+}
+
+void CLitter::AddBlast(const CBSPLevel* level, const vec3_t& pos, const vec3_t& dir, const float wet)
+{
+    for(piece_t& piece : m_pieces)
+    {
+        const vec3_t diff = piece.pos - pos;
+        const float dist = diff.Abs();
+        if(piece.state == GONE || dist >= BLAST_DIST || dist < 0.01f)
+            continue;
+        const float side = std::max(0.0f, std::min(1.0f, (diff*dir/dist - BLAST_OUTER)/(BLAST_INNER - BLAST_OUTER)));
+        const float f = side*(1.0f - dist/BLAST_DIST)*(piece.outside ? 1.0f - 0.6f*wet : 1.0f);
+        if(f < 0.05f)
+            continue;
+        bsp_sphere_trace_t trace; // not through a wall
+        trace.start = pos;
+        trace.dir = diff + vec3_t(0.0f, 0.1f, 0.0f); // just above the floor
+        trace.radius = 0.01f;
+        level->TraceSphere(&trace);
+        if(trace.f < 1.0f)
+            continue;
+        vec3_t away(diff.x + dir.x*dist, 0.0f, diff.z + dir.z*dist);
+        if(away.Abs() < 0.1f*dist) // straight down: to all sides
+            away = vec3_t(Random(-1.0f, 1.0f), 0.0f, Random(-1.0f, 1.0f));
+        away.Normalize();
+        Fly(piece, away*(Random(14.0f, 30.0f)*f) + vec3_t(0.0f, Random(5.0f, 14.0f)*f, 0.0f));
     }
 }
 

@@ -10,6 +10,7 @@
 #include "ModelMD2.h"
 #include "ModelMD5.h"
 #include "Files.h"
+#include "TextureCompress.h"
 
 CResourceManager::CResourceManager(CWorld* world)
 {
@@ -125,20 +126,45 @@ static uint8_t* LoadPixels(const std::string& path, int* width, int* height, int
     return stbi_load_from_memory(file.GetData(), (int)file.GetSize(), width, height, channels, wanted);
 }
 
+// Less memory on the graphics card. Small pictures are not worth it
+static bool IsCompressed(const int width, const int height)
+{
+    if(width*height < 256*256 || !CLynx::cfg.GetVarAsInt("texturecompression", 1))
+        return false;
+    static bool warned = false;
+    if(!GLEW_ARB_texture_compression_bptc && !warned)
+    {
+        fprintf(stderr, "No texture compression (BPTC) on this graphics card\n");
+        warned = true;
+    }
+    return GLEW_ARB_texture_compression_bptc;
+}
+
 // Upload a RGB or RGBA image, bottom row first
 static unsigned int CreateTexture(const uint8_t* image, const int width, const int height, const int channels)
 {
     unsigned int tex;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // the rows are not aligned
-    glTexImage2D(GL_TEXTURE_2D, 0,
-                 (channels == 4) ? GL_RGBA8 : GL_RGB8,
-                 width, height, 0,
-                 (channels == 4) ? GL_RGBA : GL_RGB,
-                 GL_UNSIGNED_BYTE, image);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    if(channels == 3 && IsCompressed(width, height)) // transparent pictures have hard edges, and there are only a few
+    {
+        const std::vector<CTextureCompress::level_t> levels = CTextureCompress::Compress(image, width, height, channels);
+        for(size_t i=0;i<levels.size();i++)
+            glCompressedTexImage2D(GL_TEXTURE_2D, (GLint)i, GL_COMPRESSED_RGBA_BPTC_UNORM_ARB,
+                                   levels[i].width, levels[i].height, 0,
+                                   (GLsizei)levels[i].blocks.size(), levels[i].blocks.data());
+    }
+    else
+    {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // the rows are not aligned
+        glTexImage2D(GL_TEXTURE_2D, 0,
+                     (channels == 4) ? GL_RGBA8 : GL_RGB8,
+                     width, height, 0,
+                     (channels == 4) ? GL_RGBA : GL_RGB,
+                     GL_UNSIGNED_BYTE, image);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     if(GLEW_EXT_texture_filter_anisotropic) // sharp textures at a flat angle
     {
@@ -340,9 +366,27 @@ unsigned int CResourceManager::GetTextureArray(const std::string& name, const st
     t.width = t.height = size;
     glGenTextures(1, &t.id);
     glBindTexture(GL_TEXTURE_2D_ARRAY, t.id);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, size, size, (int)files.size(), 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, image.data());
-    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    if(IsCompressed(size, size))
+    {
+        std::vector<std::vector<CTextureCompress::level_t>> layers;
+        for(size_t i=0;i<files.size();i++)
+            layers.push_back(CTextureCompress::Compress(&image[i*size*size*4], size, size, 4));
+        for(size_t i=0;i<layers[0].size();i++)
+        {
+            std::vector<uint8_t> blocks; // of all layers
+            for(const auto& layer : layers)
+                blocks.insert(blocks.end(), layer[i].blocks.begin(), layer[i].blocks.end());
+            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, (GLint)i, GL_COMPRESSED_RGBA_BPTC_UNORM_ARB,
+                                   layers[0][i].width, layers[0][i].height, (GLsizei)layers.size(), 0,
+                                   (GLsizei)blocks.size(), blocks.data());
+        }
+    }
+    else
+    {
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, size, size, (int)files.size(), 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, image.data());
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    }
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);

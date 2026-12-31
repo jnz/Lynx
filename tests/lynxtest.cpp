@@ -28,6 +28,8 @@
 #include "Scoreboard.h"
 #include "Server.h"
 #include "Stream.h"
+#include "NetGraph.h"
+#include "TextureCompress.h"
 #include "Think.h"
 #include "WorldClient.h"
 #include <set>
@@ -2531,6 +2533,48 @@ static void TestLitter()
             litter.AddMotion(next->pos, vec3_t(8.0f, 0.0f, 0.0f), 1.3f, dt);
         CHECK(next->state == CLitter::FLYING && next->vel.x > 0.0f);
 
+        // The double shotgun: only the pieces in front of it, and not behind a wall
+        const auto target = std::find_if(pieces.begin(), pieces.end(), [&](const CLitter::piece_t& piece) {
+            return piece.state == CLitter::LYING && &piece != &*next; });
+        CHECK(target != pieces.end());
+        const vec3_t gun = target->pos + vec3_t(0.0f, 3.0f, 0.0f);
+        litter.AddBlast(&level, gun, vec3_t(0.0f, 1.0f, 0.0f));
+        CHECK(target->state == CLitter::LYING);
+        // Somebody stands above one piece, another one is behind a wall
+        int hidden = 0, open = 0;
+        for(size_t i=0;i<pieces.size() && (hidden < 5 || open < 5);i++)
+        {
+            const vec3_t start = pieces[i].pos + vec3_t(0.0f, 3.0f, 0.0f);
+            for(size_t j=0;j<pieces.size();j++)
+            {
+                const vec3_t diff = pieces[j].pos - start;
+                if(pieces[j].state != CLitter::LYING || diff.Abs() < 5.0f || diff.Abs() > 12.0f)
+                    continue;
+                bsp_sphere_trace_t trace;
+                trace.start = start;
+                trace.dir = diff + vec3_t(0.0f, 0.1f, 0.0f);
+                trace.radius = 0.01f;
+                level.TraceSphere(&trace);
+                const bool wall = trace.f < 1.0f;
+                if((wall ? hidden : open) >= 5)
+                    continue;
+                CLitter other;
+                other.Create(&level); // the same pieces, nothing has moved
+                const std::vector<CLitter::piece_t>& others = other.GetPieces();
+                if(others.size() != pieces.size() || (others[j].pos - pieces[j].pos).Abs() > 0.001f)
+                    continue;
+                other.AddBlast(&level, start, diff.Normalized());
+                CHECK(others[j].state == (wall ? CLitter::LYING : CLitter::FLYING));
+                (wall ? hidden : open)++;
+                break;
+            }
+        }
+        CHECK(hidden > 0 && open > 0);
+        const auto before = count(CLitter::FLYING);
+        litter.AddBlast(&level, gun, vec3_t(0.0f, -1.0f, 0.0f));
+        CHECK(target->state == CLitter::FLYING && target->vel.y > 1.0f);
+        CHECK(count(CLitter::FLYING) > before && count(CLitter::FLYING) < before + (int)pieces.size()/10);
+
         // Fire
         const vec3_t fire = next->pos;
         litter.AddFire(fire, 1.0f, dt);
@@ -2538,6 +2582,107 @@ static void TestLitter()
             litter.Move(dt, time, &level, place);
         CHECK(next->state == CLitter::GONE);
     }
+}
+
+// A quarter of the memory, and nobody should see it
+static void TestTextureCompression()
+{
+    const auto error = [](const uint8_t a[16][4], int* largest) {
+        uint8_t block[16], b[16][4];
+        CTextureCompress::CompressBlock(a, block);
+        CTextureCompress::DecompressBlock(block, b);
+        int sum = 0;
+        for(int i=0;i<16;i++)
+            for(int c=0;c<4;c++)
+            {
+                const int diff = abs(a[i][c] - b[i][c]);
+                sum += diff*diff;
+                *largest = std::max(*largest, diff);
+            }
+        return sum;
+    };
+    uint8_t pixels[16][4];
+    for(int value=0;value<256;value++) // one color
+    {
+        for(int i=0;i<16;i++)
+        {
+            pixels[i][0] = (uint8_t)value;
+            pixels[i][1] = (uint8_t)(255 - value);
+            pixels[i][2] = (uint8_t)(value/2);
+            pixels[i][3] = 255;
+        }
+        int largest = 0;
+        error(pixels, &largest);
+        CHECK(largest <= 1);
+    }
+    for(int flip=0;flip<2;flip++) // from one color to another one, in both directions
+    {
+        for(int i=0;i<16;i++)
+        {
+            const int step = flip ? 15 - i : i;
+            pixels[i][0] = (uint8_t)(20 + 12*step);
+            pixels[i][1] = (uint8_t)(200 - 9*step);
+            pixels[i][2] = (uint8_t)(90 + 2*step);
+            pixels[i][3] = 255;
+        }
+        int largest = 0;
+        error(pixels, &largest);
+        CHECK(largest <= 3);
+        uint8_t block[16], result[16][4];
+        CTextureCompress::CompressBlock(pixels, block);
+        CTextureCompress::DecompressBlock(block, result);
+        for(int i=0;i<16;i++)
+            CHECK(result[i][3] == 255); // not transparent
+    }
+
+    // All sizes down to 1x1, also if they are odd
+    for(const auto& size : { std::make_pair(256, 256), std::make_pair(313, 100), std::make_pair(1, 7) })
+    {
+        const std::vector<uint8_t> image(size.first*size.second*3, 100);
+        const auto levels = CTextureCompress::Compress(image.data(), size.first, size.second, 3);
+        int width = size.first, height = size.second;
+        for(size_t i=0;i<levels.size();i++)
+        {
+            CHECK(levels[i].width == width && levels[i].height == height);
+            CHECK(levels[i].blocks.size() == (size_t)((width + 3)/4)*((height + 3)/4)*16);
+            for(size_t j=0;j<levels[i].blocks.size();j+=16)
+            {
+                CTextureCompress::DecompressBlock(&levels[i].blocks[j], pixels);
+                for(int k=0;k<16;k++)
+                    CHECK(abs(pixels[k][0] - 100) <= 1 && abs(pixels[k][2] - 100) <= 1 && pixels[k][3] == 255);
+            }
+            width = std::max(1, width/2);
+            height = std::max(1, height/2);
+        }
+        CHECK(!levels.empty() && levels.back().width == 1 && levels.back().height == 1);
+    }
+}
+
+// The slowest frame, but not while a level is loading
+static void TestWorstFrame()
+{
+    CNetGraph graph;
+    uint32_t time = 1000;
+    const auto run = [&](const uint32_t ms, const uint32_t frame, const bool playing) {
+        for(uint32_t end=time+ms;time<end;)
+            graph.Update(time += frame, playing, NULL, NULL);
+    };
+    run(3000, 10, false);
+    graph.Update(time += 4000, false, NULL, NULL); // loading
+    CHECK(graph.GetWorst() == 0);
+    run(1000, 10, true);
+    graph.Update(time += 300, true, NULL, NULL); // the first picture
+    run(3000, 10, true);
+    CHECK(graph.GetWorst() == 10 && graph.GetWorstRecent() == 10);
+    graph.Update(time += 50, true, NULL, NULL);
+    CHECK(graph.GetWorst() == 50 && graph.GetWorstRecent() == 50);
+    run(5000, 10, true);
+    CHECK(graph.GetWorstRecent() == 50);
+    run(7000, 10, true);
+    CHECK(graph.GetWorst() == 50 && graph.GetWorstRecent() == 10);
+    graph.Update(time += 5000, false, NULL, NULL); // the next level
+    run(4000, 10, true);
+    CHECK(graph.GetWorst() == 10 && graph.GetWorstRecent() == 10);
 }
 
 // After a fire: black floor, coals that go out one after another, and black bodies
@@ -4584,6 +4729,8 @@ int main(int argc, char** argv)
         { "GroundFog", TestGroundFog },
         { "FogFlow", TestFogFlow },
         { "Litter", TestLitter },
+        { "TextureCompression", TestTextureCompression },
+        { "WorstFrame", TestWorstFrame },
         { "Rain", TestRain },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },

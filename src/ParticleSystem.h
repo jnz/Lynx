@@ -132,6 +132,8 @@ public:
     // weapon really is, so it can move the flash to the end of the barrel.
     virtual int  GetShooter() const { return 0; }
     virtual void MoveTo(const vec3_t& pos) {}
+    // Direction of the shot, only true for the first call
+    virtual bool TakeShot(vec3_t* dir) { return false; }
     virtual bool IsHiddenForShooter() const { return true; } // the shooter has got an own flash
 
     // Does this particle system emit light? Returns false if not.

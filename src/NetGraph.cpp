@@ -8,6 +8,9 @@
 #include "Font.h"
 #include "NetGraph.h"
 
+#define WARMUP_TIME     2000    // ms after the start of a level, the first frames are always slow
+#define LOW_VRAM        300     // MB
+
 CNetGraph::CNetGraph()
 {
     m_start = m_last = 0;
@@ -17,9 +20,46 @@ CNetGraph::CNetGraph()
     m_samples = 0;
     m_lag = m_size = 0;
     m_objects = m_newobjects = 0;
+    m_playing = false;
+    m_playstart = m_worst = 0;
+    std::fill(m_recent, m_recent + HISTORY, 0);
+    m_second = 0;
+    m_vramused = m_vramfree = -1;
 }
 
-void CNetGraph::Update(const uint32_t ticks, const CClient* client, CWorldClient* world)
+uint32_t CNetGraph::GetWorstRecent() const
+{
+    return *std::max_element(m_recent, m_recent + HISTORY);
+}
+
+bool CNetGraph::GetVideoMemory(int* used, int* available)
+{
+    *used = *available = -1;
+    GLint total = 0, current[4] = {}; // in KB
+    if(GLEW_NVX_gpu_memory_info) // NVIDIA, and Mesa
+    {
+        glGetIntegerv(GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX, &total);
+        glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, current);
+        if(total > 0 && current[0] > 0 && current[0] <= total)
+        {
+            *used = (total - current[0])/1024;
+            *available = current[0]/1024;
+            return true;
+        }
+    }
+    if(GLEW_ATI_meminfo) // AMD, only the free memory
+    {
+        glGetIntegerv(GL_TEXTURE_FREE_MEMORY_ATI, current);
+        if(current[0] > 0)
+        {
+            *available = current[0]/1024;
+            return true;
+        }
+    }
+    return false;
+}
+
+void CNetGraph::Update(const uint32_t ticks, const bool playing, const CClient* client, CWorldClient* world)
 {
     if(client && world && !client->GetNetStats().GetSnapshots().empty())
     {
@@ -29,8 +69,20 @@ void CNetGraph::Update(const uint32_t ticks, const CClient* client, CWorldClient
             m_newobjects = client->GetNetStats().GetSnapshots().back().objects;
         m_samples++;
     }
-    if(m_last != 0)
-        m_longest = std::max(m_longest, ticks - m_last);
+    const uint32_t frame = m_last != 0 ? ticks - m_last : 0;
+    m_longest = std::max(m_longest, frame);
+    if(playing && !m_playing) // a new level
+    {
+        m_playstart = ticks;
+        m_worst = 0;
+        std::fill(m_recent, m_recent + HISTORY, 0);
+    }
+    else if(playing && ticks - m_playstart > WARMUP_TIME)
+    {
+        m_worst = std::max(m_worst, frame);
+        m_recent[m_second] = std::max(m_recent[m_second], frame);
+    }
+    m_playing = playing;
     m_last = ticks;
     m_frames++;
     if(ticks - m_start < 1000)
@@ -48,6 +100,10 @@ void CNetGraph::Update(const uint32_t ticks, const CClient* client, CWorldClient
     m_start = ticks;
     m_frames = 0;
     m_longest = 0;
+    m_second = (m_second + 1)%HISTORY;
+    m_recent[m_second] = 0;
+    if(CLynx::cfg.GetVarAsInt("showfps", 0) || CLynx::cfg.GetVarAsInt("netgraph", 0))
+        GetVideoMemory(&m_vramused, &m_vramfree);
 }
 
 static void AddBar(const float x, const float y, const float width, const float height,
@@ -87,6 +143,22 @@ void CNetGraph::Render(const CFont& font, const int width, const int height, con
     {
         snprintf(text, sizeof(text), "%i FPS, max. %u ms", m_fps, m_frametime);
         print(m_fps < 50 ? yellow : white, text);
+        if(m_playing && m_worst > 0)
+        {
+            const auto fps = [](const uint32_t ms) { return (int)(1000.0f/std::max(ms, 1u) + 0.5f); };
+            const uint32_t recent = GetWorstRecent();
+            snprintf(text, sizeof(text), "Worst: %i FPS (%u ms), last %i s: %i FPS",
+                     fps(m_worst), m_worst, HISTORY, fps(recent > 0 ? recent : m_worst));
+            print(fps(recent) < 30 ? red : fps(recent) < 50 ? yellow : white, text);
+        }
+        if(m_vramfree >= 0)
+        {
+            if(m_vramused >= 0)
+                snprintf(text, sizeof(text), "VRAM: %.1f GB used, %.1f GB free", m_vramused/1024.0f, m_vramfree/1024.0f);
+            else
+                snprintf(text, sizeof(text), "VRAM: %.1f GB free", m_vramfree/1024.0f);
+            print(m_vramfree < LOW_VRAM ? yellow : white, text);
+        }
     }
     if(netgraph)
     {

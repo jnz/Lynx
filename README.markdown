@@ -85,11 +85,13 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *groundfog*: 1 = wisps of fog on the street (needs *volumetricfog*), 0 = off
 - *fogflow*: 1 = explosions, rockets, fire and everybody who walks through the ground
   fog move it, 0 = off
-- *litter*: 1 = old paper and leaves on the streets, the wind, explosions and everybody
-  who walks through them move them, 0 = off
+- *litter*: 1 = old paper and leaves on the streets, the wind, explosions, the double
+  shotgun and everybody who walks through them move them, 0 = off
 - *rain*: 1 = a shower now and then, at the same time for all players (needs *hdr* and
   the right time on your computer), 2 = always rain, 0 = off. A Molotov cocktail burns
   shorter in the rain, this depends on the setting of the server
+- *texturecompression*: 1 = the textures need only a quarter of the memory of the graphics
+  card, 0 = off. The game has to be started again
 - *ambientocclusion*, *pbr*, *dynamiclights*: 1 = on, 0 = off
 - *sv_maxzombies*: max. number of zombies in the level at the same time
 - *sv_ammoboxes*: boxes with ammo, plus two for every other player. They only
@@ -104,7 +106,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   second)
 - *weaponbob*: 1 = the weapon moves with your steps, 0 = off
 - *volume*: 0 to 100, the default is 80
-- *showfps*: 1 = frames per second in the upper right corner
+- *showfps*: 1 = frames per second in the upper right corner, the slowest frame since
+  the start of the level and of the last 10 seconds, and the used and free memory of
+  the graphics card (of all programs, depends on the driver)
 - *netgraph*: 1 = state of the connection: ping, lost packets, traffic, size of
   the snapshots (red: lost, yellow: late), interpolation and lag compensation
 - *puddles*: 1 = water on the floor with reflections (needs *hdr*), 0 = off

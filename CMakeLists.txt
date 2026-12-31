@@ -18,6 +18,7 @@ endif()
 set(OpenGL_GL_PREFERENCE GLVND)
 find_package(OpenGL REQUIRED)
 find_package(GLEW REQUIRED)
+find_package(Threads REQUIRED)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(SDL3_mixer REQUIRED CONFIG)
 
@@ -124,6 +125,7 @@ add_library(lynxcore STATIC
     src/Server.cpp
     src/Shader.cpp
     src/Sound.cpp
+    src/TextureCompress.cpp
     src/Stream.cpp
     src/Think.cpp
     src/Weapon.cpp
@@ -131,7 +133,8 @@ add_library(lynxcore STATIC
 target_link_libraries(lynxcore PUBLIC
     lynxbase enet soil
     GLEW::GLEW OpenGL::GL
-    SDL3::SDL3 SDL3_mixer::SDL3_mixer)
+    SDL3::SDL3 SDL3_mixer::SDL3_mixer
+    Threads::Threads)
 
 # Game client (and server)
 add_executable(lynx3d
@@ -169,7 +172,7 @@ add_custom_target(run
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/Grime.cpp src/NetStats.cpp src/WorldClient.cpp)
+    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/Grime.cpp src/NetGraph.cpp src/NetStats.cpp src/WorldClient.cpp)
     target_link_libraries(lynxtest PRIVATE lynxcore)
     add_test(NAME lynxtest COMMAND lynxtest
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game)

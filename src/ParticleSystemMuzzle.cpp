@@ -14,6 +14,8 @@ CParticleSystemMuzzle::CParticleSystemMuzzle(const PROPERTYMAP& properties, CRes
     GetProperty(properties, "id", &shooter, 0.0f);
     m_shooter = (int)shooter;
     m_pos = ownerpos;
+    m_dir = dir;
+    m_taken = false;
 
     const int fire = AddLayer(resman, "fire.tga", true, 0.2f);
 
@@ -42,6 +44,15 @@ void CParticleSystemMuzzle::MoveTo(const vec3_t& pos)
     for(particle_t& p : m_particles)
         p.origin += pos - m_pos;
     m_pos = pos;
+}
+
+bool CParticleSystemMuzzle::TakeShot(vec3_t* dir)
+{
+    if(m_taken)
+        return false;
+    m_taken = true;
+    *dir = m_dir;
+    return true;
 }
 
 bool CParticleSystemMuzzle::GetLight(const vec3_t& ownerpos, dynlight_t* light) const
