@@ -237,6 +237,13 @@ void CMenu::DrawMenu() const
     // Draw lynx logo
     DrawRectVirtual(m_menu_lynx, 10.0f, 10.0f);
 
+    if(m_cur_menu == MENU_MAIN) // the version
+    {
+        const std::string build = std::string("#") + LYNX_BUILD;
+        const float size = std::max(14.0f, floorf(m_phy_height/42.0f));
+        m_font.DrawGL(m_phy_width - m_font.GetWidth(build, size) - 0.7f*size, m_phy_height - 1.6f*size, size, build, g_textcolor, 0.8f);
+    }
+
     int i;
     const menu_t& menu = m_menus[m_cur_menu];
 

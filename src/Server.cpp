@@ -657,6 +657,7 @@ void CServer::SendScoreboard()
         entry.zombies = (uint16_t)std::min(client->zombiekills, 0xffff);
         entry.players = (uint16_t)std::min(client->playerkills, 0xffff);
         entry.headshots = client->hud.headshots;
+        entry.multikill = (uint16_t)std::min(client->multikill, 0xffff);
         entry.health = client->hud.health;
         entry.downtime = client->hud.downtime;
         entry.items = (client->hud.throwables[THROW_FLARE] > 0 ? CScoreboard::ENTRY_FLARE : 0) |

@@ -1618,11 +1618,17 @@ static void TestFriendlyFire()
     CHECK(killed && anna->zombiekills == 1 && anna->playerkills == 1);
     delete zombie;
 
+    // The record of the multikills: 1.5 s between two kills are too long
+    anna->ResetMultikill();
+    for(const uint32_t t : { 1000u, 2400u, 3800u, 5400u, 6800u })
+        anna->AddMultikill(t);
+    CHECK(anna->multikill == 3);
+
     // The clients can see it
     run(70);
     const std::vector<CScoreboard::entry_t>& scores = game.worldcl.m_scoreboard.m_entries;
     const auto entry = std::find_if(scores.begin(), scores.end(), [](const CScoreboard::entry_t& e) { return e.name == "Anna"; });
-    CHECK(entry != scores.end() && (*entry).zombies == 1 && (*entry).players == 1 && (*entry).deaths == 2);
+    CHECK(entry != scores.end() && (*entry).zombies == 1 && (*entry).players == 1 && (*entry).deaths == 2 && (*entry).multikill == 3);
 
     // A deathmatch: no waves and no zombies
     CLynx::cfg.AddLine("sv_waves 0");
@@ -2560,7 +2566,22 @@ static void TestWeapons()
         }
     }
     fprintf(stderr, "Sniper rifle: %i of 150 hits without the scope\n", hits[0]);
-    CHECK(hits[1] == 150 && hits[0] < 120);
+    CHECK(hits[1] == 150 && hits[0] < 40);
+
+    // Only the sniper rifle is worse while running, and only without the scope
+    for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+    {
+        select((weapon_type_t)i);
+        player->CmdZoom(false);
+        player->SetVel(vec3_t::origin);
+        const float still = player->GetSpread();
+        player->SetVel(vec3_t(0.0f, -20.0f, 0.0f)); // falling is not running
+        CHECK(player->GetSpread() == still && (i == WEAPON_PISTOL || still == weapon_t::Get(i)->spread));
+        player->SetVel(vec3_t(PLAYER_SPEED, 0.0f, 0.0f));
+        CHECK(i == WEAPON_SNIPER ? player->GetSpread() > 3.0f*still : player->GetSpread() == still);
+        player->CmdZoom(true);
+        CHECK(player->GetSpread() == weapon_t::Get(i)->aimspread);
+    }
 }
 
 static void TestScoreboard()
@@ -2568,6 +2589,8 @@ static void TestScoreboard()
     CScoreboard board, copy;
     for(int i=0;i<SCOREBOARD_MAX_PLAYERS;i++)
         board.m_entries.push_back({ (uint32_t)i + 1, "player" + std::to_string(i), (int16_t)(i%5 - 1), (uint16_t)i, (uint16_t)(i*3), (uint16_t)(i%4), (uint16_t)(1000*i), 100, 20 });
+    for(int i=0;i<SCOREBOARD_MAX_PLAYERS;i++)
+        board.m_entries[i].multikill = (uint16_t)(2*i);
     board.Sort();
     CHECK(board.m_entries[0].score == 3 && board.m_entries[0].deaths == 4); // fewer deaths are better
     CHECK(board.m_entries.back().score == -1);
@@ -2580,7 +2603,7 @@ static void TestScoreboard()
     CHECK(copy.m_entries.size() == board.m_entries.size());
     CHECK(copy.m_entries[5].name == board.m_entries[5].name && copy.m_entries[5].score == board.m_entries[5].score);
     CHECK(copy.m_entries[5].zombies == board.m_entries[5].zombies && copy.m_entries[5].players == board.m_entries[5].players &&
-          copy.m_entries[5].headshots == board.m_entries[5].headshots && copy.m_entries[5].deaths == board.m_entries[5].deaths);
+          copy.m_entries[5].headshots == board.m_entries[5].headshots && copy.m_entries[5].multikill == board.m_entries[5].multikill && copy.m_entries[5].deaths == board.m_entries[5].deaths);
 
     // Incomplete data: keep the old list
     std::vector<uint8_t> data(stream.GetBuffer(), stream.GetBuffer() + size);

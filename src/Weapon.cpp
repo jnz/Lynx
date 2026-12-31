@@ -39,7 +39,7 @@ static const weapon_t g_weapons[] =
     { WEAPON_SHOTGUN,        "Shotgun",         "w_shotgun", MODEL_SHOTGUN,  10, 14,    3.8f,   3.0f,   900, false,  80.0f,  0.0f,  1,  0.10f,     8,   1,  64,       390, true, 15.0f,   1.0f,  400,  false, false,     0.0f, "shotgun" },
     { WEAPON_DOUBLE_SHOTGUN, "Double Shotgun",  "w_double",  MODEL_DOUBLE,   14, 48,   21.5f,  19.5f,   500, false,  60.0f, 12.0f,  4,  0.10f,     2,   2,  64,      1870, false,22.0f,   1.0f,  400,  false, false,     0.0f, "double" },
     { WEAPON_ROCKET,         "Rocket Launcher", "w_rocket",  MODEL_ROCKET,   80,  1,    0.0f,   0.0f,   667, true,  100.0f,  0.0f,  1,  0.0f ,     4,   1,  20,      2500, false, 0.0f,   1.0f,  400,  false, false,     0.0f, "rocket" },
-    { WEAPON_SNIPER,         "Sniper Rifle",    "w_sniper",  MODEL_SNIPER,  150,  1,    1.5f,   0.0f,  1300, false, 400.0f,  0.0f, 10,  0.70f,     6,   1,  36,      2600, false,15.0f,   1.0f,  400,  true,  true,      0.4f, "sniper" },
+    { WEAPON_SNIPER,         "Sniper Rifle",    "w_sniper",  MODEL_SNIPER,  150,  1,    1.5f,   0.0f,  1300, false, 400.0f,  0.0f, 10,  0.70f,     6,   1,  36,      2600, false,15.0f,   1.0f,  400,  true,  true,      0.4f, "sniper", NULL, NULL, false, 6.0f },
     { WEAPON_K98,            "K98",             "w_k98",     MODEL_K98,     130,  1,    0.3f,   0.0f,  1500, false, 400.0f,  0.0f,  4,  0.45f,     5,   1,  40,      2800, false,14.0f,   1.0f,  400,  false, true,      1.1f, "k98", g_reload_k98 },
     { WEAPON_GRENADE,        "Grenade Launcher", "w_grenade", MODEL_GRENADE, 180, 1,    0.0f,   0.0f,   350, true,  100.0f,  0.0f,  1,  0.0f ,     3,   1,  18,      2400, false, 0.0f,   1.0f,  400,  false, false,     0.0f, "grenade", g_reload_grenade }
 };

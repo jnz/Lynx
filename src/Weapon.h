@@ -36,7 +36,7 @@ struct weapon_t
     const char*     resource;   // model md5 path
     int             damage;     // per bullet. Twice as much for a hit in the head
     int             bullets;    // per shot
-    float           spread;     // max. deviation in degree. Running makes no difference
+    float           spread;     // max. deviation in degree
     float           aimspread;  // the same while aiming or with the scope
     unsigned int    firespeed;  // fire a shot every x ms
     bool            automatic;  // false: every shot needs a new click
@@ -59,6 +59,7 @@ struct weapon_t
     const reloadsound_t* reloadsounds = NULL; // NULL: *_out.ogg at the start, *_in.ogg shortly before the end
     const reloadsound_t* emptysounds = NULL; // with an empty magazine, NULL: the same
     bool            aimsingle = false; // no automatic fire while aiming
+    float           runspread = 0.0f; // spread while running without aiming, 0 = running makes no difference
 
     static const weapon_t* Get(int type); // never NULL
     /// Both shotguns use the same shells: there is only one reserve and one kind of box for them

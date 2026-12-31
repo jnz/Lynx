@@ -117,7 +117,7 @@ int g_height             = 0;
 
 int main(int argc, char** argv)
 {
-    fprintf(stderr, "%s %s\n", LYNX_TITLE, LYNX_BUILD);
+    fprintf(stderr, "%s #%s\n", LYNX_TITLE, LYNX_BUILD);
     srand((unsigned int)time(NULL));
 
     float dt;

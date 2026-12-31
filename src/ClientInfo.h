@@ -1,5 +1,6 @@
 #pragma once
 #include <enet/enet.h>
+#include <algorithm>
 #include <vector>
 #include <string>
 #include "ClientHUD.h"
@@ -41,6 +42,9 @@ public:
         deaths        = 0;
         zombiekills   = 0;
         playerkills   = 0;
+        multikill     = 0;
+        m_killrow     = 0;
+        m_killtime    = 0;
         name          = "unnamed";
         got_challenge = false;
         disconnected  = false;
@@ -66,6 +70,17 @@ public:
     /// Time of the connect event in ms
     uint32_t GetConnecttime() { return m_connecttime; }
 
+    /// Count a kill for the multikill record, time is the leveltime in ms.
+    /// The same rule as in CClientHUD, so it is the number on the screen of the player
+    void AddMultikill(const uint32_t time)
+    {
+        m_killrow = m_killrow > 0 && time - m_killtime < (uint32_t)(KILL_TIME*1000.0f) ? m_killrow + 1 : 1;
+        m_killtime = time;
+        multikill = std::max(multikill, m_killrow);
+    }
+    /// A new game
+    void ResetMultikill() { multikill = m_killrow = 0; }
+
     int         m_obj;         ///< ID of the player object in the world, 0 = none
     uint32_t    worldidACK;    ///< Last ACK'd world from client (for delta-compr.)
     /// What the client knows after a snapshot. Used for Q3 like delta
@@ -78,6 +93,7 @@ public:
     int         deaths;        ///< for the scoreboard
     int         zombiekills;   ///< for the scoreboard
     int         playerkills;   ///< for the scoreboard, teammates too
+    int         multikill;     ///< for the scoreboard, the most kills shortly after each other in this game
     std::string name;          ///< human readable name
     float       lat, lon;      ///< mouse lat and lon
     uint32_t    rendertime;    ///< see client_input_t
@@ -111,6 +127,8 @@ private:
     std::string m_hostname;     ///< human readable hostname
     uint32_t m_connecttime;     ///< time of connect event
     static int m_idpool;
+    int m_killrow;              ///< kills of the current multikill
+    uint32_t m_killtime;        ///< leveltime of the last one
 
     // Rule of three
     CClientInfo(const CClientInfo&);

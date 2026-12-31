@@ -290,6 +290,7 @@ void CGameZombie::Notify(EventNewClientConnected e)
     e.client->deaths = session.deaths;
     e.client->zombiekills = session.zombiekills;
     e.client->playerkills = session.playerkills;
+    e.client->multikill = session.multikill;
     // A lost connection is not a way to come back to life
     const bool samewave = m_wavestate != WAVE_OFF && m_wavestate != WAVE_PAUSE && session.wave == m_wave;
     if(session.player.health > 0 || samewave)
@@ -305,7 +306,7 @@ void CGameZombie::Notify(EventClientDisconnected e)
     if(!e.client->clientid.empty())
         m_sessions[e.client->clientid] = { GetWorld()->GetLeveltime(), m_wave, player->GetState(),
                                            e.client->hud.score, e.client->hud.headshots, e.client->deaths,
-                                           e.client->zombiekills, e.client->playerkills };
+                                           e.client->zombiekills, e.client->playerkills, e.client->multikill };
     player->SetClientID(this, -1);
     GetWorld()->DelObj(e.client->m_obj);
     e.client->m_obj = 0;
@@ -683,7 +684,10 @@ void CGameZombie::OnPlayerKilled(CGameObjPlayer* victim, CGameObj* dealer, const
     const bool teammate = IsTeammate(victim, attacker);
     killer->playerkills++;
     if(!teammate) // no points for a friend
+    {
         killer->hud.score++;
+        killer->AddMultikill(GetWorld()->GetLeveltime());
+    }
     GetServer()->Print(NULL, killer->name + " killed " + (teammate ? "teammate " : "") + client->name + suffix);
 }
 
@@ -724,6 +728,7 @@ void CGameZombie::RestartGame()
             player->GetClient()->deaths = 0;
             player->GetClient()->zombiekills = 0;
             player->GetClient()->playerkills = 0;
+            player->GetClient()->ResetMultikill();
         }
     }
     m_wave = 0;

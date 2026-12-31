@@ -1217,7 +1217,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     if(m_post.IsActive())
         m_post.Begin();
-    glClearColor(0.48f, 0.58f, 0.72f, 1.0f); // cornflower blue. alpha: not the sky. The menu has its own color
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // seen while the level is loading. alpha: not the sky
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
     // Main drawing
@@ -1556,6 +1556,8 @@ float CRenderer::DrawIcon(const icon_t icon, const float x, const float y, const
     const float width = height*m_iconaspect[icon];
     const float more = 0.5f*0.55f*pulse; // on every side
     const float left = x - more*width, top = y - more*height, scale = 1.0f + 2.0f*more;
+    const float shadow = std::max(1.0f, 0.04f*height); // like the text
+    AddColoredRect(left + shadow, top + shadow, scale*width, scale*height, vec3_t(0.0f, 0.0f, 0.0f), 0.75f, 0.75f, 0.75f, 0.75f);
     CDraw::AddRect(left, top, scale*width, scale*height);
     CDraw::Flush(m_icons[icon]);
     if(pulse > 0.0f)
@@ -1619,20 +1621,21 @@ void CRenderer::DrawHealing(const float time) const
     CDraw::Flush(m_icons[ICON_HEALTH]);
 }
 
-void CRenderer::DrawScoreboard(const float top, const float size)
+void CRenderer::DrawScoreboard(const float top, const float textsize)
 {
+    const float size = std::min(textsize, m_width/34.0f); // everything fits on a narrow screen
     const std::vector<CScoreboard::entry_t>& entries = m_world->m_scoreboard.m_entries;
     const CClientHUD& hud = m_world->m_hud;
     const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.62f, 0.62f, 0.62f), red(1.0f, 0.3f, 0.22f), gold(1.0f, 0.8f, 0.35f);
     const float line = 1.15f*size, border = 0.6f*size;
-    const float width = std::min(29.0f*size, m_width - 2.0f*border);
+    const float width = std::min(32.8f*size, m_width - 2.0f*border);
     const float x = 0.5f*(m_width - width), right = x + width - border;
     char text[64];
 
     // The numbers are aligned to the right, this is the right side of the columns
-    static const int COLUMNS = 6;
+    static const int COLUMNS = 7;
     static const struct { const char* title; float pos; } columns[COLUMNS] = {
-        { "Zombies", 17.6f }, { "Players", 14.0f }, { "Headshots", 9.2f }, { "Deaths", 5.9f }, { "Health", 2.6f }, { "Ping", 0.0f } };
+        { "Zombies", 21.4f }, { "Players", 17.8f }, { "Headshots", 13.0f }, { "Multikill", 9.2f }, { "Deaths", 5.9f }, { "Health", 2.6f }, { "Ping", 0.0f } };
     const auto draw = [&](const int column, const float y, const std::string& str, const vec3_t& color)
     {
         m_font.DrawGL(right - columns[column].pos*size - m_font.GetWidth(str, size), y, size, str, color);
@@ -1654,6 +1657,10 @@ void CRenderer::DrawScoreboard(const float top, const float size)
         draw(i, y, columns[i].title, grey);
     y += line;
 
+    uint16_t record = 0; // the best multikill of all players is golden
+    for(const CScoreboard::entry_t& entry : entries)
+        record = std::max(record, entry.multikill);
+
     const CObj* localobj = m_world->GetLocalObj();
     for(const CScoreboard::entry_t& entry : entries)
     {
@@ -1668,9 +1675,11 @@ void CRenderer::DrawScoreboard(const float top, const float size)
         draw(0, y, std::to_string(entry.zombies), color);
         draw(1, y, std::to_string(entry.players), color);
         draw(2, y, std::to_string(entry.headshots), color);
-        draw(3, y, std::to_string(entry.deaths), color);
-        draw(4, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
-        draw(5, y, std::to_string(entry.ping), color);
+        draw(3, y, entry.multikill >= 2 ? "x" + std::to_string(entry.multikill) : std::string("-"),
+             entry.multikill >= 2 && entry.multikill == record ? gold : color);
+        draw(4, y, std::to_string(entry.deaths), color);
+        draw(5, y, dead ? std::string("dead") : std::to_string((int)entry.health), dead ? red : color);
+        draw(6, y, std::to_string(entry.ping), color);
         y += line;
     }
 }
@@ -1873,6 +1882,8 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
 
 void CRenderer::DrawHUD(const float dt)
 {
+    if(!m_world->GetBSP()->IsLoaded()) // still connecting
+        return;
     const CClientHUD& hud = m_world->m_hud;
     const weapon_t* weapon = hud.GetWeapon();
     const float cx = 0.5f*m_width, cy = 0.5f*m_height;
@@ -1947,15 +1958,13 @@ void CRenderer::DrawHUD(const float dt)
     const float big = 2.0f*size, border = std::max(0.6f*size, cx - HUD_WIDTH*m_height);
     const vec3_t white(1.0f, 1.0f, 1.0f), grey(0.85f, 0.85f, 0.85f), red(1.0f, 0.3f, 0.22f);
     const float bottom = m_height - 0.3f*size;
-    const vec3_t black(0.0f, 0.0f, 0.0f);
     const float space = 0.4f*size; // around the text
     const float icon = 0.82f*big; // height
+    const bool low = hud.health <= 25;
     snprintf(text, sizeof(text), "%i", hud.health);
-    DrawPanel(border - space, bottom - big, icon*m_iconaspect[ICON_HEALTH] + m_font.GetWidth("100", big) + 3.0f*space, big + 0.3f*size,
-              vec3_t::Lerp(black, vec3_t(0.85f, 0.04f, 0.02f), hurtpulse), 0.35f + 0.45f*hurtpulse);
     const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, healpulse);
     m_font.DrawGL(border + crosswidth + space, bottom - big, big, text,
-                  vec3_t::Lerp(hud.health <= 25 && hurtpulse < 0.3f ? red : white, vec3_t(0.3f, 1.0f, 0.4f), healpulse));
+                  vec3_t::Lerp(vec3_t::Lerp(low ? red : white, low ? white : red, hurtpulse), vec3_t(0.3f, 1.0f, 0.4f), healpulse));
 
     // Right: weapon and ammo
     if(hud.weapon != WEAPON_NONE && hud.health > 0)
@@ -1969,7 +1978,6 @@ void CRenderer::DrawHUD(const float dt)
         const float ammowidth = reloading ? m_font.GetWidth("Reloading", size) : m_font.GetWidth(clip, big) + m_font.GetWidth(reserve, size);
         const float iconwidth = icon*m_iconaspect[ICON_AMMO] + space;
         const float width = std::max(std::max(ammowidth + iconwidth, 6.5f*size), m_font.GetWidth(weapon->name, size));
-        DrawPanel(right - width - space, bottom - big - 2.25f*size, width + 2.0f*space, big + 2.55f*size, black, 0.35f);
         m_font.DrawGL(right - m_font.GetWidth(weapon->name, size), bottom - big - 0.9f*size, size, weapon->name, grey);
         DrawIcon(ICON_AMMO, right - width, bottom - 0.93f*big, icon, supplypulse);
         if(reloading)

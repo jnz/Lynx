@@ -118,6 +118,8 @@ public:
 
     /// Weapon in the hand, never NULL
     const weapon_t* GetWeapon() const { return weapon_t::Get(m_weapon); }
+    /// Max. deviation of the next bullet in degree: aiming is precise, running with the sniper rifle is not
+    float GetSpread();
     /// Ammo in the magazine
     int             GetClip() const { return m_clip[m_weapon]; }
     /// How many are left?

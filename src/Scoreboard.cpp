@@ -24,6 +24,7 @@ void CScoreboard::Write(CStream* stream) const
         stream->WriteWORD(entry.zombies);
         stream->WriteWORD(entry.players);
         stream->WriteWORD(entry.headshots);
+        stream->WriteWORD(entry.multikill);
         stream->WriteChar(entry.health);
         stream->WriteBYTE(entry.downtime);
         stream->WriteBYTE(entry.items);
@@ -48,6 +49,7 @@ bool CScoreboard::Read(CStream* stream)
         stream->ReadWORD(&entry.zombies);
         stream->ReadWORD(&entry.players);
         stream->ReadWORD(&entry.headshots);
+        stream->ReadWORD(&entry.multikill);
         stream->ReadChar(&entry.health);
         stream->ReadBYTE(&entry.downtime);
         stream->ReadBYTE(&entry.items);

@@ -101,6 +101,7 @@ private:
         int            deaths;
         int            zombiekills;
         int            playerkills;
+        int            multikill;
     };
     std::map<std::string, session_t> m_sessions; ///< key: clientid
     std::string  m_nextlevel; ///< see GetNextLevel

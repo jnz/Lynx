@@ -27,6 +27,7 @@ public:
         uint16_t    ping;   // ms
         uint8_t     downtime = 0; ///< dead, but there is time for help: seconds
         uint8_t     items = 0;    ///< ENTRY_*, what the player can use for the others
+        uint16_t    multikill = 0; ///< the record of this game
     };
 
     void Sort(); // the best player is the first one

@@ -385,7 +385,7 @@ void CGameObjPlayer::FireBullets()
     SpawnParticleMuzzle(GetEyePos() + dir*1.9f + side*0.45f - up*0.45f, dir, GetID());
 
     const uint32_t now = GetWorld()->GetLeveltime();
-    const float spread = m_zoom || now < m_sidearmaim ? weapon->aimspread : weapon->spread;
+    const float spread = GetSpread();
     if(weapon->IsSidearm())
         m_sidearmaim = now + SIDEARM_AIM_TIME;
     const float radius = tanf(spread*lynxmath::DEGTORAD);
@@ -753,6 +753,17 @@ void CGameObjPlayer::AddZombieKill(CWorld* world, const int playerid)
         return;
     client->hud.score++;
     client->zombiekills++;
+    client->AddMultikill(world->GetLeveltime());
+}
+
+float CGameObjPlayer::GetSpread()
+{
+    const weapon_t* weapon = GetWeapon();
+    if(m_zoom || GetWorld()->GetLeveltime() < m_sidearmaim)
+        return weapon->aimspread;
+    const vec3_t vel = GetVel();
+    const bool running = vel.x*vel.x + vel.z*vel.z > 0.05f*PLAYER_SPEED*PLAYER_SPEED;
+    return running && weapon->runspread > 0.0f ? weapon->runspread : weapon->spread;
 }
 
 const char* CGameObjPlayer::GetWeaponName() const
