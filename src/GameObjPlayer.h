@@ -5,17 +5,21 @@
 
 class CGameObjProjectile;
 
-// Everything a player gets back after a lost connection
+/// Everything a player gets back after a lost connection
 struct player_state_t
 {
-    int             health;
-    weapon_type_t   weapon;
-    bool            owned[WEAPON_COUNT];
-    int             clip[WEAPON_COUNT];
-    int             reserve[WEAPON_COUNT];
-    int             throwables[THROW_COUNT];
+    int             health; ///< at least 1 for a living player
+    weapon_type_t   weapon; ///< in the hand
+    bool            owned[WEAPON_COUNT]; ///< the weapons the player has
+    int             clip[WEAPON_COUNT]; ///< ammo in the magazine
+    int             reserve[WEAPON_COUNT]; ///< ammo without the magazine, -1 = unlimited
+    int             throwables[THROW_COUNT]; ///< how many are left
 };
 
+/// A player on the server: weapons, ammo, health.
+///
+/// The movement is calculated by the client (see CGameLogic::ClientMove). The Cmd*
+/// functions are called with the keys of the player.
 class CGameObjPlayer :
     public CGameObj
 {
@@ -25,25 +29,34 @@ public:
 
     virtual int     GetType() const { return GAME_OBJ_TYPE_PLAYER; }
 
-    void            CmdFire(bool active, bool click = false); // Is cmd active? Has to be called every frame
-    // click: the key was released and pressed again since the last call
+    /// Fire key. active: it is down. Has to be called every frame
+    /// click: the key was released and pressed again since the last call
+    void            CmdFire(bool active, bool click = false);
+    /// Start to reload, if there is something to load
     void            CmdReload();
-    // The same for every type of throwable, one per click
+    /// Like CmdFire for every type of throwable, one per click
     void            CmdThrow(const throw_type_t type, const bool active);
+    /// The player is aiming or looks through the scope
     void            CmdZoom(bool active) { m_zoom = active; }
+    /// Take this weapon in the hand, if the player has it. It is ready after a moment
     void            ActivateWeapon(weapon_type_t type);
-    void            SwitchWeapon(const int step); // 1 = next, -1 = previous
-    void            SwitchSidearm(); // sidearm and back to the weapon before
+    void            SwitchWeapon(const int step); ///< 1 = next, -1 = previous
+    void            SwitchSidearm(); ///< sidearm and back to the weapon before
+    /// Full magazines and reserves for all weapons
     void            RefillAmmo();
-    void            ResetWeapons(); // only the ones from the start
+    void            ResetWeapons(); ///< only the ones from the start
+    /// Cheat idkfa
     void            GiveAllWeapons();
-    bool            GiveAmmo(); // from a box, a third of the reserve. false: there is no space for it
-    bool            GiveWeapon(const weapon_type_t type); // or ammo for it. false: there is nothing to take
-    bool            GiveHealth(); // from a medkit. false: not hurt
+    bool            GiveAmmo(); ///< from a box, a third of the reserve. false: there is no space for it
+    bool            GiveWeapon(const weapon_type_t type); ///< or ammo for it. false: there is nothing to take
+    bool            GiveHealth(); ///< from a medkit. false: not hurt
+    /// Does the player have this weapon? See weapon_type_t
     bool            HasWeapon(const int type) const { return m_owned[type]; }
-    void            SetGodMode(const bool god) { m_godmode = god; } // only works with sv_cheats 1
+    void            SetGodMode(const bool god) { m_godmode = god; } ///< only works with sv_cheats 1
+    /// No damage, see SetGodMode
     bool            GetGodMode() const { return m_godmode; }
 
+    /// Waits for the next wave
     bool            IsDead() const { return GetHealth() <= 0; }
 
     virtual void    Respawn(const vec3_t& location,
@@ -55,70 +68,91 @@ public:
                                CGameObj* dealer,
                                bool& killed_me);
 
+    /// View direction, also up and down. GetRot is only the direction of the body
     void            SetLookDir(const quaternion_t& dir) { m_lookdir = dir; }
+    /// See SetLookDir
     quaternion_t    GetLookDir() { return m_lookdir; }
 
+    /// Start again at a random spawn point
     void            Respawn();
 
+    /// Reset points and headshots
     void            InitHUD();
 
-    // Network related: access to client HUD
+    /// ID of the client that controls this object, -1 = nobody
     int             GetClientID() { return m_clientid; }
+    /// Connect the object with a client
     void            SetClientID(CGameLogic* logic, int clientid);
+    /// Is there a client ID? The client itself can be gone already, see GetClient
     bool            IsClient();
+    /// Client that controls this object.
+    /// Remember, it is possible, that this object is in the world,
+    /// but the client is long gone, so this method will return NULL.
     CClientInfo*    GetClient();
-    // GetClient: remember, it is possible, that this object is in the world,
-    // but the client is long gone, so this method will return NULL.
 
+    /// Weapon in the hand, never NULL
     const weapon_t* GetWeapon() const { return weapon_t::Get(m_weapon); }
+    /// Ammo in the magazine
     int             GetClip() const { return m_clip[m_weapon]; }
+    /// How many are left?
     int             GetThrowables(const throw_type_t type) const { return m_throwables[type]; }
-    int             GetReserve() const { return m_reserve[m_weapon]; } // -1 = unlimited
+    int             GetReserve() const { return m_reserve[m_weapon]; } ///< -1 = unlimited
+    /// Not able to shoot
     bool            IsReloading() const { return m_reloadend != 0; }
-    // Points for a player that might be gone already
+    /// Points for a player that might be gone already
     static void     AddScore(CWorld* world, const int playerid, const int score);
+    /// Move the player to another place, without the collision test
     void            Teleport(const vec3_t& location);
 
+    /// Save everything for a reconnect
     player_state_t  GetState() const;
+    /// Counterpart of GetState
     void            SetState(const player_state_t& state);
-    void            Kill(); // give up
+    void            Kill(); ///< give up
 
 protected:
-    void            OnTeleport(); // the server has moved the player
+    void            OnTeleport(); ///< the server has moved the player
+    /// Shot with pistol, rifle or shotgun: traces for all bullets, damage and effects
     void            FireBullets();
+    /// Create a rocket
     void            FireRocket();
+    /// Create a grenade
     void            FireGrenade();
-    // Put it in front of the eyes, but not behind a wall or a monster
+    /// Put it in front of the eyes, but not behind a wall or a monster
     void            Launch(CGameObjProjectile* projectile, const vec3_t& offset, const vec3_t& vel);
+    /// Play the sounds and fill the magazine at the end
     void            UpdateReload();
+    /// Sound of the current weapon, e.g. suffix "_out"
     void            WeaponSound(const char* suffix, const uint32_t lifetime);
+    /// Copy the values to the HUD of the client
     void            UpdateHUD();
+    /// The player is a ghost until the next wave
     void            Die();
 
 private:
-    bool            m_shotdone;     // the weapon has already fired since the fire key is down
-    bool            m_firedown;     // fire key in the last frame
-    uint32_t        m_burststart;   // leveltime of the first shot since the fire key is down
-    uint32_t        m_clickend;     // leveltime until the last click counts, 0 = it is done
-    uint32_t        m_sidearmaim;   // leveltime until the sidearm is aiming after a shot
-    uint32_t        m_holstertime;  // leveltime when the sidearm was put away
-    uint32_t        m_otherfire;    // m_nextfire of the weapon before the sidearm
-    uint32_t        m_nextfire;     // leveltime when the weapon is ready again
-    uint32_t        m_reloadend;    // leveltime when the reload is finished, 0 = not reloading
-    int             m_reloadsounds; // how many sounds of this reload have been played
-    bool            m_zoom;         // is the player aiming or looking through the scope?
-    quaternion_t    m_lookdir;
+    bool            m_shotdone;     ///< the weapon has already fired since the fire key is down
+    bool            m_firedown;     ///< fire key in the last frame
+    uint32_t        m_burststart;   ///< leveltime of the first shot since the fire key is down
+    uint32_t        m_clickend;     ///< leveltime until the last click counts, 0 = it is done
+    uint32_t        m_sidearmaim;   ///< leveltime until the sidearm is aiming after a shot
+    uint32_t        m_holstertime;  ///< leveltime when the sidearm was put away
+    uint32_t        m_otherfire;    ///< m_nextfire of the weapon before the sidearm
+    uint32_t        m_nextfire;     ///< leveltime when the weapon is ready again
+    uint32_t        m_reloadend;    ///< leveltime when the reload is finished, 0 = not reloading
+    int             m_reloadsounds; ///< how many sounds of this reload have been played
+    bool            m_zoom;         ///< is the player aiming or looking through the scope?
+    quaternion_t    m_lookdir; ///< see SetLookDir
 
     int             m_clientid;
     CGameLogic*     m_gamelogic;
 
     weapon_type_t   m_weapon;
-    weapon_type_t   m_lastweapon; // that is not the sidearm
+    weapon_type_t   m_lastweapon; ///< that is not the sidearm
     bool            m_owned[WEAPON_COUNT];
     bool            m_godmode;
     int             m_throwables[THROW_COUNT];
-    bool            m_throwdone[THROW_COUNT]; // since the key is down
-    uint32_t        m_nextthrow; // leveltime
+    bool            m_throwdone[THROW_COUNT]; ///< since the key is down
+    uint32_t        m_nextthrow; ///< leveltime
     int             m_clip[WEAPON_COUNT];
     int             m_reserve[WEAPON_COUNT];
 };

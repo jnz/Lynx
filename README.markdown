@@ -168,6 +168,9 @@ Older versions of Ubuntu don't have all the packages, see below. Then:
     cmake -B build
     cmake --build build -j
 
+The source code has comments for Doxygen. *doxygen* in the main folder writes the
+documentation to *build/doc/html/index.html*.
+
 ### Ubuntu 26.04 and 24.04
 
 Ubuntu 26.04 has no package for SDL_mixer 3, Ubuntu 24.04 has none for SDL 3

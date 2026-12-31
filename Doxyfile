@@ -1,0 +1,22 @@
+# API documentation of the source code: run "doxygen" in the main folder and
+# open build/doc/html/index.html
+PROJECT_NAME           = Lynx
+PROJECT_BRIEF          = "A simple 3D FPS with zombies"
+OUTPUT_DIRECTORY       = build/doc
+INPUT                  = src src/math README.markdown
+FILE_PATTERNS          = *.h
+USE_MDFILE_AS_MAINPAGE = README.markdown
+EXCLUDE                = src/anorms.h
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = LYNX_INLINE=inline
+SORT_MEMBER_DOCS       = NO
+SOURCE_BROWSER         = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES
