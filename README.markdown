@@ -19,8 +19,8 @@ If zombies won't convince you, there are some other features:
 - Dedicated server mode
 - Did I mention zombies?
 
-![lynxmd5][1]
-![lynxmenu][2]
+![Zombies in the fog, seen over an MP5](screenshots/horde.jpg)
+![Shooting with the MP5 in the rain](screenshots/mp5.jpg)
 
 Controls
 ========
@@ -426,6 +426,4 @@ Lynx is free software under the GNU General Public License, version 3, see
 scans, sounds and the font have their own licenses, see *sources.txt*. The levels
 *urban* and *urban2* belong to their author, John "Gerbil!" Parish.
 
-[1]: http://www.zwiener.org/pics/lynx3d/lynx_md5.png
-[2]: http://www.zwiener.org/pics/lynx3d/lynx_m.png
 
