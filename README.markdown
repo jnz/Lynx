@@ -36,7 +36,7 @@ Controls
   have two of them, and can find more in the pause
 - E: hold it next to a dead player to bring them back. You need a defibrillator for
   that, and 1.5 seconds without a zombie
-- Tab: scoreboard, Esc: menu
+- Tab: scoreboard, Esc: menu, F1: show or hide the list of the keys
 - 1: pistol, 2: MP5, 3: shotgun, 4: double shotgun, 5: rocket launcher,
   6: sniper rifle (goes through up to 10 zombies), 7: K98 (up to 4), 8: grenade launcher. You start
   with pistol and MP5, the others are somewhere in the level. The two rifles have a faint bullet trail. The double

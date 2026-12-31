@@ -117,7 +117,7 @@ int g_height             = 0;
 
 int main(int argc, char** argv)
 {
-    fprintf(stderr, "%s version %i.%i\n", LYNX_TITLE, LYNX_MAJOR, LYNX_MINOR);
+    fprintf(stderr, "%s %s\n", LYNX_TITLE, LYNX_BUILD);
     srand((unsigned int)time(NULL));
 
     float dt;
@@ -459,6 +459,10 @@ void handleSDLevents()
             case SDLK_ESCAPE:
                 g_menu.KeyEsc();
                 break;
+            case SDLK_F1:
+                if(!event.key.repeat && !g_menu.IsVisible())
+                    CRenderer::ToggleKeyHelp();
+                break;
             case SDLK_F10:
                 g_run = 0;
                 break;
@@ -694,8 +698,6 @@ bool initSDLvideo(int width, int height, int fullscreen)
         return false;
     }
 
-    glClearColor(0.48f, 0.58f, 0.72f, 1.0f); // cornflower blue. alpha: not the sky
-    // glClearColor(0.85f, 0.85f, 0.85f, 0.0f);
     glClearDepth(1.0f);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_DEPTH_TEST);

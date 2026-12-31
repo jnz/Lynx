@@ -182,7 +182,7 @@ void CSettings::ResetKeys()
 bool CSettings::IsReserved(const int key)
 {
     return (key > KEY_MOUSE + 5 && key != KEY_WHEELUP && key != KEY_WHEELDOWN) || // mouse with a lot of buttons
-           key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE || key == SDL_SCANCODE_F10;
+           key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE || key == SDL_SCANCODE_F1 || key == SDL_SCANCODE_F10;
 }
 
 bool CSettings::IsBound(const int key)

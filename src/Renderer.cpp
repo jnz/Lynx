@@ -62,6 +62,10 @@ static const vec3_t EYES_COLOR(2.2f, 1.3f, 0.35f);
 #define EYES_Z              69.5f
 #define WORLD_WEAPON_SCALE  0.78f // the first person models are a bit too large
 
+// The help for the keys. Not a part of the renderer, or it would be visible again in the next level
+static bool g_help = true, g_helpauto = true; // auto: it disappears without F1
+static bool g_helpread = false; // the player has fired
+
 CRenderer::CRenderer(CWorldClient* world)
 {
     m_world = world;
@@ -1058,6 +1062,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         m_hotbarrel.Reset();
     if(playerhud.shots != m_lastshots)
     {
+        g_helpread = true;
         m_hotbarrel.Shoot(playerhud.weapon);
         if(playerhud.weapon == WEAPON_DOUBLE_SHOTGUN)
         {
@@ -1212,6 +1217,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
 
     if(m_post.IsActive())
         m_post.Begin();
+    glClearColor(0.48f, 0.58f, 0.72f, 1.0f); // cornflower blue. alpha: not the sky. The menu has its own color
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
     // Main drawing
@@ -1828,17 +1834,26 @@ void CRenderer::DrawRevive(CWorld* world, const float size)
     }
 }
 
+void CRenderer::ToggleKeyHelp()
+{
+    g_help = !g_help;
+    g_helpauto = false;
+}
+
 void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const float size)
 {
-    static const float HELP_TIME = 25.0f; // s
-    static float time = HELP_TIME; // not again after the next level
-    if(time <= 0.0f)
+    static const float HELP_MIN_TIME = 5.0f, HELP_MAX_TIME = 25.0f, FADE_TIME = 0.4f; // s
+    static float time = 0.0f, alpha = 1.0f;
+    time += dt;
+    if(g_helpauto && ((g_helpread && time > HELP_MIN_TIME) || time > HELP_MAX_TIME))
+        g_help = g_helpauto = false;
+    alpha = std::max(0.0f, std::min(alpha + (g_help ? dt : -dt)/FADE_TIME, 1.0f));
+    if(alpha <= 0.0f)
         return;
-    time -= dt;
     static const struct { action_t action; const char* text; } keys[] = {
         { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_THROW2, "Throw a flare" }, { ACTION_USE, "Revive a player" }, { ACTION_SIDEARM, "Pistol and back" },
         { ACTION_NEXTWEAPON, "Next weapon" }, { ACTION_FLASHLIGHT, "Flashlight" }, { ACTION_SCORES, "Scoreboard" }, { ACTION_CHAT, "Chat" } };
-    const float alpha = std::min(1.0f, time), line = 1.15f*size;
+    const float line = 1.15f*size;
     float column = 0.0f, width = 0.0f; // the text begins behind the longest key
     for(const auto& key : keys)
     {
@@ -1846,12 +1861,14 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
         width = std::max(width, m_font.GetWidth(key.text, size));
     }
     const int count = (int)(sizeof(keys)/sizeof(keys[0]));
-    DrawPanel(x - 0.4f*size, y - 0.2f*size, column + width + 0.8f*size, count*line + 0.4f*size, vec3_t(0.0f, 0.0f, 0.0f), 0.4f*alpha);
+    DrawPanel(x - 0.4f*size, y - 0.2f*size, column + width + 0.8f*size, (count + 1)*line + 0.4f*size, vec3_t(0.0f, 0.0f, 0.0f), 0.4f*alpha);
     for(int i=0;i<count;i++)
     {
         m_font.DrawGL(x, y + i*line, size, CSettings::GetKeyName(CSettings::GetKey(keys[i].action)), vec3_t(1.0f, 0.8f, 0.35f), alpha);
         m_font.DrawGL(x + column, y + i*line, size, keys[i].text, vec3_t(1.0f, 1.0f, 1.0f), alpha);
     }
+    m_font.DrawGL(x, y + count*line, size, "F1", vec3_t(1.0f, 0.8f, 0.35f), alpha);
+    m_font.DrawGL(x + column, y + count*line, size, "This help", vec3_t(1.0f, 1.0f, 1.0f), alpha);
 }
 
 void CRenderer::DrawHUD(const float dt)

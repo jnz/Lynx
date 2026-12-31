@@ -218,10 +218,12 @@ void CMenu::Update(const float dt, const uint32_t ticks)
     RenderGL();
 }
 
+static const vec3_t g_textcolor(0.88f, 0.88f, 0.88f), g_activecolor(1.0f, 0.22f, 0.14f); // the background is black
+
 void CMenu::DrawLabel(const menu_item_t& item) const
 {
     const float size = std::min(LABEL_SIZE, item.bitmap.height);
-    DrawFontVirtual(item.text, item.x + 14.0f, item.y + 0.5f*(item.bitmap.height - size), size, vec3_t(0.0f, 0.0f, 0.0f), false);
+    DrawFontVirtual(item.text, item.x + 14.0f, item.y + 0.5f*(item.bitmap.height - size), size, g_textcolor, false);
 }
 
 void CMenu::DrawMenu() const
@@ -254,7 +256,6 @@ void CMenu::DrawMenu() const
     for(i = 0; i < items; i++)
     {
         const menu_item_t& item = menu.items[i];
-        const vec3_t black(0.0f, 0.0f, 0.0f);
         if(item.type == MENU_LABEL)
         {
             DrawLabel(item);
@@ -267,8 +268,8 @@ void CMenu::DrawMenu() const
             std::string value = GetSettingText(item);
             if(active && (item.fieldid == "playername" || item.fieldid == "password"))
                 value += "_";
-            DrawFontVirtual(item.text, item.x + 14.0f, item.y, size, black, false);
-            DrawFontVirtual(value, item.x + item.textoffset_x, item.y, size, active ? vec3_t(0.75f, 0.0f, 0.0f) : black, false);
+            DrawFontVirtual(item.text, item.x + 14.0f, item.y, size, g_textcolor, false);
+            DrawFontVirtual(value, item.x + item.textoffset_x, item.y, size, active ? g_activecolor : g_textcolor, false);
             continue;
         }
         DrawRectVirtual(item.bitmap, item.x, item.y);
@@ -546,6 +547,7 @@ void CMenu::Resize(const unsigned int physical_width, const unsigned int physica
 
 void CMenu::DrawDefaultBackground()
 {
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
     while(m_animation > 360.0f)

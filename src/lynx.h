@@ -11,8 +11,6 @@
 #include "Config.h"     // Lynx config system
 
 #define LYNX_TITLE      "Lynx"
-#define LYNX_MAJOR      0
-#define LYNX_MINOR      2
 
 /// Delete an object and set the pointer to NULL
 #define SAFE_RELEASE(x) if((x)) { delete (x); (x) = NULL; }

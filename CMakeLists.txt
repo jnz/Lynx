@@ -154,6 +154,15 @@ add_executable(lynx3d
     src/WorldClient.cpp)
 target_link_libraries(lynx3d PRIVATE lynxcore)
 
+# The git hash is the version, main.cpp prints it at the start
+set(LYNX_BUILD "unknown")
+if(EXISTS ${CMAKE_SOURCE_DIR}/.git/logs/HEAD)
+    execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE LYNX_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS .git/logs/HEAD) # new after every commit
+endif()
+set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS "LYNX_BUILD=\"${LYNX_BUILD}\"")
+
 # Dedicated server
 add_executable(lynx3dsv src/mainsv.cpp)
 target_link_libraries(lynx3dsv PRIVATE lynxcore)

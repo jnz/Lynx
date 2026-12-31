@@ -36,6 +36,8 @@ public:
     bool Init(int width, int height);
     /// The size of the window has changed
     void Resize(int width, int height);
+    /// Show or hide the list of the keys. At first it is visible, until the player has fired
+    static void ToggleKeyHelp();
     void UpdateGraphics(); ///< the player has changed the setting in the menu, see CSettings::SetGraphics
     /// Free everything
     void Shutdown();
@@ -97,7 +99,7 @@ protected:
     /// Lying on the floor, or somebody else is lying in front of us: what to do, and the progress
     void DrawRevive(CWorld* world, const float size);
     /// The most important keys, only for some seconds after the first start
-    void DrawKeyHelp(const float dt, const float x, const float y, const float size);
+    void DrawKeyHelp(const float dt, const float x, const float y, const float size); ///< see ToggleKeyHelp
 
     // Shader
     CShader      m_shader;       ///< level and MD5
