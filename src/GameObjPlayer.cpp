@@ -619,6 +619,8 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
         return;
 
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
+    if(damage > 0 && !m_reflected && GetClient())
+        GetClient()->hud.AddHurt(dir);
 
     if(damage > 0)
     {

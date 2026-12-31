@@ -271,8 +271,6 @@ int main(int argc, char** argv)
                 const bool wasingame = g_client->WasInGame();
                 fprintf(stderr, "Disconnected\n");
                 g_console->Print(GetDisconnectText(reason));
-                if(reason == DISCONNECT_PASSWORD)
-                    g_console->Print("Enter in the console: password <password>, and then: reconnect");
                 shutdownall();
                 if(wasingame)
                     g_reconnecttries = 0;
@@ -283,6 +281,8 @@ int main(int argc, char** argv)
                     g_reconnecttime = time + RECONNECT_DELAY;
                     g_menu.DisplayError(reason == DISCONNECT_LOST ? "Lost connection, trying again" : "Next level, please wait");
                 }
+                else if(reason == DISCONNECT_PASSWORD)
+                    g_menu.DisplayWrongPassword(g_lastserver.address, g_lastserver.port);
                 else
                     g_menu.DisplayError(GetDisconnectText(reason));
                 g_menu.MakeVisible();
@@ -764,6 +764,15 @@ bool joinserver(const serveraddress_t& server)
         fprintf(stderr, "Failed to connect\n");
         shutdownall();
         return false;
+    }
+    if(server.password == "") // not the own game: the menu shows this server the next time
+    {
+        std::string address = server.address;
+        address.erase(std::remove_if(address.begin(), address.end(), [](char c) { return c == '"' || c == '#'; }), address.end());
+        if(address != CLynx::cfg.GetVarAsStr("default_server", ""))
+            CSettings::Set("default_server", address);
+        if(server.port != CLynx::cfg.GetVarAsInt("default_port", SV_PORT))
+            CSettings::Set("default_port", std::to_string(server.port));
     }
 
     return true;

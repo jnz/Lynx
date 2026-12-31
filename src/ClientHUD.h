@@ -10,6 +10,8 @@
 #define FOV_DEFAULT         105 ///< see GetFOVSetting
 #define KILL_TIME           1.5f ///< in s, the next kill has to be faster for a multikill
 #define PICKUP_TIME         1.1f ///< in s
+#define HURT_TIME           1.2f ///< in s, the mark for the direction of a hit is visible
+#define HURT_MARKS          4
 #define FOV_MIN             80
 #define FOV_MAX             130
 
@@ -48,6 +50,9 @@ public:
     uint8_t           healed;             ///< we have taken a medkit
     uint8_t           supplied;           ///< we have taken ammo or a weapon
 
+    uint8_t           hurts;              ///< somebody has hurt us, see AddHurt
+    uint8_t           hurtdir;            ///< where is the attacker? 256 = 360 degree around the y axis
+
     // Zombie waves
     uint8_t           wavestate;          ///< wave_state_t
     uint8_t           wave;               ///< current wave, starts with 1
@@ -64,6 +69,11 @@ public:
     int               kills;              ///< one after the other, a multikill if there are at least 2
     float             killtime;           ///< s, counts down from KILL_TIME
     float             healtime, supplytime; ///< s, feedback for healed and supplied: counts down from PICKUP_TIME
+    /// Hits of the last moments. The angle is atan2(x, z) of the direction to the attacker
+    struct hurt_t { float angle, time; }; ///< rad, and s that counts down from HURT_TIME
+    hurt_t            hurtmarks[HURT_MARKS];
+    /// Server: the player was hurt. dir: direction of the bullet, away from the attacker
+    void              AddHurt(const vec3_t& dir);
     /// Move the weapon in front of the eyes or back, has to be called every frame
     void              UpdateAim(const float dt);
     bool              flashlight; ///< is it on?
@@ -95,6 +105,7 @@ public:
     bool        HasReloadAnimation() const { return m_model && m_model->HasAnimation(ANIMATION_RELOAD); }
 
 protected:
+    void        AddHurtMark(const float angle); ///< a new one, or an old one from the same direction again
     void        UpdateModel(CResourceManager* resman); ///< Load CModelMD5 for "weapon"
 
     CModelMD5*  m_model;

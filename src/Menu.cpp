@@ -23,6 +23,7 @@
 #define VIRTUAL_WIDTH  800.0f
 #define VIRTUAL_HEIGHT 600.0f
 #define MAX_PLAYER_NAME  15
+#define MAX_PASSWORD     40
 #define TEXT_FIELD_WIDTH 400.0f // longer texts are cut off
 #define TEXT_FIELD_LEFT  45.0f  // inner part of serveraddr.tga
 #define TEXT_FIELD_RIGHT 497.0f
@@ -146,6 +147,8 @@ std::string CMenu::GetSettingText(const menu_item_t& item) const
     if(item.fieldid == "playername")
         return &item == &m_menus[m_cur_menu].items[m_cursor] ? CLynx::cfg.GetVarAsStr(item.fieldid, "") : // may be empty while typing
                CSettings::GetPlayerName();
+    if(item.fieldid == "password")
+        return std::string(CLynx::cfg.GetVarAsStr(item.fieldid, "").length(), '*');
     if(item.fieldid == "volume")
         return "< " + std::to_string(GetPercent(item.fieldid, 80)) + " % >";
     if(item.fieldid == "fov")
@@ -251,7 +254,7 @@ void CMenu::DrawMenu() const
             const bool active = i == m_cursor;
             const float size = item.bitmap.height;
             std::string value = GetSettingText(item);
-            if(active && item.fieldid == "playername")
+            if(active && (item.fieldid == "playername" || item.fieldid == "password"))
                 value += "_";
             DrawFontVirtual(item.text, item.x + 14.0f, item.y, size, black, false);
             DrawFontVirtual(value, item.x + item.textoffset_x, item.y, size, active ? vec3_t(0.75f, 0.0f, 0.0f) : black, false);
@@ -405,14 +408,17 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
                 MENU_TEXT_FIELD,
                 MENU_FUNC_CONNECT,
                 x, y,
-                (CLynx::cfg.GetVarAsStr("port", "9999", true)), // default text for text field: port
+                (CLynx::cfg.GetVarAsStr("default_port", CLynx::cfg.GetVarAsStr("port", "9999", true), true)), // default text for text field: port
                 60.0f,  // offset for text x
                 (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
                 "connect ip port" // text field name
                 ));
                 y += menu2_serveraddr.height * scaleheight;
-    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_CONNECT, x, y, BUTTON_HEIGHT, "Connect")); y += BUTTON_HEIGHT * scaleheight;
-    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, BUTTON_HEIGHT, "Return"));
+    menu2_join.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CONNECT, x, y, 35.0f, "Password", "password"));
+    menu2_join.items.back().textoffset_x = SETTING_COLUMN;
+    y += 41.0f;
+    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_CONNECT, x, y, 62.0f, "Connect")); y += 66.0f;
+    menu2_join.items.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 62.0f, "Return"));
 
     m_menus[MENU_JOIN] = menu2_join;
 
@@ -643,6 +649,19 @@ void CMenu::DisplayMain()
     m_cursor = 0;
 }
 
+void CMenu::DisplayWrongPassword(const std::string& address, const int port)
+{
+    SetTextFieldValue("connect ip address", address);
+    SetTextFieldValue("connect ip port", std::to_string(port));
+    menu_t& menu = m_menus[MENU_JOIN];
+    for(int i=0;i<(int)menu.items.size();i++)
+        if(menu.items[i].fieldid == "password")
+        {
+            menu.items[i].text = "Wrong password";
+            OpenMenu(MENU_JOIN, i);
+        }
+}
+
 void CMenu::DisplayLoadingScreen()
 {
     m_cur_menu = MENU_LOADING;
@@ -796,6 +815,9 @@ void CMenu::KeyEnter()
             MakeInvisible();
             break;
         case MENU_FUNC_CONNECT:
+            for(menu_item_t& other : m_menus[MENU_JOIN].items) // see DisplayWrongPassword
+                if(other.fieldid == "password")
+                    other.text = "Password";
             m_cur_menu = MENU_LOADING;
             m_cursor = 0;
             DrawDefaultBackground();
@@ -830,11 +852,12 @@ void CMenu::TextInput(const char* text)
         return;
     menu_item_t& item = menu.items[m_cursor];
 
-    if(item.type == MENU_SETTING && item.fieldid == "playername")
+    if(item.type == MENU_SETTING && (item.fieldid == "playername" || item.fieldid == "password"))
     {
+        const size_t maxlen = item.fieldid == "password" ? MAX_PASSWORD : MAX_PLAYER_NAME;
         std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "");
         for(; *text; text++) // the config file does not like " and #
-            if(*text >= 32 && *text <= 126 && *text != '"' && *text != '#' && name.length() < MAX_PLAYER_NAME)
+            if(*text >= 32 && *text <= 126 && *text != '"' && *text != '#' && name.length() < maxlen)
                 name += *text;
         CSettings::Set(item.fieldid, name);
         return;
@@ -866,7 +889,7 @@ void CMenu::KeyBackspace()
         return;
     menu_item_t& item = menu.items[m_cursor];
 
-    if(item.type == MENU_SETTING && item.fieldid == "playername")
+    if(item.type == MENU_SETTING && (item.fieldid == "playername" || item.fieldid == "password"))
     {
         const std::string name = CLynx::cfg.GetVarAsStr(item.fieldid, "");
         if(!name.empty()) // see CSettings::GetPlayerName for an empty name

@@ -27,6 +27,9 @@ CClientHUD::CClientHUD(void)
     hits = 0;
     headshots = 0;
     healed = supplied = 0;
+    hurts = hurtdir = 0;
+    for(hurt_t& mark : hurtmarks)
+        mark.angle = mark.time = 0.0f;
     healtime = supplytime = killtime = 0.0f;
     kills = 0;
     m_known = false;
@@ -71,8 +74,36 @@ float CClientHUD::GetMouseScale() const
     return zoom > 0 ? GetFOV()/90.0f : 1.0f + (AIM_MOUSE*GetAimSize() - 1.0f)*aimzoom;
 }
 
+void CClientHUD::AddHurt(const vec3_t& dir)
+{
+    if(dir.x*dir.x + dir.z*dir.z < 0.01f*dir.AbsSquared() || dir.AbsSquared() < 0.0001f)
+        return; // from above or below, e.g. the fire on the floor
+    const float angle = atan2f(-dir.x, -dir.z)/(2.0f*lynxmath::PI);
+    hurtdir = (uint8_t)((int)floorf(256.0f*angle + 0.5f) & 255);
+    hurts++;
+}
+
+void CClientHUD::AddHurtMark(const float angle)
+{
+    hurt_t* mark = &hurtmarks[0];
+    for(hurt_t& other : hurtmarks)
+    {
+        if(other.time > 0.0f && cosf(other.angle - angle) > 0.9f)
+        {
+            mark = &other;
+            break;
+        }
+        if(other.time < mark->time)
+            mark = &other;
+    }
+    mark->angle = angle;
+    mark->time = HURT_TIME;
+}
+
 void CClientHUD::UpdateAim(const float dt)
 {
+    for(hurt_t& mark : hurtmarks)
+        mark.time = health > 0 ? std::max(0.0f, mark.time - dt) : 0.0f;
     const bool possible = !reloading && health > 0 && sight_t::Get(weapon);
     const float step = dt/AIM_TIME;
     const float faster = GetWeapon()->IsSidearm() ? dt/AIM_TIME_SIDEARM : step;
@@ -103,6 +134,8 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->WriteWORD(headshots);
         stream->WriteBYTE(healed);
         stream->WriteBYTE(supplied);
+        stream->WriteBYTE(hurts);
+        stream->WriteBYTE(hurtdir);
         stream->WriteBYTE(wavestate);
         stream->WriteBYTE(wave);
         stream->WriteWORD(enemies);
@@ -117,6 +150,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const int16_t oldscore = score;
         const uint8_t oldhealed = healed;
         const uint8_t oldsupplied = supplied;
+        const uint8_t oldhurts = hurts;
 
         stream->ReadInt16(&score);
         stream->ReadChar(&health);
@@ -137,6 +171,8 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->ReadWORD(&headshots);
         stream->ReadBYTE(&healed);
         stream->ReadBYTE(&supplied);
+        stream->ReadBYTE(&hurts);
+        stream->ReadBYTE(&hurtdir);
         stream->ReadBYTE(&wavestate);
         stream->ReadBYTE(&wave);
         stream->ReadWORD(&enemies);
@@ -152,6 +188,8 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         }
         else if(score < oldscore)
             killtime = 0.0f;
+        if(m_known && hurts != oldhurts && health > 0)
+            AddHurtMark(2.0f*lynxmath::PI*hurtdir/256.0f);
         m_known = true;
         if(healed != oldhealed && health > 0)
             healtime = PICKUP_TIME;

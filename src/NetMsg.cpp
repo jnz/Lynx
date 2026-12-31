@@ -28,7 +28,7 @@ const char* GetDisconnectText(const uint32_t reason)
     case DISCONNECT_QUIT:     return "The server was stopped";
     case DISCONNECT_RESTART:  return "The server starts again";
     case DISCONNECT_VERSION:  return "Server has another version";
-    case DISCONNECT_PASSWORD: return "Wrong password (see console)";
+    case DISCONNECT_PASSWORD: return "Wrong password";
     case DISCONNECT_NAME:     return "Invalid player name";
     case DISCONNECT_FULL:     return "The server is full";
     case DISCONNECT_KICKED:   return "You were kicked";

@@ -85,6 +85,12 @@ protected:
                       const vec3_t& color = vec3_t(1.0f, 1.0f, 1.0f));
     /// Table with all players
     void DrawScoreboard(const float top, const float size);
+    /// Name and health above the head of the other players, as long as there are zombie waves
+    void DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov);
+    /// Red marks around the crosshair: somebody there has hurt us
+    void DrawHurtMarks();
+    /// The most important keys, only for some seconds after the first start
+    void DrawKeyHelp(const float dt, const float x, const float y, const float size);
 
     // Shader
     CShader      m_shader;       ///< level and MD5

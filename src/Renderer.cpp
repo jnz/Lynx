@@ -1442,6 +1442,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     ortho.Ortho(0.0f, (float)m_width, (float)m_height, 0.0f, 0.0f, 1.0f);
     CDraw::SetMatrix(ortho);
 
+    DrawNames(world, campos, dir, up, side, fov);
     DrawHUD(dt);
     glEnable(GL_DEPTH_TEST);
 }
@@ -1588,6 +1589,92 @@ void CRenderer::DrawScoreboard(const float top, const float size)
     }
 }
 
+void CRenderer::DrawNames(CWorld* world, const vec3_t& campos, const vec3_t& dir, const vec3_t& up, const vec3_t& side, const float fov)
+{
+    static const float FADE_START = 120.0f, FADE_END = 160.0f; // distance
+    const CClientHUD& hud = m_world->m_hud;
+    if(hud.wavestate == WAVE_OFF || hud.wavestate == WAVE_GAMEOVER || hud.showscores) // OFF: maybe they are enemies
+        return;
+    const float scale = 0.5f*m_height/tanf(0.5f*fov*lynxmath::DEGTORAD);
+    const float textsize = std::max(18.0f, floorf(m_height/22.0f));
+    for(const CScoreboard::entry_t& entry : m_world->m_scoreboard.m_entries)
+    {
+        const CObj* obj = world->GetObj((int)entry.objid);
+        if(!obj || obj->GetID() == m_world->GetLocalObj()->GetID() || (obj->GetFlags() & OBJ_FLAGS_GHOST) || entry.health <= 0)
+            continue;
+        const vec3_t head = obj->GetOrigin() + vec3_t(0.0f, 2.7f, 0.0f); // the player is 4.1 high, the origin is at 2.0
+        const vec3_t diff = head - campos;
+        const float depth = diff*dir;
+        if(depth < 1.0f || depth > FADE_END ||
+           (!world->IsVisible(campos, obj->GetEyePos()) && !world->IsVisible(campos, obj->GetOrigin())))
+            continue;
+        const float size = floorf(textsize*std::max(0.6f, std::min(24.0f/depth, 0.85f)));
+        const float x = 0.5f*m_width + scale*(diff*side)/depth, y = 0.5f*m_height - scale*(diff*up)/depth;
+        const float alpha = 0.85f*std::min(1.0f, (FADE_END - depth)/(FADE_END - FADE_START));
+        const float barwidth = 2.6f*size, barheight = std::max(3.0f, floorf(0.14f*size));
+        const float health = std::min(entry.health/100.0f, 1.0f);
+        m_font.DrawGL(x - 0.5f*m_font.GetWidth(entry.name, size), y - 1.3f*size, size, entry.name, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+        DrawPanel(x - 0.5f*barwidth - 1.0f, y - 0.1f*size - 1.0f, barwidth + 2.0f, barheight + 2.0f, vec3_t(0.0f, 0.0f, 0.0f), 0.6f*alpha);
+        DrawPanel(x - 0.5f*barwidth, y - 0.1f*size, barwidth*health, barheight,
+                  vec3_t::Lerp(vec3_t(1.0f, 0.2f, 0.12f), vec3_t(0.35f, 0.9f, 0.4f), health), alpha);
+    }
+}
+
+void CRenderer::DrawHurtMarks()
+{
+    static const int STEPS = 10;
+    vec3_t back, side;
+    m_world->GetLocalController()->GetDir(&back, NULL, &side);
+    const float inner = 0.23f*m_height, outer = 0.265f*m_height, width = 24.0f*lynxmath::DEGTORAD; // half of the arc
+    for(const CClientHUD::hurt_t& mark : m_world->m_hud.hurtmarks)
+    {
+        if(mark.time <= 0.0f)
+            continue;
+        const vec3_t attacker(sinf(mark.angle), 0.0f, cosf(mark.angle));
+        const float center = atan2f(attacker*side, -(attacker*back)); // clockwise, 0 = in front of us
+        const float strength = 0.8f*std::min(1.0f, 1.6f*mark.time/HURT_TIME);
+        const auto vertex = [&](const float f, const bool out) { // f = -1..1
+            const float angle = center + f*width, radius = out ? outer : inner;
+            const float alpha = out ? strength*(1.0f - f*f) : 0.0f; // no hard edges
+            return draw_vertex_t{ vec3_t(0.5f*m_width + radius*sinf(angle), 0.5f*m_height - radius*cosf(angle), 0.0f),
+                                  0.0f, 0.0f, { 0.9f, 0.06f, 0.03f, alpha } };
+        };
+        for(int i=0;i<STEPS;i++)
+        {
+            const float left = 2.0f*i/STEPS - 1.0f, right = 2.0f*(i + 1)/STEPS - 1.0f;
+            const draw_vertex_t quad[4] = { vertex(left, false), vertex(right, false), vertex(right, true), vertex(left, true) };
+            CDraw::AddQuad(quad);
+        }
+        CDraw::Flush(0);
+    }
+}
+
+void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const float size)
+{
+    static const float HELP_TIME = 25.0f; // s
+    static float time = HELP_TIME; // not again after the next level
+    if(time <= 0.0f)
+        return;
+    time -= dt;
+    static const struct { action_t action; const char* text; } keys[] = {
+        { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_SIDEARM, "Pistol and back" },
+        { ACTION_NEXTWEAPON, "Next weapon" }, { ACTION_FLASHLIGHT, "Flashlight" }, { ACTION_SCORES, "Scoreboard" }, { ACTION_CHAT, "Chat" } };
+    const float alpha = std::min(1.0f, time), line = 1.15f*size;
+    float column = 0.0f, width = 0.0f; // the text begins behind the longest key
+    for(const auto& key : keys)
+    {
+        column = std::max(column, m_font.GetWidth(CSettings::GetKeyName(CSettings::GetKey(key.action)), size) + 0.8f*size);
+        width = std::max(width, m_font.GetWidth(key.text, size));
+    }
+    const int count = (int)(sizeof(keys)/sizeof(keys[0]));
+    DrawPanel(x - 0.4f*size, y - 0.2f*size, column + width + 0.8f*size, count*line + 0.4f*size, vec3_t(0.0f, 0.0f, 0.0f), 0.4f*alpha);
+    for(int i=0;i<count;i++)
+    {
+        m_font.DrawGL(x, y + i*line, size, CSettings::GetKeyName(CSettings::GetKey(keys[i].action)), vec3_t(1.0f, 0.8f, 0.35f), alpha);
+        m_font.DrawGL(x + column, y + i*line, size, keys[i].text, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+    }
+}
+
 void CRenderer::DrawHUD(const float dt)
 {
     const CClientHUD& hud = m_world->m_hud;
@@ -1647,6 +1734,8 @@ void CRenderer::DrawHUD(const float dt)
         m_font.DrawGL(textx, texty, textsize, text, color);
     }
 
+    DrawHurtMarks();
+
     // Something was picked up
     const float healing = 1.0f - hud.healtime/PICKUP_TIME, supplying = 1.0f - hud.supplytime/PICKUP_TIME;
     if(hud.healtime > 0.0f && hud.health > 0)
@@ -1698,6 +1787,8 @@ void CRenderer::DrawHUD(const float dt)
 
     // Waves
     const bool scores = hud.showscores || hud.wavestate == WAVE_GAMEOVER;
+    if(!scores && hud.health > 0)
+        DrawKeyHelp(dt, 0.8f*size, 0.34f*m_height, 0.8f*size); // at the side, not in front of the others
     if(scores)
         DrawScoreboard(hud.wavestate == WAVE_GAMEOVER ? 0.28f*m_height + 3.5f*line : 0.28f*m_height, size);
     switch(hud.wavestate)

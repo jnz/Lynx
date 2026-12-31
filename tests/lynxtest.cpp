@@ -1457,6 +1457,14 @@ static void TestFriendlyFire()
     victim->DealDamage(30, victim->GetOrigin(), vec3_t::xAxis, zombie, killed);
     CHECK(victim->GetHealth() == 70);
     message();
+    // Bert knows the direction: the attacker is at -x. Anna was not hit
+    const CClientHUD::hurt_t& mark = second.world.m_hud.hurtmarks[0];
+    CHECK(mark.time > 0.0f && sinf(mark.angle) < -0.99f);
+    second.world.m_hud.UpdateAim(HURT_TIME); // the renderer does this
+    CHECK(mark.time == 0.0f);
+    const uint8_t hurts = bert->hud.hurts;
+    bert->hud.AddHurt(vec3_t(0.0f, 1.0f, 0.0f)); // the fire on the floor
+    CHECK(bert->hud.hurts == hurts);
     victim->DealDamage(300, victim->GetOrigin(), vec3_t::xAxis, zombie, killed);
     CHECK(killed && has(message(), "Bert was killed by a zombie"));
 

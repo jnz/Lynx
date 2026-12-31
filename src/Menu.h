@@ -184,6 +184,8 @@ public:
     /// Show this error message. It does not make the menu visible
     void          DisplayError(const std::string errormsg);
     bool          IsError() const; ///< is the error visible?
+    /// Go to the join menu, the player has to enter another password for this server
+    void          DisplayWrongPassword(const std::string& address, const int port);
     /// Go to the loading screen
     void          DisplayLoadingScreen();
 

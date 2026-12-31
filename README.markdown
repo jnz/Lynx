@@ -48,6 +48,9 @@ Controls
 - A shot in the leg makes a zombie slow
 - The key next to the 1 (^ or ~): console
 
+The name and the health of the other players are above their heads. A red mark around
+the crosshair shows where you were hit from.
+
 *Settings* in the menu changes the keys, mouse, volume, field of view, player
 name, fullscreen mode, VSync and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
 *game/game.cfg*.
@@ -67,11 +70,14 @@ Commands for the console:
 - *kill*: give up, if you are stuck
 - *help*: all commands
 
+The menu remembers the last server and its password (as plain text in
+*game/settings.cfg*).
+
 If the connection is lost, the game tries to connect again. Points, weapons and
 health are still there, if you are back within five minutes.
 
 Multiplayer server: *sv_password* is the password to join. The players enter it
-with *password <password>* before they connect. With *sv_adminpassword* and
+in the menu, or with *password <password>* before they connect. With *sv_adminpassword* and
 *admin <password>* a player can use *kick <name>*, *map <level>*, *restart* and
 change the *sv_* settings. The player who hosts a game is always the admin. The
 passwords are not encrypted on the way, so don't use an important one. The port
