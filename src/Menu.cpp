@@ -288,6 +288,14 @@ void CMenu::DrawMenu() const
             DrawFontVirtual(value, item.x + item.textoffset_x, item.y, size, active ? g_activecolor : g_textcolor, false);
             continue;
         }
+        if(!item.label.empty()) // a text field that looks like a setting
+        {
+            const bool active = i == m_cursor;
+            const float size = item.bitmap.height;
+            DrawFontVirtual(item.label, item.x + 14.0f, item.y, size, g_textcolor, false);
+            DrawFontVirtual(item.text + (active ? "_" : ""), item.x + item.textoffset_x, item.y, size, active ? g_activecolor : g_textcolor, false);
+            continue;
+        }
         DrawRectVirtual(item.bitmap, item.x, item.y);
         if(item.type == MENU_CHOICE)
         {
@@ -424,28 +432,15 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     menu_t menu2_join; // join a game
 
     menu2_join.parent = MENU_MAIN; // parent is main menu
-    menu2_join.items.push_back(menu_item_t(
-                menu2_serveraddr,
-                MENU_TEXT_FIELD,
-                MENU_FUNC_CONNECT,
-                x, y,
-                (CLynx::cfg.GetVarAsStr("default_server", "localhost", true)), // default text for text field: network address
-                60.0f,  // offset for text x
-                (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
-                "connect ip address" // text field name
-                ));
-                y += menu2_serveraddr.height * scaleheight;
-    menu2_join.items.push_back(menu_item_t(
-                menu2_serveraddr,
-                MENU_TEXT_FIELD,
-                MENU_FUNC_CONNECT,
-                x, y,
-                (CLynx::cfg.GetVarAsStr("default_port", CLynx::cfg.GetVarAsStr("port", "9999", true), true)), // default text for text field: port
-                60.0f,  // offset for text x
-                (menu2_serveraddr.height - TEXT_SIZE)/2, // vertical center
-                "connect ip port" // text field name
-                ));
-                y += menu2_serveraddr.height * scaleheight;
+    const auto addfield = [&](const char* label, const std::string& text, const char* fieldid) {
+        menu_item_t item(MENU_TEXT_FIELD, MENU_FUNC_CONNECT, x, y, 35.0f, text, fieldid);
+        item.label = label;
+        item.textoffset_x = SETTING_COLUMN;
+        menu2_join.items.push_back(item);
+        y += 41.0f;
+    };
+    addfield("Server (IP or name)", CLynx::cfg.GetVarAsStr("default_server", "localhost", true), "connect ip address");
+    addfield("Port", CLynx::cfg.GetVarAsStr("default_port", CLynx::cfg.GetVarAsStr("port", "9999", true), true), "connect ip port");
     menu2_join.items.push_back(menu_item_t(MENU_SETTING, MENU_FUNC_CONNECT, x, y, 35.0f, "Password", "password"));
     menu2_join.items.back().textoffset_x = SETTING_COLUMN;
     y += 41.0f;

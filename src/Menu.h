@@ -133,6 +133,7 @@ struct menu_item_t
     float textoffset_x; ///< only used for text field items:
     float textoffset_y; ///< draw inner text with this offset. 10 px or something is reasonable
     std::string fieldid; ///< unique identifier for this field
+    std::string label; ///< MENU_TEXT_FIELD: text on the left side, and there is no bitmap
     bool readonly; ///< allow text input
     int action = 0; ///< action_t for MENU_FUNC_BIND
 };
