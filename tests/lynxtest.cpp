@@ -20,6 +20,7 @@
 #include "GameObjZombie.h"
 #include "Casings.h"
 #include "Gibs.h"
+#include "ParticleSystemBlood.h"
 #include "Puddles.h"
 #include "ServerClient.h"
 #include "KDTree.h"
@@ -3328,6 +3329,50 @@ static void TestGibs()
         for(float t=0.0f;t<13.0f;t+=dt)
             gibs.Move(dt, world.GetBSP(), &decals);
         CHECK(gibs.GetCount() == 0);
+    }
+
+    // Tiny bits: they stick to the wall, and not too many of them
+    {
+        int count[3] = { 0, 0, 0 };
+        for(int i=0;i<1000;i++)
+        {
+            count[0] += CGameObjZombie::GetBits(false, false, i*0.001f);
+            count[1] += CGameObjZombie::GetBits(false, true, i*0.001f);
+            count[2] += CGameObjZombie::GetBits(true, false, i*0.001f);
+        }
+        CHECK(count[0] > 150 && count[0] < 300 && count[1] > 2*count[0] && count[2] > count[1] && count[2] < 4000);
+        CHECK(CGameObjZombie::GetBits(false, false, 0.5f) == 0);
+        for(const int bits : { 0, 4 })
+        {
+            const std::unique_ptr<CParticleSystem> blood([&]() {
+                PROPERTYMAP properties;
+                CParticleSystem::SetPropertyMap(CParticleSystemBlood::GetConfigString(dir, 2.6f, 7, 1, false, bits), properties);
+                return CParticleSystem::CreateSystem("blood", properties, world.GetResourceManager(), pos); }());
+            gibs_t message;
+            CHECK(blood->TakeGibs(&message) == (bits > 0));
+            CHECK(bits == 0 || (message.bits && message.count == bits && (message.dir - dir).Abs() < 0.01f));
+        }
+        for(const float dt : { 0.004f, 0.016f, 0.05f })
+            for(const int blood : { 0, 1, 2 })
+            {
+                CLynx::cfg.AddLine("blood " + std::to_string(blood));
+                CGibs gibs;
+                CDecals decals;
+                gibs_t message;
+                message.dir = dir;
+                message.count = 4;
+                for(int i=0;i<10;i++)
+                    gibs.AddBits(pos, message);
+                const int all = blood == 0 ? 0 : blood == 1 ? 10 : 40;
+                CHECK(gibs.GetCount() == all && gibs.GetSplinterCount() == all);
+                for(float t=0.0f;t<4.0f;t+=dt)
+                    gibs.Move(dt, world.GetBSP(), &decals);
+                CHECK(gibs.GetCount() == all && gibs.GetRestingCount() == all); // everywhere is a wall or a floor
+                CHECK(blood == 0 || gibs.GetParticleCount() > 0); // the trail
+                for(float t=0.0f;t<5.1f;t+=dt)
+                    gibs.Move(dt, world.GetBSP(), &decals);
+                CHECK(gibs.GetCount() == 0);
+            }
     }
 
     // The pieces take over the speed of the body

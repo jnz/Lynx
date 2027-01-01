@@ -17,15 +17,18 @@ public:
     /// @param victim    object ID of the body that gets the wounds, 0 = none
     /// @param bullets   number of wounds
     /// @param headless  the head is gone
+    /// @param bits      the bullet takes so many tiny bits with it
     static std::string GetConfigString(const vec3_t& dir, const float size,
-                                       const int victim=0, const int bullets=0, const bool headless=false);
+                                       const int victim=0, const int bullets=0, const bool headless=false, const int bits=0);
 
 protected:
     bool GetDecal(decal_t* decal) const;
     bool GetWounds(wounds_t* wounds) const;
+    bool GetGibs(gibs_t* gibs) const;
 
 private:
     vec3_t m_dir; ///< direction of the bullet
     float  m_size;
     wounds_t m_wounds;
+    int    m_bits;
 };

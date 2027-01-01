@@ -46,14 +46,14 @@ void CGameObj::Respawn(const vec3_t& location, const quaternion_t& rotation)
 }
 
 void CGameObj::SpawnParticleBlood(const vec3_t& location, const vec3_t& dir, const float size,
-                                  const int victim, const int bullets, const bool headless)
+                                  const int victim, const int bullets, const bool headless, const int bits)
 {
     static const uint32_t BLOOD_LIFETIME = 1000; // ms
 
     CGameObj* blood = new CGameObj(GetWorld());
     blood->SetRadius(0.0f);
     blood->SetOrigin(location);
-    blood->SetParticleSystem("blood|" + CParticleSystemBlood::GetConfigString(dir, size, victim, bullets, headless));
+    blood->SetParticleSystem("blood|" + CParticleSystemBlood::GetConfigString(dir, size, victim, bullets, headless, bits));
     blood->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + BLOOD_LIFETIME, GetWorld(), blood));
     blood->AddFlags(OBJ_FLAGS_NOGRAVITY);
     GetWorld()->AddObj(blood);

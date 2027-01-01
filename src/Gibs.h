@@ -34,6 +34,8 @@ class CGibs :
 public:
     void Init(CResourceManager* resman);
     void Add(const vec3_t& pos, const gibs_t& gibs);
+    /// A bullet of a pistol takes some tiny bits with it. They leave a thin trail of blood, and stick to the first wall
+    void AddBits(const vec3_t& pos, const gibs_t& gibs);
     void AddHead(const vec3_t& pos, const vec3_t& dir); // only the head is torn apart
     void Move(const float dt, const CBSPLevel* level, CDecals* decals);
     void RenderModels(const render_pass_t& pass, const matrix_t& view, const CFrustum& frustum);
@@ -56,6 +58,8 @@ private:
         float   size;
         bool    splinter;   // small, disappears soon
         bool    resting;
+        bool    sticky;     // see AddBits
+        float   slide;      // so far it slides down the wall
     };
     void AddPiece(const vec3_t& pos, const gibs_t& gibs, const int model, const bool splinter);
     void AddDust(const vec3_t& pos);

@@ -14,7 +14,9 @@ CParticleSystemBlood::CParticleSystemBlood(const PROPERTYMAP& properties, CResou
     dir.Normalize(); // dir might be zero, this is ok
     const float scale = size/4.8f;
 
-    float victim, bullets, headless;
+    float victim, bullets, headless, bits;
+    GetProperty(properties, "bits", &bits, 0.0f);
+    m_bits = (int)std::max(0.0f, std::min(bits, 8.0f));
     GetProperty(properties, "obj", &victim, 0.0f);
     GetProperty(properties, "n", &bullets, 0.0f);
     GetProperty(properties, "head", &headless, 0.0f);
@@ -95,12 +97,20 @@ bool CParticleSystemBlood::GetWounds(wounds_t* wounds) const
     return m_wounds.objid != 0 && m_wounds.dir.AbsSquared() > 0.5f;
 }
 
+bool CParticleSystemBlood::GetGibs(gibs_t* gibs) const
+{
+    gibs->dir = m_dir;
+    gibs->count = m_bits;
+    gibs->bits = true;
+    return m_bits > 0;
+}
+
 CParticleSystemBlood::~CParticleSystemBlood(void)
 {
 }
 
 std::string CParticleSystemBlood::GetConfigString(const vec3_t& dir, const float size,
-                                                  const int victim, const int bullets, const bool headless)
+                                                  const int victim, const int bullets, const bool headless, const int bits)
 {
     std::string s = "";
     s += "dx=";
@@ -118,6 +128,8 @@ std::string CParticleSystemBlood::GetConfigString(const vec3_t& dir, const float
         if(headless)
             s += ",head=1";
     }
+    if(bits > 0)
+        s += ",bits=" + std::to_string(bits);
 
     return s;
 }

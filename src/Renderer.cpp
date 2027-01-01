@@ -1382,8 +1382,13 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         gibs_t gibs;
         if(obj->GetParticleSystem()->TakeGibs(&gibs))
         {
-            m_gibs.Add(obj->GetOrigin(), gibs);
-            m_decals.AddSplatter(world->GetBSP(), obj->GetOrigin(), gibs.dir, 5 + gibs.count);
+            if(gibs.bits)
+                m_gibs.AddBits(obj->GetOrigin(), gibs);
+            else
+            {
+                m_gibs.Add(obj->GetOrigin(), gibs);
+                m_decals.AddSplatter(world->GetBSP(), obj->GetOrigin(), gibs.dir, 5 + gibs.count);
+            }
         }
 
         // Update/animate the particles, depending on dt and the current position.

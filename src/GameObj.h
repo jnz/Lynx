@@ -78,9 +78,10 @@ public:
 
     /// The Spawn* functions create an effect that every client can see. It is an
     /// object with a particle system that removes itself after a short time.
-    /// bullets: this many holes in the body of the object "victim". headless: its head is gone
+    /// bullets: this many holes in the body of the object "victim". headless: its head is gone.
+    /// bits: tiny ones, that fly on and stick to the wall
     void         SpawnParticleBlood(const vec3_t& location, const vec3_t& dir, const float size,
-                                    const int victim=0, const int bullets=0, const bool headless=false);
+                                    const int victim=0, const int bullets=0, const bool headless=false, const int bits=0);
     void SpawnParticleRetroBlood(const vec3_t& location, const vec3_t& dir); ///< sniper rifle and K98
     /// Pieces of a body, with a sound. speed: of the body before
     void SpawnGibs(const vec3_t& location, const vec3_t& dir, const int count, const float speed=0.0f);

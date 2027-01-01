@@ -40,6 +40,9 @@ static const monster_t g_monster_table[] =
 #define GIB_HEALTH_EXPLOSION -10
 #define DEATH_PUSH          1.2f    // a dead body flies faster than weapon_t::push
 #define DEATH_MIN_PUSH      11.0f
+#define BITS_CHANCE         0.15f   // of a bullet from the pistol or the MP5, see GetBits
+#define BITS_CHANCE_HEAD    0.50f
+#define BITS_CHANCE_KILL    0.75f
 #define MAX_SPIN            9.0f    // rad/s, see UpdateSpin
 #define SPIN_CENTER         0.15f   // part of the width, a hit in the middle does not turn the body
 #define BURN_TIME           3000    // ms, after it has left the fire
@@ -163,6 +166,14 @@ void CGameObjZombie::DealBulletDamage(int damage,
     m_splatter = 1.0f;
 }
 
+int CGameObjZombie::GetBits(const bool killed, const bool headshot, const float random)
+{
+    const float chance = killed ? BITS_CHANCE_KILL : headshot ? BITS_CHANCE_HEAD : BITS_CHANCE;
+    if(random >= chance)
+        return 0;
+    return (killed ? 3 : headshot ? 2 : 1) + (random < 0.5f*chance ? 1 : 0);
+}
+
 void CGameObjZombie::DealDamage(int damage,
                                 const vec3_t& hitpoint,
                                 const vec3_t& dir,
@@ -175,6 +186,7 @@ void CGameObjZombie::DealDamage(int damage,
 
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
 
+    const int bits = m_splatter < 1.0f && m_bullets > 0 ? GetBits(killed_me, m_headshot, CLynx::randfabs()) : 0;
     const bool fire = dealer == this; // see UpdateFire. No blood, and it does not stop
     if(!killed_me && fire)
         return;
@@ -189,7 +201,7 @@ void CGameObjZombie::DealDamage(int damage,
         }
         else
             SetVel(dir*5.0f);
-        SpawnParticleBlood(hitpoint, dir, 4.0f*m_splatter, GetID(), m_bullets);
+        SpawnParticleBlood(hitpoint, dir, 4.0f*m_splatter, GetID(), m_bullets, false, bits);
         CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("flesh%i.ogg", 3), 180);
         if(CLynx::randfabs() < 0.40f)
         {
@@ -219,7 +231,7 @@ void CGameObjZombie::DealDamage(int damage,
     }
     else if(!fire)
     {
-        SpawnParticleBlood(hitpoint, dir, 9.0f*m_splatter, GetID(), m_bullets, m_headshot && !onlyhole); // big splatter effect for death scene
+        SpawnParticleBlood(hitpoint, dir, 9.0f*m_splatter, GetID(), m_bullets, m_headshot && !onlyhole, bits); // big splatter effect for death scene
         if(m_headshot && !onlyhole)
         {
             AddFlags(OBJ_FLAGS_HEADLESS);

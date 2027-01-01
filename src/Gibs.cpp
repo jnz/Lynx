@@ -17,6 +17,9 @@
 #define GIB_RADIUS          0.22f   // in m
 #define GIB_TRAIL_INTERVAL  0.012f  // in s
 #define SPLINTER_TRAIL_INTERVAL 0.05f
+#define BIT_TRAIL_INTERVAL  0.006f
+#define BIT_RADIUS          0.05f
+#define BIT_SLIDE_SPEED     0.16f
 
 CParticleSystemGibs::CParticleSystemGibs(const PROPERTYMAP& properties, CResourceManager* resman, const vec3_t& ownerpos)
 {
@@ -75,6 +78,8 @@ void CGibs::AddPiece(const vec3_t& pos, const gibs_t& gibs, const int model, con
     piece.size = splinter ? Random(0.35f, 0.8f) : Random(1.0f, 1.35f);
     piece.splinter = splinter;
     piece.resting = false;
+    piece.sticky = false;
+    piece.slide = 0.0f;
     m_pieces.push_back(piece);
 }
 
@@ -106,6 +111,25 @@ void CGibs::Add(const vec3_t& pos, const gibs_t& gibs)
     for(int i=0;i<std::min(SPLINTERS*gibs.count, space/3);i++)
         AddPiece(pos, gibs, rand()%5 == 0 ? 2 : 3, true);
     AddBlood(pos, gibs);
+}
+
+void CGibs::AddBits(const vec3_t& pos, const gibs_t& gibs)
+{
+    const blood_t setting = CSettings::GetBlood();
+    if(setting == BLOOD_NONE)
+        return;
+    const int count = setting == BLOOD_REDUCED ? 1 : gibs.count;
+    for(int i=0;i<count && GetSplinterCount() < SPLINTER_MAX_COUNT;i++)
+    {
+        AddPiece(pos, gibs, 3, true);
+        piece_t& piece = m_pieces.back();
+        piece.pos = pos + RandomDir()*0.1f;
+        piece.vel = gibs.dir*Random(20.0f, 38.0f) + RandomDir()*Random(1.0f, 5.0f) + vec3_t(0.0f, Random(0.0f, 5.0f), 0.0f);
+        piece.size = Random(0.16f, 0.36f);
+        piece.lifetime = Random(5.0f, 9.0f);
+        piece.stains = 1;
+        piece.sticky = true;
+    }
 }
 
 void CGibs::AddHead(const vec3_t& pos, const vec3_t& dir)
@@ -212,7 +236,12 @@ void CGibs::Move(const float dt, const CBSPLevel* level, CDecals* decals)
     {
         piece.lifetime -= dt;
         if(piece.resting)
+        {
+            const float way = std::min(piece.slide, BIT_SLIDE_SPEED*dt);
+            piece.slide -= way;
+            piece.pos.y -= way;
             continue;
+        }
 
         piece.vel.y -= GIB_GRAVITY*dt;
         piece.rot = quaternion_t(piece.axis, piece.speed*dt)*piece.rot;
@@ -225,7 +254,7 @@ void CGibs::Move(const float dt, const CBSPLevel* level, CDecals* decals)
             bsp_sphere_trace_t trace;
             trace.start = piece.pos;
             trace.dir = piece.vel*time;
-            trace.radius = GIB_RADIUS;
+            trace.radius = piece.sticky ? BIT_RADIUS : GIB_RADIUS;
             level->TraceSphere(&trace);
             const float f = std::max(0.0f, std::min(trace.f, 1.0f));
             piece.pos += trace.dir*f;
@@ -242,8 +271,14 @@ void CGibs::Move(const float dt, const CBSPLevel* level, CDecals* decals)
                 stain.type = decal_t::BLOOD;
                 stain.pos = piece.pos;
                 stain.normal = normal*-1.0f;
-                stain.size = piece.splinter ? Random(0.5f, 1.2f) : Random(1.2f, 2.8f);
+                stain.size = piece.sticky ? Random(0.35f, 0.75f) : piece.splinter ? Random(0.5f, 1.2f) : Random(1.2f, 2.8f);
                 decals->Add(level, stain);
+            }
+            if(piece.sticky)
+            {
+                piece.resting = true;
+                piece.slide = fabsf(normal.y) < 0.3f ? Random(0.0f, 0.35f) : 0.0f;
+                break;
             }
             piece.vel += normal*(std::max(impact, 0.0f)*1.35f);
             piece.vel *= 0.7f;
@@ -259,7 +294,7 @@ void CGibs::Move(const float dt, const CBSPLevel* level, CDecals* decals)
 
         // The trail must not depend on the frame rate
         const float speed = piece.vel.Abs();
-        for(;piece.trail < dt;piece.trail += piece.splinter ? SPLINTER_TRAIL_INTERVAL : GIB_TRAIL_INTERVAL)
+        for(;piece.trail < dt;piece.trail += piece.sticky ? BIT_TRAIL_INTERVAL : piece.splinter ? SPLINTER_TRAIL_INTERVAL : GIB_TRAIL_INTERVAL)
         {
             if(speed < 4.0f || CSettings::GetBlood() == BLOOD_NONE || (!piece.splinter && piece.lifetime < 0.5f*GIB_LIFETIME))
                 continue;
@@ -267,7 +302,14 @@ void CGibs::Move(const float dt, const CBSPLevel* level, CDecals* decals)
                                                         RandomDir()*0.4f);
             p.layer = m_dots;
             p.gravity = 4.0f;
-            AddParticle(p, Random(0.4f, 1.1f));
+            if(piece.sticky) // thin and dark
+            {
+                p.startsize = 0.055f;
+                p.endsize = 0.035f;
+                p.startcolor *= 0.45f;
+                p.endcolor *= 0.45f;
+            }
+            AddParticle(p, Random(0.4f, piece.sticky ? 0.7f : 1.1f));
         }
         piece.trail -= dt;
     }

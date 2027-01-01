@@ -71,6 +71,7 @@ struct gibs_t
     vec3_t dir; ///< direction in which they fly
     int    count; ///< number of pieces
     float  speed = 0.0f; ///< of the whole body
+    bool   bits = false; ///< only tiny bits that were torn out by a bullet, see CGibs::AddBits
 };
 
 /// Bullets have hit a body, see CModelMD5::AddWound
