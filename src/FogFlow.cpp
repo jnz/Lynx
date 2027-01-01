@@ -125,6 +125,8 @@ std::vector<vec3_t> CFogFlow::Slice(const CBSPLevel* level, const float height)
     std::vector<vec3_t> lines;
     for(uint32_t i=0;i<level->GetTriangleCount();i++)
     {
+        if(level->GetGeometryType(i) == GEOMETRY_DETAIL || level->GetGeometryType(i) == GEOMETRY_FENCE) // the air goes around a wall, but through a fence
+            continue;
         vec3_t v[3];
         level->GetTriangle(i, v);
         vec3_t points[2];

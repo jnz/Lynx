@@ -214,6 +214,32 @@ static void TestLevels(const std::string& tmpdir)
     CHECK(level.IsSphereStuck(vec3_t(0.0f, 0.5f, 0.0f), 1.0f));
     CHECK(!level.IsSphereStuck(vec3_t(0.0f, 5.0f, 0.0f), 1.0f));
 
+    // Only the collision detection knows a clip wall, and only the renderer knows a detail
+    std::ofstream(obj, std::ios::app) << "v -10 2 -10\nv -10 2 10\nv 10 2 10\nv -10 3 -10\nv -10 3 10\nv 10 3 10\n"
+                                         "v -10 4 -10\nv -10 4 10\nv 10 4 10\nusemtl fence_metal\nf 11/1/1 12/2/1 13/3/1\n"
+                                         "usemtl detail_cable\nf 5/1/1 6/2/1 7/3/1\nusemtl clip_metal\nf 8/1/1 9/2/1 10/3/1\n";
+    CHECK(tree.Load(obj, "") && tree.WriteToBinary(lbsp) && level.Load(lbsp, NULL) && level.GetTriangleCount() == 5);
+    for(const float x : { -5.0f, 5.0f }) // above the two triangles, and next to them
+    {
+        bsp_sphere_trace_t down;
+        down.start = vec3_t(x, 10.0f, -x);
+        down.dir = vec3_t(0.0f, -20.0f, 0.0f);
+        down.radius = 0.01f;
+        level.TraceSphere(&down);
+        CHECK(down.f < 1.0f && fabsf(down.start.y + down.dir.y*down.f - 3.0f*(x < 0.0f)) < 0.05f);
+        down.radius = 1.0f; // a player can't go through the fence
+        level.TraceSphere(&down);
+        CHECK(fabsf(down.start.y + down.dir.y*down.f - 1.0f - 4.0f*(x < 0.0f)) < 0.05f);
+    }
+    const vec3_t axis[3] = { vec3_t::xAxis, vec3_t::zAxis, vec3_t::yAxis };
+    const float half[3] = { 0.5f, 0.5f, 0.5f };
+    std::vector<vec3_t> visible;
+    for(const float height : { 0.0f, 2.0f, 3.0f, 4.0f })
+    {
+        level.GetTrianglesInBox(vec3_t(-5.0f, height, 5.0f), axis, half, &visible);
+        CHECK(visible.empty() == (height >= 3.0f));
+    }
+
     // damaged files have to be rejected
     const std::string data = CLynx::ReadCompleteFile(lbsp);
     for(size_t len = 0; len < data.size(); len += 7)

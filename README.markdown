@@ -354,6 +354,15 @@ helper program.  kdcompile reads the .obj file and writes a Lynx compatible
 
 > kdcompile mylevel.obj mylevel.lbsp
 
+The name of the texture also says what a surface is good for:
+
+- *detail_...*: you can see it, but it stops nobody. This is for small things like cables and
+  window frames. They don't make the collision detection slower
+- *clip...*: nobody can see it, but it stops players and bullets, e.g. a simple box around a
+  car made of *detail_...* surfaces. The sound of a hit depends on its line in *materials.txt*
+- *fence...*: the same, but bullets go through it, e.g. a railing
+- everything else is a normal wall
+
 Lightmaps
 ---------
 

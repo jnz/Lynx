@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include "Shader.h"
 #include "Draw.h"
+#include "Frustum.h"
 #include "Files.h"
 
 #define BSP_EPSILON         (0.1f)
@@ -365,12 +366,29 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     m_skytex.assign(m_texcount, false);
     for(i=0;complete && i<m_texcount;i++)
         m_skytex[i] = strstr(m_tex[i].name, "sky") != NULL;
+    m_geometry.assign(m_texcount, GEOMETRY_SOLID);
+    for(i=0;complete && i<m_texcount;i++)
+        m_geometry[i] = GetGeometry(m_tex[i].name);
     if(!complete || m_nodecount < 1)
     {
         fprintf(stderr, "BSP: Invalid index in BSP file\n");
         Unload();
         return false;
     }
+
+    m_blocks.clear();
+    for(i=0;i<m_trianglecount;i++)
+        for(k=0;k<3;k++)
+        {
+            const vec3_t& v = m_vertex[m_triangle[i].v[k]].v;
+            if(i % TRIANGLES_PER_BLOCK == 0 && k == 0)
+                m_blocks.push_back({ v, v });
+            for(j=0;j<3;j++)
+            {
+                m_blocks.back().min[j] = std::min(m_blocks.back().min[j], v[j]);
+                m_blocks.back().max[j] = std::max(m_blocks.back().max[j], v[j]);
+            }
+        }
 
     m_filename = file;
     LoadLadders(CLynx::GetDirectory(file) + "ladders.txt");
@@ -383,7 +401,7 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
             const std::string& material = materials.at(m_tex[i].name).name;
             m_surface[i] = FindSurface(material);
             m_plain[i] = (m_surface[i] == SURFACE_STONE || material.find("Rust") != std::string::npos) &&
-                         !m_skytex[i] && material.find("_window") == std::string::npos &&
+                         m_geometry[i] == GEOMETRY_SOLID && !m_skytex[i] && material.find("_window") == std::string::npos &&
                          material.find("_lamp") == std::string::npos && material.find("_sky") == std::string::npos;
         }
 
@@ -410,6 +428,9 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     uint32_t vertexindex = 0;
     for(i=0;i<m_texcount;i++)
     {
+        if(!IsVisible(m_geometry[i])) // only for the collision detection
+            continue;
+
         // loading all textures
         const std::string texpath = CLynx::GetDirectory(file) + m_tex[i].name;
 
@@ -468,9 +489,10 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
             }
         }
         thisbatch.count = vertexindex - thisbatch.start;
+        AddChunks(&thisbatch);
         m_texturebatch.push_back(thisbatch);
     }
-    assert(indexcount == vertexindex);
+    assert(vertexindex <= indexcount);
     FindBrokenLamps();
 
     while(glGetError() != GL_NO_ERROR) {} // we only want to know about our own errors
@@ -484,7 +506,7 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(bspbin_vertex_t) * m_vertexcount, m_vertex, GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_vboindex);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(vertexindex_t) * indexcount, m_indices, GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(vertexindex_t) * vertexindex, m_indices, GL_STATIC_DRAW);
 
     const int stride = sizeof(bspbin_vertex_t);
     glEnableVertexAttribArray(SHADER_ATTRIB_POSITION);
@@ -516,6 +538,69 @@ bool CBSPLevel::Load(std::string file, CResourceManager* resman)
     }
 
     return true;
+}
+
+void CBSPLevel::AddChunks(bsp_texture_batch_t* batch)
+{
+    const uint32_t CHUNK_TRIANGLES = 192;
+    const float CELL = 24.0f; // size of a chunk, if there are enough triangles
+
+    struct triangle_t { vertexindex_t v[3]; uint32_t key; };
+    std::vector<triangle_t> triangles;
+    for(uint32_t i=batch->start;i<batch->start+batch->count;i+=3)
+    {
+        triangle_t t = { { m_indices[i], m_indices[i+1], m_indices[i+2] }, 0 };
+        const vec3_t center = (m_vertex[t.v[0]].v + m_vertex[t.v[1]].v + m_vertex[t.v[2]].v)*(1.0f/3.0f);
+        // Neighbors get similar numbers (Z-order curve)
+        const int x = std::max(0, std::min((int)floorf(center.x/CELL) + 512, 1023));
+        const int z = std::max(0, std::min((int)floorf(center.z/CELL) + 512, 1023));
+        for(int bit=0;bit<10;bit++)
+            t.key |= (uint32_t)((x >> bit) & 1) << (2*bit) | (uint32_t)((z >> bit) & 1) << (2*bit + 1);
+        triangles.push_back(t);
+    }
+    std::stable_sort(triangles.begin(), triangles.end(), [](const triangle_t& a, const triangle_t& b) { return a.key < b.key; });
+
+    batch->firstchunk = (uint32_t)m_chunks.size();
+    for(size_t first=0,last;first<triangles.size();first=last)
+    {
+        vec3_t min = m_vertex[triangles[first].v[0]].v, max = min;
+        for(last=first;last<triangles.size() && last-first<CHUNK_TRIANGLES && triangles[last].key == triangles[first].key;last++)
+            for(int k=0;k<3;k++)
+            {
+                const vec3_t& v = m_vertex[triangles[last].v[k]].v;
+                m_indices[batch->start + 3*last + k] = triangles[last].v[k];
+                for(int j=0;j<3;j++)
+                {
+                    min[j] = std::min(min[j], v[j]);
+                    max[j] = std::max(max[j], v[j]);
+                }
+            }
+        m_chunks.push_back({ batch->start + 3*(uint32_t)first, 3*(uint32_t)(last - first), (min + max)*0.5f, (max - min).Abs()*0.5f });
+    }
+    batch->chunkcount = (uint32_t)m_chunks.size() - batch->firstchunk;
+}
+
+// Draws the visible part of some chunks. Neighbors are drawn with one call
+static void DrawChunks(const bsp_chunk_t* chunk, const uint32_t count, const CFrustum* frustum)
+{
+    uint32_t start = 0, size = 0;
+    for(uint32_t i=0;i<=count;i++)
+    {
+        if(i < count && frustum && !frustum->TestSphere(chunk[i].center, chunk[i].radius))
+            continue;
+        if(i < count && size > 0 && chunk[i].start == start + size)
+        {
+            size += chunk[i].count;
+            continue;
+        }
+        if(size > 0)
+            glDrawElements(GL_TRIANGLES, size, MY_GL_VERTEXINDEX_TYPE, BUFFER_OFFSET(start * sizeof(vertexindex_t)));
+        if(i < count)
+        {
+            start = chunk[i].start;
+            size = chunk[i].count;
+        }
+    }
 }
 
 void CBSPLevel::FindBrokenLamps()
@@ -553,6 +638,7 @@ void CBSPLevel::Unload()
     SAFE_RELEASE_ARRAY(m_spawnpoint);
 
     m_texturebatch.clear();
+    m_chunks.clear();
 
     m_filename = "";
 
@@ -597,6 +683,8 @@ surface_t CBSPLevel::GetSurface(const vec3_t& pos, const vec3_t& normal) const
 {
     for(uint32_t i=0;i<m_trianglecount;i++)
     {
+        if(GetGeometryType(i) == GEOMETRY_DETAIL)
+            continue;
         const vec3_t a = m_vertex[m_triangle[i].v[0]].v - pos;
         const vec3_t b = m_vertex[m_triangle[i].v[1]].v - pos;
         const vec3_t c = m_vertex[m_triangle[i].v[2]].v - pos;
@@ -613,9 +701,25 @@ void CBSPLevel::GetTrianglesInBox(const vec3_t& pos, const vec3_t axis[3], const
                                   std::vector<vec3_t>* out) const
 {
     out->clear();
+    vec3_t size; // of a box around it, parallel to x, y and z
+    for(int k=0;k<3;k++)
+        for(int a=0;a<3;a++)
+            size[k] += fabsf(axis[a][k])*half[a];
     for(uint32_t i=0;i<m_trianglecount;i++)
     {
-        if(IsSky(i)) // no bullet holes in the sky
+        if(i % TRIANGLES_PER_BLOCK == 0)
+        {
+            const block_t& block = m_blocks[i/TRIANGLES_PER_BLOCK];
+            bool outside = false;
+            for(int k=0;k<3;k++)
+                outside |= block.min[k] > pos[k] + size[k] || block.max[k] < pos[k] - size[k];
+            if(outside)
+            {
+                i += TRIANGLES_PER_BLOCK - 1;
+                continue;
+            }
+        }
+        if(IsSky(i) || !IsVisible(GetGeometryType(i))) // no bullet holes in the sky
             continue;
         const vec3_t tri[3] = { m_vertex[m_triangle[i].v[0]].v - pos,
                                 m_vertex[m_triangle[i].v[1]].v - pos,
@@ -699,7 +803,7 @@ void CBSPLevel::GetTriangle(const uint32_t triangle, vec3_t v[3]) const
         v[i] = m_vertex[m_triangle[triangle].v[i]].v;
 }
 
-void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview) const
+void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview, const CFrustum& frustum) const
 {
     if(!IsLoaded())
         return;
@@ -718,6 +822,10 @@ void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview) c
     const uint32_t batchcount = (uint32_t)m_texturebatch.size();
     for(uint32_t i=0; i<batchcount; i++)
     {
+        const uint32_t first = m_texturebatch[i].firstchunk;
+        if(std::none_of(m_chunks.begin() + first, m_chunks.begin() + first + m_texturebatch[i].chunkcount,
+                        [&frustum](const bsp_chunk_t& c) { return frustum.TestSphere(c.center, c.radius); }))
+            continue;
         if(m_texturebatch[i].texidsky && pass.shadersky)
         {
             pass.shadersky->Bind();
@@ -749,17 +857,14 @@ void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview) c
         glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DIFFUSE);
         glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texid);
 
-        glDrawElements(GL_TRIANGLES,
-                       m_texturebatch[i].count,
-                       MY_GL_VERTEXINDEX_TYPE,
-                       BUFFER_OFFSET(m_texturebatch[i].start * sizeof(vertexindex_t)));
+        DrawChunks(&m_chunks[first], m_texturebatch[i].chunkcount, &frustum);
     }
     pass.shader->SetMaterial(false, 1.0f, 0.0f); // the models are using the same shader
 
     glBindVertexArray(0);
 }
 
-void CBSPLevel::RenderDepth(const render_pass_t& pass, const matrix_t& modelview) const
+void CBSPLevel::RenderDepth(const render_pass_t& pass, const matrix_t& modelview, const CFrustum* frustum) const
 {
     if(!IsLoaded())
         return;
@@ -769,12 +874,12 @@ void CBSPLevel::RenderDepth(const render_pass_t& pass, const matrix_t& modelview
     // No textures, so all neighbours can be drawn at once
     for(size_t i=0;i<m_texturebatch.size();)
     {
-        const uint32_t start = m_texturebatch[i].start;
+        const uint32_t first = m_texturebatch[i].firstchunk;
         uint32_t count = 0;
         for(;i<m_texturebatch.size() && m_texturebatch[i].shadow;i++)
-            count += m_texturebatch[i].count;
+            count += m_texturebatch[i].chunkcount;
         if(count > 0)
-            glDrawElements(GL_TRIANGLES, count, MY_GL_VERTEXINDEX_TYPE, BUFFER_OFFSET(start * sizeof(vertexindex_t)));
+            DrawChunks(&m_chunks[first], count, frustum);
         else
             i++;
     }
@@ -806,6 +911,7 @@ void CBSPLevel::RenderNormals() const
 // than the size of a bullet.
 
 #define DIST_EPSILON    (0.02f)  // keep this distance to every triangle in m
+#define MIN_FENCE_RADIUS (0.1f)  // everything smaller flies through a fence: bullets, but no grenades
 #define MIN_MOVE        (0.001)  // ignore smaller movements in m
 
 // An object that slides along a wall or over the edge between two floor
@@ -1054,7 +1160,8 @@ void CBSPLevel::TraceSphere(bsp_sphere_trace_t* trace, const int node, const flo
             const vec3_t& p0 = m_vertex[m_triangle[triangles[i]].v[0]].v;
             const vec3_t& p1 = m_vertex[m_triangle[triangles[i]].v[1]].v;
             const vec3_t& p2 = m_vertex[m_triangle[triangles[i]].v[2]].v;
-            if(IsOutside(trace->start, end, radius, p0, p1, p2))
+            if(IsOutside(trace->start, end, radius, p0, p1, p2) ||
+               (trace->radius < MIN_FENCE_RADIUS && GetGeometryType(triangles[i]) == GEOMETRY_FENCE))
                 continue;
 
             const dvec3_t P[3] = { p0, p1, p2 };

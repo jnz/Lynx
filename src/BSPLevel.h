@@ -9,6 +9,7 @@
 
 struct render_pass_t;
 class matrix_t;
+struct CFrustum;
 
 /// Moves a sphere through the level, see CBSPLevel::TraceSphere.
 /// start, dir and radius are the input, the rest is the result.
@@ -30,6 +31,8 @@ struct bsp_texture_batch_t
 {
     uint32_t start; ///< vertex index start
     uint32_t count; ///< vertex index count
+    uint32_t firstchunk; ///< see bsp_chunk_t
+    uint32_t chunkcount;
     int texid; ///< color
     int texidnormal; ///< normal map
     int texidorm;    ///< ambient occlusion, roughness and metalness, 0 = no PBR material
@@ -37,6 +40,15 @@ struct bsp_texture_batch_t
     float emissive; ///< brightness of a material that glows, 0 = it does not
     bool shadow;     ///< is there a shadow behind these triangles
     int texidsky;    ///< panorama, 0 = this is not the sky
+};
+
+/// Some neighboring triangles of a batch. What the camera can't see is not drawn
+struct bsp_chunk_t
+{
+    uint32_t start; ///< first index in the index buffer
+    uint32_t count; ///< number of indices
+    vec3_t   center; ///< bounding sphere
+    float    radius;
 };
 
 /// "ladders.txt" in the folder of a level (optional). Every line is a box:
@@ -79,7 +91,7 @@ public:
 
     /// Cut all triangles that are inside of a box. The box is centered at pos,
     /// axis are the directions (normalized) and half is half of the size.
-    /// Only triangles facing in the direction of axis[2] are used.
+    /// Only visible triangles facing in the direction of axis[2] are used.
     /// out: 3 vertices for each triangle
     void        GetTrianglesInBox(const vec3_t& pos, const vec3_t axis[3], const float half[3],
                                   std::vector<vec3_t>* out) const;
@@ -92,6 +104,9 @@ public:
 
     /// Concrete, bricks, asphalt or a rusty wall: dirt fits on it, unlike on a window or a lamp
     bool        IsPlain(const uint32_t triangle) const { return m_plain[m_triangle[triangle].tex]; }
+
+    /// Is it a wall, or only something to look at, or an invisible wall?
+    geometry_t  GetGeometryType(const uint32_t triangle) const { return m_geometry[m_triangle[triangle].tex]; }
 
     bool        HasSky() const; ///< also without textures, e.g. on a dedicated server
     unsigned int GetSkyTexture() const; ///< panorama, 0 = there is no sky
@@ -138,10 +153,11 @@ public:
     const std::vector<ladder_t>& GetLadders() const { return m_ladders; }
 
     /// Draw the level with all materials
-    void        RenderGL(const render_pass_t& pass, const matrix_t& modelview) const;
+    /// @param frustum  what the camera can see, the rest is skipped
+    void        RenderGL(const render_pass_t& pass, const matrix_t& modelview, const CFrustum& frustum) const;
     /// Does this level have precalculated light?
     bool        HasLightmap() const { return m_uselightmap; }
-    void        RenderDepth(const render_pass_t& pass, const matrix_t& modelview) const; ///< for shadow maps, without lamps and sky
+    void        RenderDepth(const render_pass_t& pass, const matrix_t& modelview, const CFrustum* frustum = NULL) const; ///< for shadow maps, without lamps and sky. No frustum: everything
     const void* GetTriangleData() const { return m_triangle; } ///< different for every level
     /// Lamps of the level
     const level_lights_t& GetLights() const { return m_lights; }
@@ -165,6 +181,16 @@ protected:
     std::vector<bool>   m_skytex; ///< for every texture
     std::vector<surface_t> m_surface; ///< for every texture
     std::vector<bool>   m_plain;  ///< for every texture
+    std::vector<geometry_t> m_geometry; ///< for every texture
+
+    /// Bounding box of TRIANGLES_PER_BLOCK triangles, the next ones in the list. They are
+    /// neighbours most of the time, so GetTrianglesInBox can skip nearly everything
+    struct block_t
+    {
+        vec3_t min, max;
+    };
+    enum { TRIANGLES_PER_BLOCK = 32 };
+    std::vector<block_t> m_blocks;
     int*                m_texid; ///< OpenGL textures, for every texture
     bspbin_node_t*      m_node;
     bspbin_triangle_t*  m_triangle;
@@ -174,6 +200,8 @@ protected:
 
     vertexindex_t*      m_indices; ///< for the index buffer, sorted by texture
     std::vector<bsp_texture_batch_t> m_texturebatch;
+    std::vector<bsp_chunk_t> m_chunks;
+    void           AddChunks(bsp_texture_batch_t* batch); ///< sorts the triangles of the batch by their position
     level_lights_t m_lights;
     void           FindBrokenLamps(); ///< some of the lamps flicker
     std::vector<ladder_t> m_ladders;

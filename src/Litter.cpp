@@ -162,7 +162,7 @@ void CLitter::Create(const CBSPLevel* level)
         floor_t floor;
         level->GetTriangle(i, floor.v);
         const vec3_t cross = (floor.v[1] - floor.v[0]) ^ (floor.v[2] - floor.v[0]);
-        if(level->IsSky(i) || cross.Abs() < 0.001f || cross.Normalized().y < 0.9f)
+        if(level->IsSky(i) || level->GetGeometryType(i) != GEOMETRY_SOLID || cross.Abs() < 0.001f || cross.Normalized().y < 0.9f)
             continue;
         area += 0.5f*cross.Abs();
         floor.area = area;

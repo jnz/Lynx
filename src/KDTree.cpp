@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include <algorithm> // for std::sort
+#include <unordered_map>
 #include "math/mathconst.h"
 #include "BSPBIN.h"
 
@@ -194,7 +195,8 @@ bool CKDTree::Load(const std::string& file,
     fprintf(stderr, "Creating triangle indices\n");
     alltriangles.reserve(m_triangles.size());
     for(i = 0; i < (int)m_triangles.size(); i++)
-        alltriangles.push_back(i);
+        if(GetGeometry(m_triangles[i].texturepath.c_str()) != GEOMETRY_DETAIL)
+            alltriangles.push_back(i);
 
     fprintf(stderr, "Starting binary space partitioning...\n");
     m_root = new CKDNode(this, alltriangles, 0); // we begin with the x-axis (=0)
@@ -589,6 +591,16 @@ bool CKDTree::WriteToBinary(const std::string filepath)
     vertices.reserve(triangles.size()*3);
     leafs.reserve(m_leafcount);
 
+    // To find equal vertices: the vertices in every cell of a grid
+    std::unordered_map<uint64_t, std::vector<int> > cells;
+    const auto getcell = [](const vec3_t& v)
+    {
+        uint64_t key = 0;
+        for(const float x : { v.x, v.y, v.z })
+            key = (key << 21) | ((uint64_t)(int64_t)floorf(x*16.0f) & 0x1fffff);
+        return key;
+    };
+
     // add triangles from tree
     fprintf(stderr, "Building vertices\n");
     for(i = 0; i < m_triangles.size(); i++) // for each triangle
@@ -620,8 +632,11 @@ bool CKDTree::WriteToBinary(const std::string filepath)
 
             // try to reuse vertices for several faces
             int smooth = -1;
-            for(k = (int)vertices.size()-1; k >= 0; k--)
+            const std::vector<int>& neighbours = cells[getcell(thisvertex.v)];
+            int match = -1;
+            for(size_t candidate = neighbours.size(); candidate-- > 0 && match < 0;)
             {
+                k = neighbours[candidate];
                 if(kdbin_compare_vertex_and_uv(vertices[k],
                                                thisvertex,
                                                lynxmath::EPSILON))
@@ -629,16 +644,27 @@ bool CKDTree::WriteToBinary(const std::string filepath)
                     if(smooth < 0)
                         smooth = smoothgroups[k];
                     if(kdbin_compare_lightmap(vertices[k], thisvertex))
-                        break;
+                        match = k;
                 }
             }
-            if((size_t)k >= vertices.size()) // no matching vertex found
+            if(match < 0) // no matching vertex found
             {
+                match = (int)vertices.size();
                 vertices.push_back(thisvertex);
-                k = (int)vertices.size()-1;
-                smoothgroups.push_back(smooth < 0 ? k : smooth);
+                smoothgroups.push_back(smooth < 0 ? match : smooth);
+                // At the border of a cell, it is also in the next one
+                std::vector<uint64_t> keys;
+                for(int corner=0;corner<8;corner++)
+                {
+                    const float e = 2.0f*lynxmath::EPSILON;
+                    const uint64_t key = getcell(thisvertex.v + vec3_t(corner & 1 ? e : -e, corner & 2 ? e : -e, corner & 4 ? e : -e));
+                    if(std::find(keys.begin(), keys.end(), key) == keys.end())
+                        keys.push_back(key);
+                }
+                for(const uint64_t key : keys)
+                    cells[key].push_back(match);
             }
-            thistriangle.v[j] = k;
+            thistriangle.v[j] = match;
         }
 
         triangles.push_back(thistriangle);

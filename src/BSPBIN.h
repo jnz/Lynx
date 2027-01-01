@@ -3,6 +3,7 @@
 #include "lynx.h"
 #include "math/plane.h"
 #include "math/quaternion.h"
+#include <string.h>
 #include <vector>
 
 #define BSPBIN_MAGIC                    0x12051982 ///< my birthday :)
@@ -48,6 +49,23 @@ struct bspbin_texture_t
 {
     char name[64];
 };
+
+/// What is a triangle good for? The name of its texture starts with "detail_", "clip" or
+/// "fence", everything else is solid. The level compiler doesn't put GEOMETRY_DETAIL into the tree, so the collision detection does not see the details.
+enum geometry_t
+{
+    GEOMETRY_SOLID = 0, ///< a wall: you can see it, and it stops players and bullets
+    GEOMETRY_DETAIL,    ///< you can see it, but everything goes through it, e.g. a cable
+    GEOMETRY_CLIP,      ///< nobody can see it, but it stops players and bullets
+    GEOMETRY_FENCE      ///< nobody can see it, it stops players, but no bullets: a fence or a railing made of details
+};
+inline geometry_t GetGeometry(const char* texture)
+{
+    return strncmp(texture, "detail_", 7) == 0 ? GEOMETRY_DETAIL :
+           strncmp(texture, "clip", 4) == 0 ? GEOMETRY_CLIP :
+           strncmp(texture, "fence", 5) == 0 ? GEOMETRY_FENCE : GEOMETRY_SOLID;
+}
+inline bool IsVisible(const geometry_t geometry) { return geometry == GEOMETRY_SOLID || geometry == GEOMETRY_DETAIL; }
 
 /// Node of the KD tree. A node that is not a leaf splits the space into two parts.
 struct bspbin_node_t

@@ -280,7 +280,7 @@ void CRenderer::DrawScene(const CFrustum& frustum,
         pass.shader->SetUseLightmap((m_lightmapactive || world->GetBSP()->GetLights().active) &&
                                     world->GetBSP()->HasLightmap());
         m_rain.Bind(*pass.shader, m_rain.GetWet());
-        world->GetBSP()->RenderGL(pass, view);
+        world->GetBSP()->RenderGL(pass, view, frustum);
         m_rain.Bind(*pass.shader, 0.0f); // only the level is wet
         pass.shader->SetUseLightmap(false);
     }
@@ -699,7 +699,7 @@ matrix_t CRenderer::PrepareSpotShadowMap(const vec3_t& lightpos, const quaternio
     glClear(GL_DEPTH_BUFFER_BIT);
     glPolygonOffset(2.0f, 8.0f);
     glEnable(GL_POLYGON_OFFSET_FILL);
-    world->GetBSP()->RenderDepth(pass, view);
+    world->GetBSP()->RenderDepth(pass, view, &frustum);
     DrawScene(frustum, world, localctrlid, pass, view, true);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -849,7 +849,9 @@ void CRenderer::DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
         glClear(GL_DEPTH_BUFFER_BIT);
 
         m_shaderdepth.Bind();
-        world->GetBSP()->RenderDepth(pass, view);
+        CFrustum frustum;
+        frustum.Setup(light.pos, d, u, s, 90.0f, 1.0f, DYNLIGHT_NEAR, light.radius);
+        world->GetBSP()->RenderDepth(pass, view, &frustum);
 
         for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
         {

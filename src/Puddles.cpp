@@ -56,7 +56,7 @@ std::vector<CPuddles::puddle_t> CPuddles::FindPlaces(const CBSPLevel* level)
     vec3_t v[3];
     for(uint32_t i=0;i<level->GetTriangleCount();i++)
     {
-        if(level->IsSky(i))
+        if(level->IsSky(i) || level->GetGeometryType(i) != GEOMETRY_SOLID)
             continue;
         level->GetTriangle(i, v);
         const vec3_t cross = (v[1]-v[0]) ^ (v[2]-v[0]);

@@ -206,7 +206,7 @@ void CRain::CreateMap(const CBSPLevel* level, const CShader& depthshader)
     {
         vec3_t v[3];
         level->GetTriangle(i, v);
-        for(int j=0;j<3 && !level->IsSky(i);j++)
+        for(int j=0;j<3 && !level->IsSky(i) && IsVisible(level->GetGeometryType(i));j++)
         {
             for(int k=0;k<3;k++)
             {
