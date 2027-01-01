@@ -291,13 +291,7 @@ void CServer::OnReceiveClientCtrl(CStream* stream, CClientInfo* client)
             input.cmds.push_back(cmd);
             valid = !stream->GetReadOverflow();
         }
-        stream->ReadBYTE(&input.shotweapon);
-        if(input.shotweapon != 0)
-        {
-            stream->ReadBYTE(&input.shotaim);
-            stream->ReadWORD(&input.shotid);
-        }
-        valid = valid && !stream->GetReadOverflow() && input.shotweapon < WEAPON_COUNT && input.shotaim < AIM_COUNT;
+        valid = input.shot.Read(stream) && valid;
         inputs.push_back(input);
     }
 

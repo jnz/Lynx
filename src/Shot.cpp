@@ -2,10 +2,31 @@
 #include <math.h>
 #include "Shot.h"
 #include "World.h"
+#include "Stream.h"
 #include "GameObjZombie.h"
 #include "GameObjPlayer.h"
 #include "lynx.h"
 #include "math/mathconst.h"
+
+void shot_input_t::Write(CStream* stream) const
+{
+    stream->WriteBYTE(weapon);
+    if(!IsShot())
+        return;
+    stream->WriteBYTE(aim);
+    stream->WriteWORD(id);
+}
+
+bool shot_input_t::Read(CStream* stream)
+{
+    stream->ReadBYTE(&weapon);
+    if(IsShot())
+    {
+        stream->ReadBYTE(&aim);
+        stream->ReadWORD(&id);
+    }
+    return !stream->GetReadOverflow() && weapon < WEAPON_COUNT && aim < AIM_COUNT;
+}
 
 CShotRandom::CShotRandom(const uint32_t shotid)
 {

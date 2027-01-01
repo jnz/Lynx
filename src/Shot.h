@@ -9,6 +9,19 @@
 #define MAX_DUST_PER_SHOT   8 ///< not every pellet of a shotgun
 
 class CWorld;
+class CStream;
+
+/// The client tells the server about a shot, this is a part of client_input_t
+struct shot_input_t
+{
+    uint8_t  weapon = 0; ///< weapon_type_t, 0 = there was no shot
+    uint8_t  aim = 0;    ///< aim_t
+    uint16_t id = 0;     ///< increased for every shot, see CShotRandom
+
+    bool     IsShot() const { return weapon != 0; }
+    void     Write(CStream* stream) const;
+    bool     Read(CStream* stream); ///< false: invalid
+};
 
 /// The spread of the bullets is random, but the client and the server get the same numbers
 /// for the same shot. So the client knows where its bullets go.

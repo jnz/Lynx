@@ -1,7 +1,7 @@
 #pragma once
 
 #include <enet/enet.h>
-#include "Trigger.h"
+#include "ClientWeapon.h"
 #include "WorldClient.h"
 #include "GameLogic.h"
 #include "ClientInfo.h"
@@ -95,15 +95,8 @@ private:
     std::vector<std::string> m_pendingcmds; ///< commands since the last update
     std::deque<client_input_t> m_inputs; ///< the last inputs, the oldest one first
     uint32_t m_inputseq; ///< see client_input_t::seq
-    /// Fire our own weapon without waiting for the server. true: there was a shot in this frame
-    bool UpdateTrigger(const std::vector<std::string>& clcmdlist, const uint32_t ticks);
-    CTrigger m_trigger; ///< the same rules as on the server
-    uint32_t m_blockseq; ///< the weapon waits until the server has processed this input, e.g. a reload
     uint32_t m_processedseq; ///< the server has processed this input
-    uint8_t  m_weapon; ///< in the hand in the last frame, see CTrigger::Change
-    uint16_t m_shotid; ///< see client_input_t
-    client_input_t m_shot; ///< of this frame, only the values of the shot
-    std::vector<std::string> m_oldcmds; ///< of the last frame
+    CClientWeapon m_weapon;
     bool m_zoomdown; ///< is the zoom key down?
     bool m_sidearmdown, m_nextdown, m_prevdown;
     bool            m_lightdown;

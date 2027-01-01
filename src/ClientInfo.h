@@ -17,9 +17,7 @@ struct client_input_t
     uint32_t    rendertime; ///< leveltime of the world on the screen of the player. 0 = unknown
     float       lat, lon;   ///< view direction
     std::vector<std::string> cmds; ///< e.g. "+mf"
-    uint8_t     shotweapon = 0; ///< weapon_type_t: a shot was fired, 0 = no
-    uint8_t     shotaim = 0;    ///< aim_t
-    uint16_t    shotid = 0;     ///< increased for every shot, see CShotRandom
+    shot_input_t shot;
 };
 
 /// Everything the server knows about a connected player
@@ -130,7 +128,7 @@ public:
     uint32_t    inputtime;     ///< leveltime when the latest input was processed
     uint32_t    inputrendertime; ///< and its rendertime
     uint32_t    processedinput; ///< sequence number of the latest input that the game logic has processed
-    uint16_t    lastshot;      ///< see client_input_t::shotid
+    uint16_t    lastshot;      ///< see shot_input_t::id
 private:
     int m_id;
     ENetPeer* m_peer;

@@ -144,6 +144,7 @@ target_link_libraries(lynxcore PUBLIC
 # Everything of the game client except main.cpp, also for the tests
 add_library(lynxclient STATIC
     src/Client.cpp
+    src/ClientWeapon.cpp
     src/Console.cpp
     src/Dust.cpp
     src/Font.cpp

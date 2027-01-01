@@ -848,10 +848,10 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         // The shot is first: for the client, it was before e.g. the reload
         bZoom = std::find(input.cmds.begin(), input.cmds.end(), "+zoom") != input.cmds.end();
         clientobj->CmdZoom(bZoom);
-        if(input.shotweapon != 0 && (int16_t)(input.shotid - client->lastshot) > 0) // never the same one twice
+        if(input.shot.IsShot() && (int16_t)(input.shot.id - client->lastshot) > 0) // never the same one twice
         {
-            client->lastshot = input.shotid;
-            clientobj->CmdShot((weapon_type_t)input.shotweapon, (aim_t)input.shotaim, input.shotid);
+            client->lastshot = input.shot.id;
+            clientobj->CmdShot((weapon_type_t)input.shot.weapon, (aim_t)input.shot.aim, input.shot.id);
         }
         for(size_t j=0;j<input.cmds.size();j++)
         {
