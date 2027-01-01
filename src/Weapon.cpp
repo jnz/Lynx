@@ -37,7 +37,7 @@ static const weapon_t g_weapons[] =
     { WEAPON_PISTOL,         "Pistol",          "w_pistol",  MODEL_PISTOL,   45,  1,    0.4f,  0.15f,   200, false, 150.0f,  0.0f,  1,  0.15f,    17,   1,  -1,      1500, false, 0.0f,  0.55f,  150,  false, false,     0.0f, "pistol", g_reload_pistol, g_reload_pistol_empty },
     { WEAPON_MP5,            "MP5",             "w_mp5",     MODEL_MP5,      32,  1,    1.4f,   0.8f,    70, true,  150.0f,  0.0f,  1,  0.20f,    30,   1, 180,      2600, false, 0.0f,  0.55f,  800,  false, false,     0.0f, "mp5", g_reload_mp5, NULL, true },
     { WEAPON_SHOTGUN,        "Shotgun",         "w_shotgun", MODEL_SHOTGUN,  10, 14,    3.8f,   3.0f,   900, false,  80.0f,  0.0f,  1,  0.10f,     8,   1,  64,       390, true, 15.0f,   1.0f,  400,  false, false,     0.0f, "shotgun" },
-    { WEAPON_DOUBLE_SHOTGUN, "Double Shotgun",  "w_double",  MODEL_DOUBLE,   14, 48,   21.5f,  19.5f,   500, false,  60.0f, 12.0f,  4,  0.10f,     2,   2,  64,      1870, false,22.0f,   1.0f,  400,  false, false,     0.0f, "double" },
+    { WEAPON_DOUBLE_SHOTGUN, "Double Shotgun",  "w_double",  MODEL_DOUBLE,   14, 48,   21.5f,  21.5f,   500, false,  60.0f, 12.0f,  4,  0.10f,     2,   2,  64,      1870, false,22.0f,   1.0f,  400,  false, false,     0.0f, "double" },
     { WEAPON_ROCKET,         "Rocket Launcher", "w_rocket",  MODEL_ROCKET,   80,  1,    0.0f,   0.0f,   667, true,  100.0f,  0.0f,  1,  0.0f ,     4,   1,  20,      2500, false, 0.0f,   1.0f,  400,  false, false,     0.0f, "rocket" },
     { WEAPON_SNIPER,         "Sniper Rifle",    "w_sniper",  MODEL_SNIPER,  150,  1,    1.5f,   0.0f,  1300, false, 400.0f,  0.0f, 10,  0.70f,     6,   1,  36,      2600, false,15.0f,   1.0f,  400,  true,  true,      0.4f, "sniper", NULL, NULL, false, 6.0f },
     { WEAPON_K98,            "K98",             "w_k98",     MODEL_K98,     130,  1,    0.3f,   0.0f,  1500, false, 400.0f,  0.0f,  4,  0.45f,     5,   1,  40,      2800, false,14.0f,   1.0f,  400,  false, true,      1.1f, "k98", g_reload_k98 },
@@ -56,7 +56,7 @@ static const sight_t g_sights[] =
     { -0.061f, 0.0266f, 0.103f, 0.0264f, 0.34f }, // pistol
     { -0.102f, 0.0422f, 0.275f, 0.0420f, 0.115f, 0.75f, 0.45f }, // MP5: through the hole of the drum, on the post in its ring
     {  0.005f, 0.0335f, 0.430f, 0.0285f, 0.28f }, // shotgun: the bead
-    { -0.060f, 0.0520f, 0.381f, 0.0205f, 0.34f }, // double shotgun: over the hand, on the bead
+    {},                                           // double shotgun: only for short distances, no need to aim
     {},                                           // rocket launcher: nothing to aim, it has no spread
     {},                                           // sniper rifle: it has a scope
     {  0.114f, 0.0400f, 0.528f, 0.0382f, 0.18f, 0.52f }, // K98: the hands are not in the picture, more zoom

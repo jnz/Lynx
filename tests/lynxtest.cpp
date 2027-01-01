@@ -3515,7 +3515,7 @@ static void TestPlayer()
         hud.UpdateAim(0.01f);
     CHECK(hud.aim == 0.0f && hud.GetFOV() == fov && hud.GetMouseScale() == 1.0f);
     hud.reloading = 0;
-    for(const int type : { WEAPON_SNIPER, WEAPON_ROCKET, WEAPON_GRENADE })
+    for(const int type : { WEAPON_DOUBLE_SHOTGUN, WEAPON_SNIPER, WEAPON_ROCKET, WEAPON_GRENADE })
     {
         hud.weapon = type;
         hud.UpdateAim(1.0f);

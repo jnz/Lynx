@@ -27,7 +27,8 @@ Controls
 - W, A, S, D: move, space: jump, mouse: look
 - Left mouse button: fire, right mouse button: aim over
   the sights (hold it), or zoom with the sniper rifle. This is more precise, but you
-  are a bit slower. Not with the rocket and the grenade launcher
+  are a bit slower. Not with the double shotgun, the
+  rocket and the grenade launcher
 - R: reload, L: flashlight (only in levels with lamps)
 - F: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
   of the light: they run away and wait outside. Nobody who sees it attacks you
