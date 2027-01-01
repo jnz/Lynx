@@ -2,10 +2,11 @@ Lynx is using resources from the following sources:
 ---------------------------------------------------
 
 Levels
+  crossing: made for Lynx with the scripts in tools/level (models and materials: Poly Haven, CC0)
   testlvl: made for Lynx, a small level for the tests
-  urban ("Action in da city") and urban2 ("Urban2 - Downtown Madness"):
-    maps for Action Quake 2 (The A-Team, 1998) by John "Gerbil!" Parish, converted
-    with tools/q2bsp2obj.py. The materials are not from the original maps. The
+  urban ("Action in da city"): a map for Action Quake 2 (The A-Team, 1998) by
+    John "Gerbil!" Parish, converted with tools/q2bsp2obj.py. The materials are
+    not from the original map. The
     rights stay with the author. Are you the author, and you don't want them to be
     here? Please write to the address in the credits of the game.
 

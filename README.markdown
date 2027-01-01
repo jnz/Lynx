@@ -298,7 +298,7 @@ The working directory has to be the *game* folder. It contains the config file
 
 > ../build/lynx3d
 
-> ../build/lynx3dsv 9999 urban/urban.lbsp (dedicated server: port, level)
+> ../build/lynx3dsv 9999 crossing/crossing.lbsp (dedicated server: port, level)
 
 All the files of *baselynx* can also be in a single archive, as in Quake 3:
 
@@ -376,9 +376,18 @@ a *lights.txt* (see below), the lamps and their shadows are calculated while you
 play, and the lightmap is only the indirect light. Without a lightmap, the
 indirect light is the same everywhere.
 
-Lynx doesn't calculate lightmaps on its own. The ones of *urban* and *urban2* are
+Lynx doesn't calculate lightmaps on its own. The one of *urban* is
 made by *tools/q2bsp2obj.py*, it takes the light that is stored in a Quake 2
 level. *testlvl* has none, only a *lights.txt*.
+
+*crossing* is made by the scripts in *tools/level*. Blender calculates its lightmap:
+
+- *crossing.py* is the floor plan, and *kit.py* has the pieces: walls with windows, stairs,
+  cars, lamps, plants
+- *props.py* prepares the scanned models, *materials.py* calculates the other materials
+- *build.py* starts kdcompile and Blender (*bake.py*), and writes all files of the level.
+  Start it with *--help*. *--size 1024 --samples 16* is a preview that takes about a minute,
+  *--nobake* keeps the light
 
 For a lightmap from another program, kdcompile needs a second .obj file with the
 name *lightmap.obj* in the current folder. It is the same geometry, but with the
@@ -444,7 +453,7 @@ License
 
 Lynx is free software under the GNU General Public License, version 3, see
 *LICENSE*. This is not valid for the work of other people: libraries, levels,
-scans, sounds and the font have their own licenses, see *sources.txt*. The levels
-*urban* and *urban2* belong to their author, John "Gerbil!" Parish.
+scans, sounds and the font have their own licenses, see *sources.txt*. The level
+*urban* belongs to its author, John "Gerbil!" Parish.
 
 

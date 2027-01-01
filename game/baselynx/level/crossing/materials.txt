@@ -1,0 +1,119 @@
+# texture in the level, material (folder in baselynx/material), scale, brightness of lamps (optional)
+# Made by tools/level/build.py
+asphalt asphalt_02 1
+bark city_bark 1
+black city_black 1
+block concrete_block_wall 1
+brick red_brick_03 1
+clip_concrete dirty_concrete 1
+clip_metal metal_plate_02 1
+clip_planks brown_planks_03 1
+clip_stone marble_01 1
+concrete dirty_concrete 1
+containerblue city_container_metal_blue 1
+containerred city_container_metal_red 1
+cracked cracked_concrete_wall 1
+crate city_crate 1
+detail_aircon city_aircon_metal 1
+detail_amber city_lamp_amber 1 1.5
+detail_bark city_bark 1
+detail_black city_black 1
+detail_bluemetal city_metal_blue 1
+detail_brick red_brick_03 1
+detail_bush city_leaf 1
+detail_carblue city_carmetal_blue 1
+detail_carburnt city_carmetal_burnt 1
+detail_carglass city_car_glass 1
+detail_cargreen city_carmetal_green 1
+detail_carred city_carmetal_red 1
+detail_carwhite city_carmetal_white 1
+detail_coldlamp city_lamp_cold 1 1.8
+detail_concrete dirty_concrete 1
+detail_containerblue city_container_metal_blue 1
+detail_containerred city_container_metal_red 1
+detail_crate city_crate 1
+detail_embers city_lamp_embers 1 1.5
+detail_grassblade city_leaf 1
+detail_greenmetal city_metal_green 1
+detail_hubcap city_hubcap_metal 1
+detail_ivy city_leaf 1
+detail_lamp city_lamp 1 2.0
+detail_metal metal_plate_02 1
+detail_neonred city_lamp_red 1 1.6
+detail_neonteal city_lamp_teal 1 1.5
+detail_numberplate city_numberplate_metal 1
+detail_p_bar_chair_round_01 bar_chair_round_01 1
+detail_p_barrel_01 barrel_01 1
+detail_p_barrel_03 barrel_03 1
+detail_p_cardboard_box_01 cardboard_box_01 1
+detail_p_cement_bag cement_bag 1
+detail_p_concrete_road_barrier_02 concrete_road_barrier_02 1
+detail_p_covered_car covered_car 1
+detail_p_dead_tree_trunk_02 dead_tree_trunk_02 1
+detail_p_dry_branches_medium_01 dry_branches_medium_01 1
+detail_p_fern_02 fern_02 1
+detail_p_fire_hydrant_aged fire_hydrant_aged 1
+detail_p_garden_gnome_01 garden_gnome_01 1
+detail_p_hand_truck hand_truck 1
+detail_p_metal_trash_can metal_trash_can 1
+detail_p_metal_trash_can_rust metal_trash_can_rust 1
+detail_p_nettle_plant nettle_plant 1
+detail_p_old_tyre old_tyre 1
+detail_p_painted_wooden_bench painted_wooden_bench 1
+detail_p_painted_wooden_chair_01 painted_wooden_chair_01 1
+detail_p_planter_box_02 planter_box_02 1
+detail_p_plastic_monobloc_chair_01 plastic_monobloc_chair_01 1
+detail_p_portable_generator portable_generator 1
+detail_p_potted_plant_02_leaves potted_plant_02_leaves 1
+detail_p_potted_plant_02_pot potted_plant_02_pot 1
+detail_p_potted_plant_04 potted_plant_04 1
+detail_p_propane_tank propane_tank 1
+detail_p_rock_moss_set_01 rock_moss_set_01 1
+detail_p_round_wooden_table_02 round_wooden_table_02 1
+detail_p_shrub_03 shrub_03 1
+detail_p_sofa_02 sofa_02 1
+detail_p_steel_frame_shelves_03 steel_frame_shelves_03 1
+detail_p_steel_frame_shelves_03_drawers steel_frame_shelves_03_drawers 1
+detail_p_stone_fire_pit stone_fire_pit 1
+detail_p_street_lamp_01 street_lamp_01 1
+detail_p_street_lamp_01_bulb street_lamp_01_bulb 1
+detail_p_television_01 television_01 1
+detail_p_trashbag trashbag 1
+detail_p_tree_stump_01 tree_stump_01 1
+detail_p_utility_box_01 utility_box_01 1
+detail_p_utility_box_02 utility_box_02 1
+detail_p_weed_plant_02 weed_plant_02 1
+detail_p_wooden_bookshelf_worn wooden_bookshelf_worn 1
+detail_p_wooden_crate_02 wooden_crate_02 1
+detail_paint city_roadpaint 1
+detail_pane city_window_pane 1
+detail_panecold city_window_tv 1 0.55
+detail_planks brown_planks_03 1
+detail_plate metal_plate 1
+detail_posters city_posters 1
+detail_rust Rust004 1
+detail_shutter city_shutter_metal 1
+detail_vent city_vent 1
+detail_whitemetal city_metal_white 1
+detail_wood brown_planks_03 1
+fence_metal metal_plate_02 1
+gravel gravel_floor_02 1
+greenmetal city_metal_green 1
+kerb dirty_concrete 1
+leafground leaves_forest_ground 1
+metal metal_plate_02 1
+pane city_window_pane 1
+panecold city_window_tv 1 0.55
+panelit city_window_curtain 1 0.7
+pavement concrete_pavement 1
+planks brown_planks_03 1
+plaster damaged_plaster 1
+plate metal_plate 1
+rust Rust004 1
+shutter city_shutter_metal 1
+sky city_sky 1
+slates roof_slates_02 1
+stone marble_01 1
+tiles Tiles141 1
+vent city_vent 1
+wood brown_planks_03 1

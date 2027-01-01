@@ -38,7 +38,7 @@ struct cvar_t
  *   <code>
  *     width     1024
  *     height    768
- *     level     "urban/urban.lbsp"
+ *     level     "crossing/crossing.lbsp"
  *   </code>
  *
  */

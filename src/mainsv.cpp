@@ -79,7 +79,7 @@ int main(int argc, char** argv)
     CFiles::MountAll(CLynx::GetBaseDir());
 
     if(level == "")
-        level = CLynx::cfg.GetVarAsStr("level", "urban/urban.lbsp");
+        level = CLynx::cfg.GetVarAsStr("level", "crossing/crossing.lbsp");
 
     signal(SIGINT, quit);
     signal(SIGTERM, quit);

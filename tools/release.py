@@ -25,7 +25,7 @@ OUT = os.path.join(ROOT, 'release')
 WINDOWS = platform.system() == 'Windows'
 PROGRAMS = ('lynx3d', 'lynx3dsv')
 RUNTIME = ('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') # Visual C++, not every computer has it
-DEFAULT_LEVEL = 'urban/urban.lbsp'
+DEFAULT_LEVEL = 'crossing/crossing.lbsp'
 
 START = """#!/bin/sh
 # ./start.sh starts the game, ./start.sh server [port] [level] a dedicated server

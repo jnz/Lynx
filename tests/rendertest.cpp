@@ -596,7 +596,7 @@ static void TestSettings()
 {
     for(const char* line : { "volumetricfog 0", "antialiasing 0", "ambientocclusion 0", "hdr 0", "rain 2", "normalmaps 0", "texturecompression 0" })
         CLynx::cfg.AddLine(line);
-    std::unique_ptr<rendergame_t> memory(new rendergame_t("urban2/urban2.lbsp"));
+    std::unique_ptr<rendergame_t> memory(new rendergame_t("crossing/crossing.lbsp"));
     rendergame_t& game = *memory;
     game.Draw(5);
     CHECK(Look("low").GetBrightness() > 0.005f);

@@ -186,7 +186,7 @@ static const std::string& GetTempDir()
 
 static void TestLevels(const std::string& tmpdir)
 {
-    const char* levels[] = { "urban/urban.lbsp", "urban2/urban2.lbsp", "testlvl/level1.lbsp" };
+    const char* levels[] = { "urban/urban.lbsp", "crossing/crossing.lbsp", "testlvl/level1.lbsp" };
     for(const char* name : levels)
     {
         CBSPLevel level;
@@ -2058,7 +2058,7 @@ struct movebot_t
 
 static void TestMoveCheck()
 {
-    const char* levels[] = { "testlvl/level1.lbsp", "urban/urban.lbsp", "urban2/urban2.lbsp" };
+    const char* levels[] = { "testlvl/level1.lbsp", "urban/urban.lbsp", "crossing/crossing.lbsp" };
     for(const char* level : levels)
     {
         movebot_t bot(level, 1);
@@ -2671,7 +2671,7 @@ static int CountEffects(CWorld* world, const std::string& name)
 // Cracks, stains and posters on the walls: the same for every player, not on windows
 static void TestGrime()
 {
-    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    for(const char* path : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
     {
         CBSPLevel level;
         CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
@@ -2770,7 +2770,7 @@ static void TestHotBarrel()
 // Who starts on the street stands in the fog. The others are in a building or in a pit
 static void TestGroundFog()
 {
-    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    for(const char* path : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
     {
         CBSPLevel level;
         CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
@@ -2794,7 +2794,7 @@ static void TestGroundFog()
 // The wind in the ground fog has to stop at the same walls as the players
 static void TestFogFlow()
 {
-    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    for(const char* path : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
     {
         CBSPLevel level;
         CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
@@ -2837,7 +2837,7 @@ static void TestFogFlow()
 // Paper and leaves: on the floor, until there is wind, an explosion, somebody who walks or a fire
 static void TestLitter()
 {
-    for(const char* path : { "urban/urban.lbsp", "urban2/urban2.lbsp" })
+    for(const char* path : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
     {
         CBSPLevel level;
         CHECK(level.Load(CLynx::GetBaseDirLevel() + path, NULL));
@@ -3197,7 +3197,7 @@ static void TestZombieLooks()
 static void TestSurfaces()
 {
     CBSPLevel level;
-    CHECK(level.Load(CLynx::GetBaseDirLevel() + "urban2/urban2.lbsp", NULL));
+    CHECK(level.Load(CLynx::GetBaseDirLevel() + "crossing/crossing.lbsp", NULL));
     int count[3] = {};
     for(uint32_t i=0;i<level.GetTriangleCount();i++)
     {
@@ -3228,7 +3228,7 @@ static void TestSurfaces()
 
 static void TestPuddles()
 {
-    const char* levels[] = { "urban/urban.lbsp", "urban2/urban2.lbsp", "testlvl/level1.lbsp" };
+    const char* levels[] = { "urban/urban.lbsp", "crossing/crossing.lbsp", "testlvl/level1.lbsp" };
     for(const char* name : levels)
     {
         CBSPLevel level;
@@ -3844,7 +3844,7 @@ static void TestLadder()
 static void TestNavGrid()
 {
     const struct { const char* level; int min; } levels[] = { { "urban/urban.lbsp", 3000 }, { "testlvl/level1.lbsp", 500 },
-                                                              { "urban2/urban2.lbsp", 500 } };
+                                                              { "crossing/crossing.lbsp", 500 } };
     for(const auto& test : levels)
     {
         CWorld world;
