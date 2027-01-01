@@ -101,6 +101,7 @@ public:
     void SetMaterial(const bool pbr, const float texscale, const float emissive) const;
     /// Brightness of the lamps that are reflected by the weapon in the hands. 0 = off
     void SetStudio(const vec3_t& color) const;
+    void SetRedEyes(const float redeyes) const; // only for the models of tools/zombie, 0 = normal eyes
     void SetGlow(const float glow) const; // things to pick up can be seen in the dark
     // Burning fuel on the floor instead of water. amount: 0 = water. reach: how far it gets in
     // PUDDLE_DIRECTIONS directions, 0..1
@@ -142,7 +143,7 @@ private:
     int m_pbr;
     int m_texscale;
     int m_emissive;
-    int m_glow;
+    int m_glow, m_redeyes;
     int m_fuel, m_reach;
     int m_modulate;
     int m_texelsize;

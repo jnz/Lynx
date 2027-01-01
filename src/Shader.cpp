@@ -125,6 +125,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_texscale = glGetUniformLocation(m_program, "texscale");
     m_emissive = glGetUniformLocation(m_program, "emissive");
     m_glow = glGetUniformLocation(m_program, "glow");
+    m_redeyes = glGetUniformLocation(m_program, "redeyes");
     m_fuel = glGetUniformLocation(m_program, "fuel");
     m_reach = glGetUniformLocation(m_program, "reach");
     m_modulate = glGetUniformLocation(m_program, "modulate");
@@ -327,6 +328,11 @@ void CShader::SetFuel(const float amount, const float* reach) const
 void CShader::SetStudio(const vec3_t& color) const
 {
     glUniform3f(m_studio, color.x, color.y, color.z);
+}
+
+void CShader::SetRedEyes(const float redeyes) const
+{
+    glUniform1f(m_redeyes, redeyes);
 }
 
 void CShader::SetGlow(const float glow) const

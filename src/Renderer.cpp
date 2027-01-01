@@ -474,6 +474,8 @@ void CRenderer::DrawObj(CObj* obj, const render_pass_t& pass, const matrix_t& vi
         state->woundblood = blood == BLOOD_NORMAL ? 1.0f : 0.3f;
         if(blood == BLOOD_NONE)
             state->wounds.clear();
+        // Who hits harder can be recognized in the dark
+        state->redeyes = !(obj->GetFlags() & OBJ_FLAGS_BODY) && obj->GetResource().find("zombie/fat") != std::string::npos ? 1.0f : 0.0f;
         if(state->look.dirt[3] <= 0.0f && IsMonster(obj))
             state->look = md5_look_t::Create(obj->GetID(), obj->GetResource());
     }

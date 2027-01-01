@@ -154,6 +154,7 @@ struct md5_state_t : public model_state_t
     md5_look_t look; ///< clothes and skin
     float burnt = 0.0f; ///< 0..1, how black the fire has made it
     float heat  = 0.0f; ///< 0..1, it still glows
+    float redeyes = 0.0f; ///< 0..1, a strong zombie
     float barrelglow = 0.0f; ///< 0..1, only for a weapon
     float barrellength = 0.0f, barrelradius = 0.0f; ///< of the part that glows
     void Burn(const bool burning, const float dt); ///< once per frame

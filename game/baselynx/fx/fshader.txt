@@ -11,6 +11,7 @@ uniform float emissive;   // the bright parts of a lamp
 uniform int dimlampcount; // lamps that flicker at the moment
 uniform vec4 dimlamps[8]; // xyz: position in eye space, w: brightness. Same value as MAX_DIMLAMPS
 uniform float glow;       // things to pick up, > 0
+uniform float redeyes;    // of a strong zombie, 0..1
 uniform int woundcount;   // bullet holes in a body
 uniform vec4 wounds[16];  // place like fragbindpos, and radius. Same value as MAX_WOUNDS
 uniform float woundblood; // 0..1
@@ -314,6 +315,13 @@ void main()
         vec3 d = fragbindpos - barrel.xyz;
         float hot = barrel.w*pow(smoothstep(-barrelsize.x, -0.28*barrelsize.x, d.x), 1.6)*(1.0 - smoothstep(barrelsize.y, 1.6*barrelsize.y, length(d.yz)));
         fragcolor.xyz += hot*vec3(1.15, 0.16 + 0.30*hot, 0.015 + 0.05*hot);
+    }
+    if(redeyes > 0.0)
+    {
+        vec3 eye = vec3(fragbindpos.x - 4.0, abs(fragbindpos.y) - 1.35, fragbindpos.z - 69.77); // see tools/zombie/textures.py
+        float dist = length(eye);
+        float halo = 1.0 - smoothstep(0.6, 2.0, dist);
+        fragcolor.xyz += redeyes*((1.0 - smoothstep(0.80, 0.90, dist))*vec3(1.5, 0.07, 0.03)*(0.35 + 1.6*texcolor.x) + halo*halo*vec3(0.22, 0.010, 0.005));
     }
     if(glow > 0.0)
     {

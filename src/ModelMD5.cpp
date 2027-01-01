@@ -316,6 +316,8 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_MATERIALS);
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_closeup);
     }
+    if(state && state->redeyes > 0.0f)
+        pass.shader->SetRedEyes(state->redeyes);
     pass.shader->SetSkeleton(m_skin.data(), m_num_joints);
     glBindVertexArray(m_vao);
 
@@ -367,6 +369,7 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         pass.shader->SetDirt(none.dirt);
     }
     pass.shader->SetBurnt(0.0f, 0.0f);
+    pass.shader->SetRedEyes(0.0f);
     pass.shader->SetBarrel(vec3_t::origin, 0.0f, 1.0f, 1.0f);
     pass.shader->SetMaterial(false, 1.0f, 0.0f);
 
