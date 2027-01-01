@@ -36,6 +36,7 @@ Controls
 - E: hold it next to a dead player to bring them back. You need a defibrillator for
   that, and 1.5 seconds without a zombie
 - Tab: scoreboard with the best multikill of the game, Esc: menu, F1: show or hide the list of the keys
+- F12: save a screenshot in the folder *screenshots*
 - 1: pistol, 2: MP5, 3: shotgun, 4: double shotgun, 5: rocket launcher,
   6: sniper rifle (goes through up to 10 zombies), 7: K98 (up to 4), 8: grenade launcher. You start
   with pistol and MP5, the others are somewhere in the level. The two rifles have a faint bullet trail. The double

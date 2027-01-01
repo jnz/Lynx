@@ -1,5 +1,6 @@
 build*/
 game/settings.cfg
+game/screenshots/
 .vs/
 .vscode/
 .cache/

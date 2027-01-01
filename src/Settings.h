@@ -66,7 +66,7 @@ public:
     static int         GetKey(const action_t action);
     static void        SetKey(const action_t action, const int key); // the key is taken away from other actions
     static void        ResetKeys();
-    static bool        IsReserved(const int key); // menu, console and quit
+    static bool        IsReserved(const int key); // menu, console, screenshot and quit
     static bool        IsBound(const int key); // is it used by an action?
     static const char* GetLabel(const action_t action);
     static std::string GetKeyName(const int key); // as printed on the keyboard, UTF-8

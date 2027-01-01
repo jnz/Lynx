@@ -188,6 +188,10 @@ void CNetGraph::Render(const CFont& font, const int width, const int height, con
             snprintf(text, sizeof(text), "Lag compensation %u ms", m_lag);
         print(white, text);
 
+        const vec3_t pos = world->GetLocalController()->GetOrigin();
+        snprintf(text, sizeof(text), "Position %.1f %.1f %.1f, view %.0f %.0f", pos.x, pos.y, pos.z, client->GetLon(), client->GetLat());
+        print(white, text);
+
         // The size of the last snapshots. Red: lost, yellow: late
         const float barwidth = std::max(2.0f, floorf(size/8.0f)), graphheight = 3.0f*size;
         const float left = right - NETSTATS_HISTORY*barwidth;

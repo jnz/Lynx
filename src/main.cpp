@@ -21,12 +21,15 @@
 #include "Settings.h"
 #include "GameZombie.h"
 #include "Files.h"
+#include "Screenshot.h"
 
 #define WINDOW_TITLE        "Lynx"
 #define SCREEN_WIDTH        (CLynx::cfg.GetVarAsInt("width", 800, true))
 #define SCREEN_HEIGHT       (CLynx::cfg.GetVarAsInt("height", 600, true))
 #define FULLSCREEN          (CLynx::cfg.GetVarAsInt("fullscreen", 0, true)) // 0 = no fullscreen, 1 = fullscreen
 #define SV_PORT             (CLynx::cfg.GetVarAsInt("port", 9999, true))
+
+static bool g_screenshot = false; // F12: save the next picture
 
 bool restartserver(CWorld** worldsv,
                    CServer** server,
@@ -322,6 +325,19 @@ int main(int argc, char** argv)
         g_console->Update(dt);
         g_console->Render(g_consolefont, g_width, g_height);
 
+        if(g_screenshot)
+        {
+            g_screenshot = false;
+            char note[96] = ""; // to find the place again
+            if(g_client && g_client->IsInGame() && g_worldcl)
+            {
+                const vec3_t pos = g_worldcl->GetLocalController()->GetOrigin();
+                snprintf(note, sizeof(note), "_at_%.1f_%.1f_%.1f_view_%.0f_%.0f", pos.x, pos.y, pos.z, g_client->GetLon(), g_client->GetLat());
+            }
+            const std::string path = CScreenshot::Take("screenshots", g_width, g_height, note);
+            g_console->Print(path.empty() ? "No screenshot, is the folder read-only?" : "Screenshot: " + path);
+        }
+
         // Draw GL buffer
         SDL_GL_SwapWindow(g_window);
 
@@ -336,6 +352,7 @@ int main(int argc, char** argv)
         updatetextinput();
     }
 
+    CScreenshot::Finish();
     shutdownall();
     g_console = NULL;
     consoleres.UnloadAllTextures();
@@ -431,6 +448,11 @@ void handleSDLevents()
             {
                 if(!event.key.repeat)
                     g_menu.SetKey(event.key.scancode);
+                break;
+            }
+            if(event.key.key == SDLK_F12) // everywhere, also in the menu
+            {
+                g_screenshot = g_screenshot || !event.key.repeat;
                 break;
             }
             // The key next to the 1, it depends on the keyboard: ^ or ~

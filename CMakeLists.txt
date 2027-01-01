@@ -151,6 +151,7 @@ add_library(lynxclient STATIC
     src/NetGraph.cpp
     src/NetStats.cpp
     src/Renderer.cpp
+    src/Screenshot.cpp
     src/WorldClient.cpp)
 target_link_libraries(lynxclient PUBLIC lynxcore)
 

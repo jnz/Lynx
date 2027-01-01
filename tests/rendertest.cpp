@@ -31,6 +31,7 @@
 #include "Mixer.h"
 #include "NetGraph.h"
 #include "Renderer.h"
+#include "Screenshot.h"
 #include "Server.h"
 #include "Settings.h"
 #include "Sound.h"
@@ -388,7 +389,7 @@ struct rendergame_t
     uint32_t drawtime = 0, pictures = 0;
 };
 
-static void TestGame()
+static void TestGame(const std::string& tmpdir)
 {
     CLynx::cfg.AddLine("rain 2"); // the renderer only loads it if it is on
     std::unique_ptr<rendergame_t> memory(new rendergame_t("urban/urban.lbsp"));
@@ -410,6 +411,21 @@ static void TestGame()
     game.Draw(5);
     const picture_t street = Look("street");
     CHECK(street.GetBrightness() > 0.01f); // there is a picture
+
+    // A screenshot has to be the same, and not upside down
+    const std::string file = CScreenshot::Take(tmpdir + "/shots", g_width, g_height, "_at_1.0_2.0_-3.0");
+    CHECK(file.find("_at_1.0_2.0_-3.0.png") != std::string::npos);
+    CScreenshot::Finish();
+    SDL_Surface* png = SDL_LoadPNG(file.c_str());
+    CHECK(png && png->w == g_width && png->h == g_height);
+    for(int i=0;png && i<1000;i++)
+    {
+        const int x = i*37 % g_width, y = i*53 % g_height;
+        const uint8_t* rgb = &street.rgb[3*((g_height - 1 - y)*g_width + x)];
+        uint8_t r, g, b;
+        CHECK(SDL_ReadSurfacePixel(png, x, y, &r, &g, &b, NULL) && r == rgb[0] && g == rgb[1] && b == rgb[2]);
+    }
+    SDL_DestroySurface(png);
 
     // The help, and the table with the players
     CRenderer::ToggleKeyHelp();
@@ -471,6 +487,7 @@ static void TestGame()
     }
 
     // A shower, and the light of a lightning
+    game.Run(5000); // the grenade of the last weapon is brighter than every lightning
     CLynx::cfg.AddLine("rain 2");
     game.Draw(3);
     const picture_t shower = Look("shower");
@@ -647,7 +664,7 @@ int main(int argc, char** argv)
         fprintf(stderr, "Test %s: %u ms\n", name, (unsigned)(CLynxSys::GetTicks() - start));
     };
     run("Menu", [&]() { TestMenu(tmpdir); });
-    run("Game", TestGame);
+    run("Game", [&]() { TestGame(tmpdir); });
     run("Death", TestDeath);
     run("Settings", TestSettings);
 

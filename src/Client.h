@@ -47,6 +47,9 @@ public:
     void AddCommand(const std::string& cmd) { m_consolecmds.push_back(cmd); } ///< for the server
     std::vector<std::string> TakeMessages(); ///< text from the server
 
+    float GetLon() const { return m_lon; } ///< view direction to the side, in degree
+    float GetLat() const { return m_lat; } ///< view direction up and down, in degree
+
 protected:
     /// A packet from the server, see net_msg_t
     void OnReceive(CStream* stream);
