@@ -118,6 +118,7 @@ private:
     /// The latest state of the HUD
     bool    m_hudvalid;
     int     m_health;
+    uint8_t m_pains; ///< see CClientHUD
     int     m_zoom;
     uint8_t m_weapon, m_hits, m_wavestate;
     uint16_t m_headshots;

@@ -95,6 +95,7 @@ public:
     /// Hits of the last moments. The angle is atan2(x, z) of the direction to the attacker
     struct hurt_t { float angle, time; }; ///< rad, and s that counts down from HURT_TIME
     hurt_t            hurtmarks[HURT_MARKS];
+    uint8_t           pains;              ///< counter: less health than before because of a hit, not because of painkillers
     float             hurttime;           ///< s, less health than before: counts down from HURT_FLASH_TIME
     float             hurtstrength;       ///< 0..1, how bad it was
     float             hurtkick;           ///< like hurtstrength, the renderer takes it for the view and sets it to 0

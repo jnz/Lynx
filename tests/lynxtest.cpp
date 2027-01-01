@@ -6101,11 +6101,11 @@ static void TestPainkillers()
     server.health--;
     server.faded++;
     send();
-    CHECK(client.hurttime == 0.0f && client.hurtkick == 0.0f);
+    CHECK(client.hurttime == 0.0f && client.hurtkick == 0.0f && client.pains == 0); // no red screen and no sound
     server.health -= 9;
     server.faded++; // at the same time
     send();
-    CHECK(client.hurttime > 0.0f && client.hurtstrength == 0.5f);
+    CHECK(client.hurttime > 0.0f && client.hurtstrength == 0.5f && client.pains == 1);
     server.AddPickup(ITEM_AMMO, WEAPON_MP5, 300);
     send();
     send(); // only once

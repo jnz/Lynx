@@ -38,6 +38,7 @@ CClientHUD::CClientHUD(void)
     m_defibmodel = NULL;
     for(hurt_t& mark : hurtmarks)
         mark.angle = mark.time = 0.0f;
+    pains = 0;
     hurttime = hurtstrength = hurtkick = 0.0f;
     healtime = supplytime = killtime = headrowtime = 0.0f;
     kills = 0;
@@ -246,6 +247,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const int lost = oldhealth - health - (uint8_t)(faded - oldfaded); // painkillers do not hurt
         if(m_known && lost > 0 && health > 0)
         {
+            pains++;
             hurtstrength = std::max(0.25f, std::min(lost/16.0f, 1.0f));
             hurttime = HURT_FLASH_TIME;
             hurtkick = std::max(hurtkick, hurtstrength);

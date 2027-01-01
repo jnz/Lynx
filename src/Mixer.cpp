@@ -35,6 +35,7 @@ CMixer::CMixer(CWorldClient* world)
     m_nextraincheck = 0.0f;
     m_hudvalid = false;
     m_health = m_zoom = 0;
+    m_pains = 0;
     m_weapon = m_hits = m_headshots = m_wavestate = 0;
 }
 
@@ -336,7 +337,7 @@ void CMixer::UpdateHUD()
             if(hud.downtime == 0) // otherwise the body does it, for everybody
                 Play("death.ogg", 0.9f);
         }
-        else if(hud.health < m_health)
+        else if(hud.pains != m_pains)
             Play(CLynx::GetRandNumInStr("pain%i.ogg", 4), 0.8f);
         if(hud.hits != m_hits)
             Play(hud.headshots != m_headshots ? "headshot.ogg" : "hit.ogg", 0.5f);
@@ -356,6 +357,7 @@ void CMixer::UpdateHUD()
     }
     m_hudvalid = hud.weapon != WEAPON_NONE; // the first one is only the start
     m_health = hud.health;
+    m_pains = hud.pains;
     m_zoom = hud.zoom;
     m_weapon = hud.weapon;
     m_hits = hud.hits;
