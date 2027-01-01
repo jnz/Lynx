@@ -3,6 +3,7 @@
 #include "Menu.h"
 #include "ResourceManager.h"
 #include "Font.h"
+#include "Shader.h"
 
 /// this struct is passed from the main control (main.cpp)
 /// to the menu, so that the menu can create a game, join
@@ -266,6 +267,10 @@ private:
 
     // constant resources
     menu_bitmap_t     m_menu_background_cube; ///< for default background
+    menu_bitmap_t     m_cubenormal, m_cubeorm; ///< its relief and roughness
+    CShader           m_crateshader;
+    unsigned int      m_cratevao;
+    bool              m_cratevisible; ///< in this frame. false: the game is behind the menu
     menu_bitmap_t     m_menu_background;
     menu_bitmap_t     m_menu_lynx;
     menu_bitmap_t     m_menu_bullet;

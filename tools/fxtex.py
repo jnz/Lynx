@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Makes some small pictures of the game: python3 tools/fxtex.py (needs numpy, Pillow)
 
-fx/blood.tga, fx/grime.png, fx/coals.png and fx/litter.png are calculated. The others are made of our CC0 materials
+fx/blood.tga, fx/grime.png, fx/coals.png and fx/litter.png are calculated, and the
+relief of the box behind the menu (from menu/cube.jpg). The others are made of our CC0 materials
 (game/baselynx/material/README.txt): the structure for surfaces without a normal
-map, the cube behind the menu and the textures of the level testlvl.
+map and the textures of the level testlvl.
 """
 import os
 import numpy as np
@@ -244,13 +245,32 @@ def litter():
     save(Image.fromarray(picture, 'RGB'), 'fx', 'litter.png')
 
 
+def crate():
+    """Relief, roughness and shadows in the gaps for the picture of the box"""
+    image = Image.open(os.path.join(GAME, 'menu', 'cube.jpg')).convert('L')
+
+    def blur(radius):
+        return np.asarray(image.filter(ImageFilter.GaussianBlur(radius)), float)/255
+    gray, wide = blur(0.7), blur(12)
+    paint = np.clip((0.33 - blur(5))*8, 0, 1)
+    gap = np.clip((0.16 - blur(1.2))*12, 0, 1)*np.clip((wide - 0.2)*6, 0, 1)
+    height = np.maximum(gray - wide, -0.35)*(1 - 0.5*paint) - 0.5*gap # the grain and the gaps, not the big paint
+    dy, dx = np.gradient(height)
+    normal = np.dstack([-dx*3.5, dy*3.5, np.ones_like(dx)])
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    save(Image.fromarray(((normal*0.5 + 0.5)*255).astype('uint8')), 'menu', 'cube_normal.jpg')
+    occlusion = np.clip(1 + 1.6*np.minimum(blur(3) - wide, 0), 0.25, 1)
+    roughness = np.clip(0.72 - 0.35*(gray - wide) - 0.22*paint, 0.3, 1)
+    save(Image.fromarray((np.dstack([occlusion, roughness, 0*gray])*255).astype('uint8')), 'menu', 'cube_orm.jpg')
+
+
 if __name__ == '__main__':
     blood()
     grime()
     coals()
     litter()
     save(material('dirty_concrete', 'normal', 512), 'texture', 'normal.jpg')
-    save(ImageOps.autocontrast(material('city_crate', 'color', 512).convert('L'), 1).convert('RGB'), 'menu', 'cube.jpg')
+    crate()
     save(material('damaged_plaster', 'color', 512), 'level', 'testlvl', 'paint.jpg')
     save(material('red_brick_03', 'color', 512), 'level', 'testlvl', 'wall.jpg')
     save(material('red_brick_03', 'normal', 512), 'level', 'testlvl', 'wall_bump.jpg')

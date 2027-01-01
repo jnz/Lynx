@@ -1,0 +1,48 @@
+#version 330 core
+
+// The box behind the menu: PBR, in the light of a flare on the floor and a bit of the night sky
+
+in vec2 fragtexcoord;
+in vec3 eyepos;
+in mat3 eyetbn;
+
+uniform sampler2D tex;       // only gray
+uniform sampler2D normalmap;
+uniform sampler2D ormmap;    // red: ambient occlusion, green: roughness, blue: metalness
+uniform vec3 lightpos;       // of the flare, in eye space
+uniform float glow;          // brightness of the flare
+
+out vec4 color;
+
+const float PI = 3.14159265;
+
+vec3 Light(vec3 albedo, vec3 n, vec3 v, vec3 l, float roughness, float metal)
+{
+    vec3 h = normalize(l + v);
+    float nl = max(dot(n, l), 0.0), nv = max(dot(n, v), 0.001), nh = max(dot(n, h), 0.0);
+    float a = roughness*roughness, k = (roughness + 1.0)*(roughness + 1.0)/8.0;
+    float d = nh*nh*(a*a - 1.0) + 1.0;
+    float ggx = a*a/(PI*d*d) / (4.0*(nl*(1.0 - k) + k)*(nv*(1.0 - k) + k));
+    vec3 f0 = mix(vec3(0.04), albedo, metal);
+    vec3 fresnel = f0 + (1.0 - f0)*pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    return ((1.0 - fresnel)*(1.0 - metal)*albedo/PI + fresnel*ggx)*nl;
+}
+
+void main()
+{
+    float gray = pow(texture(tex, fragtexcoord).r, 2.2);
+    vec3 orm = texture(ormmap, fragtexcoord).rgb;
+    vec3 albedo = gray*mix(vec3(0.62, 0.40, 0.25), vec3(0.86, 0.68, 0.48), gray); // wood
+    vec3 n = normalize(eyetbn*(texture(normalmap, fragtexcoord).rgb*2.0 - 1.0));
+    vec3 v = normalize(-eyepos);
+
+    vec3 toflare = lightpos - eyepos;
+    float dist = dot(toflare, toflare);
+    vec3 light = vec3(6.0, 0.62, 0.30)*glow/(0.25 + dist) * Light(albedo, n, v, normalize(toflare), orm.g, orm.b);
+    light += vec3(0.45, 0.60, 0.85) * Light(albedo, n, v, normalize(vec3(0.7, 0.8, 0.35)), orm.g, orm.b); // moon
+    light += albedo*orm.r*vec3(0.010, 0.012, 0.018);
+    light *= mix(1.0, orm.r, 0.6);
+
+    light = light*(2.51*light + 0.03)/(light*(2.43*light + 0.59) + 0.14); // like in tonemapfshader.txt
+    color = vec4(pow(clamp(light, 0.0, 1.0), vec3(1.0/2.2)), 1.0);
+}

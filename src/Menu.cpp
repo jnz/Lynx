@@ -50,8 +50,6 @@ enum
 };
 
 //----------------------------------------------------------------------
-static void AddCube();
-//----------------------------------------------------------------------
 
 CMenu::CMenu(void)
 {
@@ -65,6 +63,8 @@ CMenu::CMenu(void)
     m_level = 0;
     m_waitkey = false;
     m_animation = 0.0f;
+    m_cratevisible = false;
+    m_cratevao = 0;
 }
 
 void CMenu::FindLevels()
@@ -216,9 +216,10 @@ void CMenu::Update(const float dt, const uint32_t ticks)
 
     m_animation += dt * 25.0f; // magic menu animation speed in deg per sec.
     RenderGL();
+    m_cratevisible = false;
 }
 
-static const vec3_t g_textcolor(0.88f, 0.88f, 0.88f), g_activecolor(1.0f, 0.22f, 0.14f); // the background is black
+static const vec3_t g_textcolor(0.88f, 0.88f, 0.88f), g_activecolor(1.0f, 0.82f, 0.25f); // the background is black and red
 
 void CMenu::DrawLabel(const menu_item_t& item) const
 {
@@ -228,20 +229,28 @@ void CMenu::DrawLabel(const menu_item_t& item) const
 
 void CMenu::DrawMenu() const
 {
-    // Draw background
-    DrawRect(m_menu_background.texture,
-             0, 0,
-             (float)m_phy_width,
-             (float)m_phy_height);
+    // Darker, if the game is behind the menu
+    if(!m_cratevisible)
+        DrawRect(m_menu_background.texture,
+                 0, 0,
+                 (float)m_phy_width,
+                 (float)m_phy_height);
 
-    // Draw lynx logo
+    // Draw lynx logo. This is the name of the engine, the game has none
     DrawRectVirtual(m_menu_lynx, 10.0f, 10.0f);
 
-    if(m_cur_menu == MENU_MAIN) // the version
+    if(m_cur_menu == MENU_MAIN) // on the other pages is no space for it
     {
+        const std::string engine = "ENGINE"; // as wide as the logo
+        const float left = 37.0f, right = 468.0f, size = 40.0f;
+        const float gap = (right - left - m_font.GetWidth(engine, size))/(engine.length() - 1);
+        for(size_t i=0;i<engine.length();i++)
+            DrawFontVirtual(engine.substr(i, 1), left + m_font.GetWidth(engine.substr(0, i), size) + i*gap, 177.0f, size, g_textcolor, false);
+
+        // The version
         const std::string build = std::string("#") + LYNX_BUILD;
-        const float size = std::max(14.0f, floorf(m_phy_height/42.0f));
-        m_font.DrawGL(m_phy_width - m_font.GetWidth(build, size) - 0.7f*size, m_phy_height - 1.6f*size, size, build, g_textcolor, 0.8f);
+        const float buildsize = std::max(14.0f, floorf(m_phy_height/42.0f));
+        m_font.DrawGL(m_phy_width - m_font.GetWidth(build, buildsize) - 0.7f*buildsize, m_phy_height - 1.6f*buildsize, buildsize, build, g_textcolor, 0.8f);
     }
 
     int i;
@@ -334,6 +343,10 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
 
     // loading resources -------------------
     error += LoadMenuBitmap("cube.jpg"            , &m_menu_background_cube);
+    error += LoadMenuBitmap("cube_normal.jpg"     , &m_cubenormal);
+    error += LoadMenuBitmap("cube_orm.jpg"        , &m_cubeorm);
+    error += !m_crateshader.Load("cratevshader.txt", "cratefshader.txt");
+    glGenVertexArrays(1, &m_cratevao);
     error += LoadMenuBitmap("background.tga"      , &m_menu_background);
     error += LoadMenuBitmap("lynx.tga"            , &m_menu_lynx);
     error += LoadMenuBitmap("bullet.tga"          , &m_menu_bullet);
@@ -543,6 +556,10 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
 void CMenu::Unload()
 {
     m_menus.clear();
+    m_crateshader.Unload();
+    if(m_cratevao)
+        glDeleteVertexArrays(1, &m_cratevao);
+    m_cratevao = 0;
     SAFE_RELEASE(m_resman);
 }
 
@@ -568,9 +585,25 @@ void CMenu::DrawDefaultBackground()
     translation.SetTranslation(0.8f, 0.0f, -1.8f);
     rotation.SetRotationY(m_animation);
 
-    CDraw::SetMatrix(projection * translation * rotation);
-    AddCube();
-    CDraw::Flush(m_menu_background_cube.texture);
+    // Whole numbers: nothing jumps after 360 degree
+    const float t = m_animation*lynxmath::DEGTORAD;
+    const float flicker = 1.0f + 0.10f*sinf(97.0f*t) + 0.07f*sinf(151.0f*t + 1.0f) + 0.05f*sinf(41.0f*t);
+    m_crateshader.Bind();
+    m_crateshader.SetProjection(projection);
+    m_crateshader.SetModelView(translation * rotation);
+    m_crateshader.SetLightPos(vec3_t(0.1f + 0.02f*sinf(67.0f*t), -0.95f, -0.3f));
+    m_crateshader.SetGlow(m_cur_menu == MENU_MAIN ? flicker : 0.3f*flicker); // small text on the other pages
+    const std::pair<int, unsigned int> textures[] = { { SHADER_TEXUNIT_NORMAL, m_cubenormal.texture },
+        { SHADER_TEXUNIT_ORM, m_cubeorm.texture }, { SHADER_TEXUNIT_DIFFUSE, m_menu_background_cube.texture } };
+    for(const auto& texture : textures) // SHADER_TEXUNIT_DIFFUSE has to stay active
+    {
+        glActiveTexture(GL_TEXTURE0 + texture.first);
+        glBindTexture(GL_TEXTURE_2D, texture.second);
+    }
+    glBindVertexArray(m_cratevao);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+    glBindVertexArray(0);
+    m_cratevisible = true;
 }
 
 void CMenu::RenderGL() const
@@ -952,58 +985,4 @@ void CMenu::KeyEsc()
 
     PlayMenuSound("back.ogg");
     OpenMenu(menu.parent);
-}
-
-static void AddCube() // this is handy sometimes
-{
-    // u, v, x, y, z
-    static const float vertices[6][4][5] = {
-        { // Front face
-            {  0.0f,  0.0f, -1.0f, -1.0f,  1.0f },
-            {  1.0f,  0.0f,  1.0f, -1.0f,  1.0f },
-            {  1.0f,  1.0f,  1.0f,  1.0f,  1.0f },
-            {  0.0f,  1.0f, -1.0f,  1.0f,  1.0f },
-        },
-        { // Back face
-            {  1.0f,  0.0f, -1.0f, -1.0f, -1.0f },
-            {  1.0f,  1.0f, -1.0f,  1.0f, -1.0f },
-            {  0.0f,  1.0f,  1.0f,  1.0f, -1.0f },
-            {  0.0f,  0.0f,  1.0f, -1.0f, -1.0f },
-        },
-        { // Top face
-            {  0.0f,  1.0f, -1.0f,  1.0f, -1.0f },
-            {  0.0f,  0.0f, -1.0f,  1.0f,  1.0f },
-            {  1.0f,  0.0f,  1.0f,  1.0f,  1.0f },
-            {  1.0f,  1.0f,  1.0f,  1.0f, -1.0f },
-        },
-        { // Bottom face
-            {  1.0f,  1.0f, -1.0f, -1.0f, -1.0f },
-            {  0.0f,  1.0f,  1.0f, -1.0f, -1.0f },
-            {  0.0f,  0.0f,  1.0f, -1.0f,  1.0f },
-            {  1.0f,  0.0f, -1.0f, -1.0f,  1.0f },
-        },
-        { // Right face
-            {  1.0f,  0.0f,  1.0f, -1.0f, -1.0f },
-            {  1.0f,  1.0f,  1.0f,  1.0f, -1.0f },
-            {  0.0f,  1.0f,  1.0f,  1.0f,  1.0f },
-            {  0.0f,  0.0f,  1.0f, -1.0f,  1.0f },
-        },
-        { // Left face
-            {  0.0f,  0.0f, -1.0f, -1.0f, -1.0f },
-            {  1.0f,  0.0f, -1.0f, -1.0f,  1.0f },
-            {  1.0f,  1.0f, -1.0f,  1.0f,  1.0f },
-            {  0.0f,  1.0f, -1.0f,  1.0f, -1.0f },
-        },
-    };
-
-    for(int i=0;i<6;i++)
-    {
-        draw_vertex_t quad[4];
-        for(int j=0;j<4;j++)
-        {
-            const float* v = vertices[i][j];
-            quad[j] = { vec3_t(v[2], v[3], v[4]), v[0], v[1], {1,1,1,1} };
-        }
-        CDraw::AddQuad(quad);
-    }
 }
