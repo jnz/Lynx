@@ -104,12 +104,12 @@ bool CGameLogic::ClientClimb(CObj* obj, const vec3_t& look, const vec3_t& side,
         trace.start = pos;
         trace.dir = ladder->dir*(2.0f*radius + 1.0f);
         trace.radius = radius*0.9f;
-        GetWorld()->GetBSP()->TraceSphere(&trace);
+        GetWorld()->GetBSP()->TraceBody(&trace);
         if(trace.f >= 1.0f)
         {
             trace.start += trace.dir;
             trace.dir = vec3_t(0.0f, -6.0f, 0.0f);
-            GetWorld()->GetBSP()->TraceSphere(&trace);
+            GetWorld()->GetBSP()->TraceBody(&trace);
             if(trace.f >= 1.0f)
             {
                 climb = 0.0f;

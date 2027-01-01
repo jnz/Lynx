@@ -716,7 +716,7 @@ static void TestPhysics()
         monster.SetRadius(2.83f);
         monster.SetOrigin(spawn);
         world.FindFreePosition(&monster);
-        CHECK(!world.GetBSP()->IsSphereStuck(monster.GetOrigin(), monster.GetRadius()));
+        CHECK(!world.GetBSP()->IsBodyStuck(monster.GetOrigin(), monster.GetRadius()));
 
         // standing on the ground
         CObj player(&world);
@@ -829,9 +829,15 @@ static void TestCollision(const std::string& tmpdir)
         {
             player.SetVel(vec3_t(14.0f, player.GetVel().y, -14.0f));
             world.ObjMove(&player, 0.01f);
-            CHECK(player.GetOrigin().z > z0 + radius);
+            CHECK(player.GetOrigin().z > z0 + BODY_WIDTH);
         }
         CHECK(fabsf(player.GetOrigin().x - startx - 14.0f) < 1.0f);
+
+        CHECK(player.GetOrigin().z < z0 + BODY_WIDTH + 0.1f); // a body is not as wide as it is high
+        const vec3_t wall(center.x + offset.x, radius + 0.02f, z0);
+        CHECK(!world.GetBSP()->IsBodyStuck(wall + vec3_t(0.0f, 0.0f, BODY_WIDTH + 0.02f), radius));
+        CHECK(world.GetBSP()->IsBodyStuck(wall + vec3_t(0.0f, 0.0f, BODY_WIDTH - 0.05f), radius));
+        CHECK(world.GetBSP()->IsBodyStuck(wall + vec3_t(0.0f, -0.07f, 5.0f), radius));
 
         // pushed into the floor: has to come out on the right side
         player.SetOrigin(center + offset + vec3_t(0.0f, radius - 0.01f*i, 0.0f));
@@ -3852,7 +3858,7 @@ static void TestNavGrid()
         int reachable = 0, arrived = 0;
         for(int i=0;i<nav.GetNodeCount();i+=37)
         {
-            CHECK(!world.GetBSP()->IsSphereStuck(nav.GetNodePos(i), 2.0f));
+            CHECK(!world.GetBSP()->IsBodyStuck(nav.GetNodePos(i), 2.0f));
             if(nav.GetNodeDistance(i) < 0.0f)
                 continue;
             reachable++;
@@ -4480,7 +4486,7 @@ static void TestZombieSizes()
         CHECK(killed == (i == 2) && zombie->IsStaggered(g.world.GetLeveltime()) == (i == 1));
         g.Run(0.4f);
         way[i] = (zombie->GetOrigin() - start)*vec3_t::xAxis;
-        CHECK(!g.world.GetBSP()->IsSphereStuck(zombie->GetOrigin(), 0.9f*zombie->GetRadius()));
+        CHECK(!g.world.GetBSP()->IsBodyStuck(zombie->GetOrigin(), 0.9f*zombie->GetRadius()));
         g.world.DelObj(zombie->GetID());
         g.Run(0.021f);
     }

@@ -171,13 +171,13 @@ bool CWorld::StepUp(const vec3_t& start, const vec3_t& vel, const float radius, 
     trace.radius = radius;
     trace.start = start;
     trace.dir = vec3_t(0.0f, STEP_HEIGHT, 0.0f);
-    GetBSP()->TraceSphere(&trace);
+    GetBSP()->TraceBody(&trace);
     vec3_t pos = start + trace.dir*std::min(trace.f, 1.0f)*F_SCALE;
 
     // The way can be blocked by a wall next to the stairs, so slide along it
     trace.start = pos;
     trace.dir = way;
-    GetBSP()->TraceSphere(&trace);
+    GetBSP()->TraceBody(&trace);
     pos += trace.dir*std::min(trace.f, 1.0f)*F_SCALE;
     if(trace.f < 1.0f)
     {
@@ -188,7 +188,7 @@ bool CWorld::StepUp(const vec3_t& start, const vec3_t& vel, const float radius, 
         wall.Normalize();
         trace.start = pos;
         trace.dir = rest - wall*(rest*wall)*OVERCLIP;
-        GetBSP()->TraceSphere(&trace);
+        GetBSP()->TraceBody(&trace);
         pos += trace.dir*std::min(trace.f, 1.0f)*F_SCALE;
     }
 
@@ -203,7 +203,7 @@ bool CWorld::StepUp(const vec3_t& start, const vec3_t& vel, const float radius, 
     const float up = pos.y - start.y;
     trace.start = pos;
     trace.dir = vec3_t(0.0f, -up, 0.0f);
-    GetBSP()->TraceSphere(&trace);
+    GetBSP()->TraceBody(&trace);
     if(trace.f >= 1.0f || trace.f < 0.0f) // nothing to stand on
         return false;
     pos += trace.dir*trace.f*F_SCALE;
@@ -214,7 +214,8 @@ bool CWorld::StepUp(const vec3_t& start, const vec3_t& vel, const float radius, 
         // is this a steep slope? And is it low enough?
         vec3_t behind(-trace.p.m_n.x, 0.0f, -trace.p.m_n.z);
         behind.Normalize();
-        const vec3_t contact = pos - trace.p.m_n*radius;
+        const float width = std::min(radius, BODY_WIDTH); // the lower end of the body
+        const vec3_t contact = pos - vec3_t(0.0f, radius - width, 0.0f) - trace.p.m_n*width;
         bsp_sphere_trace_t probe;
         probe.radius = 0.05f;
         probe.start = contact + behind*0.15f + vec3_t(0.0f, 0.3f, 0.0f);
@@ -227,7 +228,7 @@ bool CWorld::StepUp(const vec3_t& start, const vec3_t& vel, const float radius, 
             return false;
     }
 
-    if(GetBSP()->IsSphereStuck(pos, radius))
+    if(GetBSP()->IsBodyStuck(pos, radius))
         return false;
     *result = pos;
     return true;
@@ -284,7 +285,7 @@ void CWorld::ObjMove(CObj* obj, const float dt) const
         // See, if we can move along this path:
         trace.start = pos;
         trace.dir = time_left*vel;
-        GetBSP()->TraceSphere(&trace);
+        GetBSP()->TraceBody(&trace);
         f = trace.f;
         if(f > 1.0f)
             f = 1.0f;
@@ -419,7 +420,7 @@ void CWorld::ObjMove(CObj* obj, const float dt) const
         wallhit = false;
     }
 
-    if(GetBSP()->IsSphereStuck(pos, obj->GetRadius()))
+    if(GetBSP()->IsBodyStuck(pos, obj->GetRadius()))
     {
         // OK something went wrong with our movement
         obj->SetOrigin(pos);
@@ -441,7 +442,7 @@ void CWorld::ObjMove(CObj* obj, const float dt) const
     {
         trace.start = pos;
         trace.dir = vec3_t(0.0f, -GROUND_DIST, 0.0f);
-        GetBSP()->TraceSphere(&trace);
+        GetBSP()->TraceBody(&trace);
         groundhit = trace.f < 1.0f && trace.p.m_n.y > 0.7f;
     }
 
@@ -462,7 +463,7 @@ void CWorld::FindFreePosition(CObj* obj) const
     for(int i=0; i<=10; i++)
     {
         const vec3_t offset(0.0f, 0.1f*i*radius, 0.0f);
-        if(GetBSP()->IsSphereStuck(start + offset, radius))
+        if(GetBSP()->IsBodyStuck(start + offset, radius))
             continue;
 
         // don't jump through the ceiling
@@ -471,7 +472,7 @@ void CWorld::FindFreePosition(CObj* obj) const
         trace.dir = offset;
         trace.radius = 0.01f;
         if(i > 0)
-            GetBSP()->TraceSphere(&trace);
+            GetBSP()->TraceBody(&trace);
         if(i == 0 || trace.f >= 1.0f)
             obj->SetOrigin(start + offset);
         return;
@@ -501,7 +502,7 @@ bool CWorld::TryUnstuck(CObj* obj) const
     vec3_t push;
     for(i=0; i<16; i++)
     {
-        if(!GetBSP()->GetPenetration(pos, radius, &push))
+        if(!GetBSP()->GetBodyPenetration(pos, radius, &push))
         {
             obj->SetOrigin(pos);
             return true;
@@ -516,7 +517,7 @@ bool CWorld::TryUnstuck(CObj* obj) const
         for(i=0;i<offset_table_size;i++)
         {
             const vec3_t try_pos = obj->GetOrigin() + j * radius_scale * offset_table[i];
-            if(!GetBSP()->IsSphereStuck(try_pos, radius))
+            if(!GetBSP()->IsBodyStuck(try_pos, radius))
             {
                 obj->SetOrigin(try_pos);
                 return true;

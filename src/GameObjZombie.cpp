@@ -479,7 +479,7 @@ vec3_t CGameObjZombie::GetWayTo(const CGameObj* target)
     floor.radius = target->GetRadius()*0.95f;
     floor.f = 1.0f;
     if(ladder)
-        GetWorld()->GetBSP()->TraceSphere(&floor);
+        GetWorld()->GetBSP()->TraceBody(&floor);
     if(ladder && floor.f >= 1.0f && goal.y - GetOrigin().y > 4.0f && ladderdist < 8.0f)
     {
         if(ladderdist < 1.5f && GetWorld()->IsVisible(GetOrigin(), goal))

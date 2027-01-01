@@ -165,7 +165,7 @@ float CMoveCheck::GetFloorDist(const CWorld* world, const vec3_t& pos, const flo
     trace.start = pos;
     trace.dir = vec3_t(0.0f, -maxdist, 0.0f);
     trace.radius = radius;
-    world->GetBSP()->TraceSphere(&trace);
+    world->GetBSP()->TraceBody(&trace);
     if(trace.f >= 1.0f || trace.p.m_n.y < 0.1f) // you can climb a steep slope, but not a wall
         return 2.0f*maxdist;
     return std::max(0.0f, trace.f)*maxdist;

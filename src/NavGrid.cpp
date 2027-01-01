@@ -81,17 +81,17 @@ bool CNavGrid::WalkStep(const CWorld* world, const float radius, const vec3_t& f
     trace.radius = radius;
     trace.start = from;
     trace.dir = vec3_t(0.0f, step, 0.0f);
-    world->GetBSP()->TraceSphere(&trace);
+    world->GetBSP()->TraceBody(&trace);
     trace.start += trace.dir*std::min(trace.f, 1.0f);
 
     trace.dir = vec3_t(to.x - from.x, 0.0f, to.z - from.z);
-    world->GetBSP()->TraceSphere(&trace);
+    world->GetBSP()->TraceBody(&trace);
     if(trace.f < 1.0f)
         return false;
     trace.start += trace.dir;
 
     trace.dir = vec3_t(0.0f, -step - NAV_DROP, 0.0f);
-    world->GetBSP()->TraceSphere(&trace);
+    world->GetBSP()->TraceBody(&trace);
     if(trace.f >= 1.0f || trace.p.m_n.y < 0.5f) // no floor, or too steep
         return false;
     *result = trace.start + trace.dir*trace.f;
@@ -159,10 +159,10 @@ bool CNavGrid::AddLadder(const CWorld* world, const float radius, const ladder_t
     for(const float offset : { 0.0f, 0.8f, -0.8f, 1.6f, -1.6f })
     {
         trace.start = center + side*offset + ladder.dir*(ladder.GetDist(center) - radius - 0.15f);
-        if(bsp->IsSphereStuck(trace.start, radius))
+        if(bsp->IsBodyStuck(trace.start, radius))
             continue;
         trace.dir = vec3_t(0.0f, ladder.min.y - trace.start.y - 6.0f, 0.0f);
-        bsp->TraceSphere(&trace);
+        bsp->TraceBody(&trace);
         if(trace.f >= 1.0f)
             continue;
         ladderway_t way;
@@ -180,7 +180,7 @@ bool CNavGrid::AddLadder(const CWorld* world, const float radius, const ladder_t
         {
             trace.start = way.takeoff;
             trace.dir = vec3_t(0.0f, ladder.max.y + radius + above - way.takeoff.y, 0.0f);
-            bsp->TraceSphere(&trace);
+            bsp->TraceBody(&trace);
             if(trace.f < 1.0f)
                 break;
             // The roof is behind the ladder or next to it
@@ -191,12 +191,12 @@ bool CNavGrid::AddLadder(const CWorld* world, const float radius, const ladder_t
                 {
                     trace.start = top;
                     trace.dir = dir*dist;
-                    bsp->TraceSphere(&trace);
+                    bsp->TraceBody(&trace);
                     if(trace.f < 1.0f)
                         break;
                     trace.start += trace.dir;
                     trace.dir = vec3_t(0.0f, -6.0f, 0.0f);
-                    bsp->TraceSphere(&trace);
+                    bsp->TraceBody(&trace);
                     if(trace.f >= 1.0f || trace.p.m_n.y < 0.7f)
                         continue;
                     way.landing = trace.start + trace.dir*trace.f;
@@ -229,9 +229,9 @@ void CNavGrid::Build(const CWorld* world, const float radius)
         trace.start = world->GetBSP()->GetSpawnPoint(i).point;
         trace.dir = vec3_t(0.0f, -200.0f, 0.0f);
         trace.radius = radius;
-        for(int j=0;j<20 && world->GetBSP()->IsSphereStuck(trace.start, radius);j++)
+        for(int j=0;j<20 && world->GetBSP()->IsBodyStuck(trace.start, radius);j++)
             trace.start.y += 0.2f;
-        world->GetBSP()->TraceSphere(&trace);
+        world->GetBSP()->TraceBody(&trace);
         if(trace.f >= 1.0f)
             continue;
         const vec3_t floor = trace.start + trace.dir*trace.f;

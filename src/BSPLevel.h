@@ -13,6 +13,8 @@ struct CFrustum;
 
 /// Moves a sphere through the level, see CBSPLevel::TraceSphere.
 /// start, dir and radius are the input, the rest is the result.
+#define BODY_WIDTH  (1.4f) ///< radius of a body (1.2 m wide), see CBSPLevel::TraceBody
+
 struct bsp_sphere_trace_t
 {
     vec3_t  start; ///< start point
@@ -146,6 +148,13 @@ public:
     /// Same as IsSphereStuck, but push is the shortest way out of the triangle
     /// that is the deepest one inside of the sphere.
     bool        GetPenetration(const vec3_t& position, const float radius, vec3_t* push) const;
+
+    /// The same for the body of a player or a zombie. It is thinner than a sphere: two small
+    /// spheres, one above the other. radius: half of the height, see CObj::GetRadius.
+    /// Everything that is smaller than BODY_WIDTH is a normal sphere
+    void        TraceBody(bsp_sphere_trace_t* trace) const;
+    bool        IsBodyStuck(const vec3_t& position, const float radius) const;
+    bool        GetBodyPenetration(const vec3_t& position, const float radius, vec3_t* push) const;
 
     /// Ladder next to an object, or NULL. maxdist: between the object and the ladder
     const ladder_t* FindLadder(const vec3_t& pos, const float radius, const float maxdist) const;

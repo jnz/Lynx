@@ -1119,6 +1119,39 @@ void CBSPLevel::TraceSphere(bsp_sphere_trace_t* trace) const
         trace->f = 0.0f;
 }
 
+void CBSPLevel::TraceBody(bsp_sphere_trace_t* trace) const
+{
+    const vec3_t offset(0.0f, std::max(trace->radius - BODY_WIDTH, 0.0f), 0.0f);
+    bsp_sphere_trace_t lower = *trace;
+    lower.radius = std::min(trace->radius, BODY_WIDTH);
+    lower.start = trace->start - offset;
+    TraceSphere(&lower);
+    if(offset.y > 0.0f)
+    {
+        bsp_sphere_trace_t upper = lower;
+        upper.start = trace->start + offset;
+        TraceSphere(&upper);
+        if(upper.f < lower.f)
+            lower = upper;
+    }
+    trace->f = lower.f;
+    trace->p = lower.p;
+    trace->sky = lower.sky;
+}
+
+bool CBSPLevel::IsBodyStuck(const vec3_t& position, const float radius) const
+{
+    return GetBodyPenetration(position, radius, NULL);
+}
+
+bool CBSPLevel::GetBodyPenetration(const vec3_t& position, const float radius, vec3_t* push) const
+{
+    const vec3_t offset(0.0f, std::max(radius - BODY_WIDTH, 0.0f), 0.0f);
+    const float width = std::min(radius, BODY_WIDTH);
+    return GetPenetration(position - offset, width, push) ||
+           (offset.y > 0.0f && GetPenetration(position + offset, width, push));
+}
+
 bool CBSPLevel::FindExit(const vec3_t& hit, const vec3_t& hitnormal, const vec3_t& dir,
                          const float maxdepth, vec3_t* exit, vec3_t* normal) const
 {
