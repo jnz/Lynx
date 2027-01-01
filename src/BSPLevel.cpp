@@ -581,20 +581,29 @@ void CBSPLevel::AddChunks(bsp_texture_batch_t* batch)
 }
 
 // Draws the visible part of some chunks. Neighbors are drawn with one call
-static void DrawChunks(const bsp_chunk_t* chunk, const uint32_t count, const CFrustum* frustum)
+static void DrawChunks(const bsp_chunk_t* chunk, const uint32_t count, const CFrustum* frustum, level_stats_t* stats)
 {
     uint32_t start = 0, size = 0;
     for(uint32_t i=0;i<=count;i++)
     {
         if(i < count && frustum && !frustum->TestSphere(chunk[i].center, chunk[i].radius))
             continue;
+        if(i < count && stats)
+        {
+            stats->chunks++;
+            stats->triangles += chunk[i].count/3;
+        }
         if(i < count && size > 0 && chunk[i].start == start + size)
         {
             size += chunk[i].count;
             continue;
         }
         if(size > 0)
+        {
             glDrawElements(GL_TRIANGLES, size, MY_GL_VERTEXINDEX_TYPE, BUFFER_OFFSET(start * sizeof(vertexindex_t)));
+            if(stats)
+                stats->calls++;
+        }
         if(i < count)
         {
             start = chunk[i].start;
@@ -857,7 +866,7 @@ void CBSPLevel::RenderGL(const render_pass_t& pass, const matrix_t& modelview, c
         glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DIFFUSE);
         glBindTexture(GL_TEXTURE_2D, m_texturebatch[i].texid);
 
-        DrawChunks(&m_chunks[first], m_texturebatch[i].chunkcount, &frustum);
+        DrawChunks(&m_chunks[first], m_texturebatch[i].chunkcount, &frustum, pass.stats);
     }
     pass.shader->SetMaterial(false, 1.0f, 0.0f); // the models are using the same shader
 
@@ -879,7 +888,7 @@ void CBSPLevel::RenderDepth(const render_pass_t& pass, const matrix_t& modelview
         for(;i<m_texturebatch.size() && m_texturebatch[i].shadow;i++)
             count += m_texturebatch[i].chunkcount;
         if(count > 0)
-            DrawChunks(&m_chunks[first], count, frustum);
+            DrawChunks(&m_chunks[first], count, frustum, pass.stats);
         else
             i++;
     }

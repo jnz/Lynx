@@ -4,11 +4,13 @@
 
 class CClient;
 class CFont;
+class CRenderer;
 class CWorldClient;
 
 // Upper right corner of the screen. Console variables:
 //   showfps 1:  frames per second, the slowest frames, memory of the graphics card
 //   netgraph 1: state of the network connection, and the frames per second
+//   netgraph 2: also the player, the objects and the renderer
 class CNetGraph
 {
 public:
@@ -16,8 +18,9 @@ public:
     // Has to be called every frame. client and world can be NULL
     // playing: the last frame was part of the game, and not of the menu or the loading of a level
     void Update(const uint32_t ticks, const bool playing, const CClient* client, CWorldClient* world);
-    // client can be NULL. The matrix of CDraw is changed
-    void Render(const CFont& font, const int width, const int height, const CClient* client, CWorldClient* world) const;
+    // client and renderer can be NULL. The matrix of CDraw is changed
+    void Render(const CFont& font, const int width, const int height, const CClient* client, CWorldClient* world,
+                const CRenderer* renderer) const;
     int  GetFPS() const { return m_fps; }
     // The longest frame in ms, 0 = unknown
     uint32_t GetWorst() const { return m_worst; } // since the start of the level

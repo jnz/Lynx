@@ -614,12 +614,14 @@ static void TestSettings()
     CConsole console({ []() {}, [](const std::string&) { return true; },
                        [](const std::string&, const std::string&) { return std::string(); }, []() { return false; } });
     CNetGraph graph;
-    CLynx::cfg.AddLine("netgraph 1");
+    CLynx::cfg.AddLine("netgraph 2");
     CLynx::cfg.AddLine("showfps 1");
     for(int i=0;i<3;i++)
         graph.Update(CLynxSys::GetTicks(), true, &game.client, &game.worldcl);
     glDisable(GL_DEPTH_TEST);
-    graph.Render(font, g_width, g_height, &game.client, &game.worldcl);
+    graph.Render(font, g_width, g_height, &game.client, &game.worldcl, &game.renderer);
+    const render_stats_t& stats = game.renderer.GetStats();
+    CHECK(stats.level.triangles > 0 && stats.level.chunks > 0 && stats.level.chunks <= game.worldcl.GetBSP()->GetChunkCount());
     const picture_t statistics = Look("statistics");
     CHECK(statistics.GetDifference(before) > 0.005f);
     console.Toggle();

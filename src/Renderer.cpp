@@ -1,4 +1,5 @@
 #include <GL/glew.h>
+#include <SDL3/SDL_timer.h>
 #include "lynx.h"
 #include "Renderer.h"
 #include "lynxsys.h"
@@ -691,6 +692,7 @@ matrix_t CRenderer::PrepareSpotShadowMap(const vec3_t& lightpos, const quaternio
 
     render_pass_t pass;
     pass.shader = &m_shaderdepth;
+    pass.stats = &m_stats.shadows;
     m_shaderdepth.Bind();
     m_shaderdepth.SetProjection(projection);
 
@@ -828,6 +830,7 @@ void CRenderer::DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
 
     render_pass_t pass;
     pass.shader = &m_shaderdepth;
+    pass.stats = &m_stats.shadows;
 
     matrix_t projection;
     projection.Perspective(90.0f, 1.0f, DYNLIGHT_NEAR, light.radius);
@@ -1011,6 +1014,8 @@ matrix_t CRenderer::GetAimMatrix(const CModelMD5* model, const sight_t& sight, c
 // gets called every frame to draw the scene
 void CRenderer::Update(const float dt, const uint32_t ticks)
 {
+    const uint64_t starttime = SDL_GetTicksNS();
+    m_stats = render_stats_t();
     CObj* obj, *localctrl;
     int localctrlid;
     OBJITER iter;
@@ -1119,6 +1124,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     dynlight_t dynlights[MAX_DYNLIGHTS];
     const int dynlightcount = world->GetBSP()->IsLoaded() ?
                               FindDynLights(frustum, campos, world, dynlights) : 0;
+    m_stats.lights = dynlightcount;
     if(dynlightcount > 0)
     {
         glViewport(0, 0, DYNSHADOW_SIZE, DYNSHADOW_SIZE);
@@ -1135,7 +1141,10 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             dynshadow_t& state = m_dynshadowstate[i];
             if(objects || state.objects || !state.valid || state.world != world->GetBSP()->GetTriangleData() ||
                !(state.light.pos == dynlights[i].pos) || state.light.radius != dynlights[i].radius)
+            {
                 DrawDynShadowMap(dynlights[i], m_dynshadow[i], world, localctrlid);
+                m_stats.shadowmaps++;
+            }
             state.light = dynlights[i];
             state.objects = objects;
             state.valid = true;
@@ -1187,6 +1196,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     render_pass_t pass;
     pass.shader = &m_shader;
     pass.shadersky = &m_shadersky;
+    pass.stats = &m_stats.level;
 
     const int fogsteps = m_post.IsActive() && levellights.active && levellights.fogdensity > 0.0f ? m_fogsteps : 0;
     m_shadersky.Bind();
@@ -1506,6 +1516,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     DrawHUD(dt);
     DrawRevive(world, std::max(18.0f, floorf(m_height/22.0f)));
     glEnable(GL_DEPTH_TEST);
+    m_stats.time = 1e-6f*(SDL_GetTicksNS() - starttime);
 }
 
 // Dark background, otherwise nobody can read the text

@@ -159,10 +159,17 @@ private:
     CShader& operator=(const CShader&);
 };
 
+// How much of the level was drawn?
+struct level_stats_t
+{
+    uint32_t chunks = 0, triangles = 0, calls = 0; // see bsp_chunk_t
+};
+
 // Everything a model has to know to draw itself. The scene is drawn more than
 // once per frame (shadow map, camera), each time with different shaders.
 struct render_pass_t
 {
     const CShader* shader;    // level and MD5
     const CShader* shadersky = NULL; // sky of the level, not used for shadows
+    level_stats_t* stats = NULL; // counts what is drawn
 };

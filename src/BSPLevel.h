@@ -158,6 +158,7 @@ public:
     /// Does this level have precalculated light?
     bool        HasLightmap() const { return m_uselightmap; }
     void        RenderDepth(const render_pass_t& pass, const matrix_t& modelview, const CFrustum* frustum = NULL) const; ///< for shadow maps, without lamps and sky. No frustum: everything
+    uint32_t    GetChunkCount() const { return (uint32_t)m_chunks.size(); } ///< see bsp_chunk_t
     const void* GetTriangleData() const { return m_triangle; } ///< different for every level
     /// Lamps of the level
     const level_lights_t& GetLights() const { return m_lights; }

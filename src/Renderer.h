@@ -20,6 +20,15 @@
 #include "PostProcess.h"
 #include "Decals.h"
 
+/// For the net graph: the work for the last picture
+struct render_stats_t
+{
+    level_stats_t level, shadows; ///< for the camera, and for the shadows of all lamps
+    int   lights = 0; ///< lamps, flares, fire
+    int   shadowmaps = 0; ///< how many of them have a new shadow
+    float time = 0.0f; ///< in ms, only the CPU
+};
+
 /// Draws the world, the effects and the HUD with OpenGL 3.3.
 ///
 /// A frame (Update): shadow maps, level and objects, effects (particles, fog, rain ...),
@@ -27,6 +36,7 @@
 class CRenderer
 {
 public:
+    const render_stats_t& GetStats() const { return m_stats; } ///< of the last picture
     /// world has to live longer than the renderer
     CRenderer(CWorldClient* world);
     ~CRenderer(void);
@@ -138,6 +148,7 @@ protected:
         const void* world;  ///< level
     };
     dynshadow_t  m_dynshadowstate[MAX_DYNLIGHTS];
+    render_stats_t m_stats;
     /// Shadow map of one light, for all six directions
     void         DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
                                   CWorld* world, int localctrlid);

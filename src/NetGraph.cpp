@@ -7,6 +7,7 @@
 #include "Draw.h"
 #include "Font.h"
 #include "NetGraph.h"
+#include "Renderer.h"
 
 #define WARMUP_TIME     2000    // ms after the start of a level, the first frames are always slow
 #define LOW_VRAM        300     // MB
@@ -117,7 +118,8 @@ static void AddBar(const float x, const float y, const float width, const float 
     CDraw::AddQuad(quad);
 }
 
-void CNetGraph::Render(const CFont& font, const int width, const int height, const CClient* client, CWorldClient* world) const
+void CNetGraph::Render(const CFont& font, const int width, const int height, const CClient* client, CWorldClient* world,
+                       const CRenderer* renderer) const
 {
     const bool netgraph = CLynx::cfg.GetVarAsInt("netgraph", 0) != 0 && client && world;
     const bool showfps = netgraph || CLynx::cfg.GetVarAsInt("showfps", 0) != 0;
@@ -191,6 +193,38 @@ void CNetGraph::Render(const CFont& font, const int width, const int height, con
         const vec3_t pos = world->GetLocalController()->GetOrigin();
         snprintf(text, sizeof(text), "Position %.1f %.1f %.1f, view %.0f %.0f", pos.x, pos.y, pos.z, client->GetLon(), client->GetLat());
         print(white, text);
+        if(CLynx::cfg.GetVarAsInt("netgraph", 0) > 1 && renderer)
+        {
+            const CObj* player = world->GetLocalController();
+            const vec3_t vel = player->GetVel();
+            snprintf(text, sizeof(text), "Speed %.1f, vertical %.1f, %s", vec3_t(vel.x, 0.0f, vel.z).Abs(), vel.y,
+                     player->locGetIsOnGround() ? "on the ground" : "in the air");
+            print(white, text);
+            int alive = 0, bodies = 0, items = 0, others = 0; // the client does not know more about them
+            for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
+            {
+                const CObj* obj = (*iter).second;
+                if(obj->GetFlags() & OBJ_FLAGS_ITEM)
+                    items++;
+                else if(!obj->GetMesh() || (obj->GetFlags() & OBJ_FLAGS_GHOST))
+                    others++;
+                else if(obj->GetFlags() & OBJ_FLAGS_BODY)
+                    bodies++;
+                else
+                    alive++;
+            }
+            snprintf(text, sizeof(text), "Objects: %i alive, %i bodies, %i items, %i others", alive, bodies, items, others);
+            print(white, text);
+            const render_stats_t& stats = renderer->GetStats();
+            snprintf(text, sizeof(text), "Level: %u of %u blocks, %uk of %uk triangles, %u calls", stats.level.chunks,
+                     world->GetBSP()->GetChunkCount(), stats.level.triangles/1000, world->GetBSP()->GetTriangleCount()/1000, stats.level.calls);
+            print(white, text);
+            snprintf(text, sizeof(text), "Shadows: %i lights, %i new, %uk triangles, %u calls", stats.lights,
+                     stats.shadowmaps, stats.shadows.triangles/1000, stats.shadows.calls);
+            print(white, text);
+            snprintf(text, sizeof(text), "Renderer: %.1f ms (CPU)", stats.time);
+            print(white, text);
+        }
 
         // The size of the last snapshots. Red: lost, yellow: late
         const float barwidth = std::max(2.0f, floorf(size/8.0f)), graphheight = 3.0f*size;

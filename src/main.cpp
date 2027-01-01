@@ -319,7 +319,7 @@ int main(int argc, char** argv)
         }
 
         // Statistics
-        g_netgraph.Render(g_consolefont, g_width, g_height, g_client && g_client->IsInGame() ? g_client : NULL, g_worldcl);
+        g_netgraph.Render(g_consolefont, g_width, g_height, g_client && g_client->IsInGame() ? g_client : NULL, g_worldcl, g_renderer);
 
         // Update Console
         g_console->Update(dt);
