@@ -4731,7 +4731,7 @@ static void TestRain()
 
     // Lightning: only now and then near, and only in a shower. The thunder is later, and nothing
     // is brighter for a long time
-    int bright = 0, near = 0, far = 0, flashes = 0;
+    int bright = 0, close = 0, distant = 0, flashes = 0;
     double thunder = 0.0;
     float light = 0.0f;
     for(int i=0;i<count;i++)
@@ -4747,14 +4747,14 @@ static void TestRain()
         if(lightning.thunder == thunder)
             continue;
         thunder = lightning.thunder;
-        near += lightning.strength > 0.0f;
-        far += thunder > 0.0 && lightning.strength <= 0.0f;
+        close += lightning.strength > 0.0f;
+        distant += thunder > 0.0 && lightning.strength <= 0.0f;
         // Nobody misses the thunder, and the shower is still there
         CHECK(thunder == 0.0 || CRain::GetLightning(thunder + 0.5).thunder == thunder);
         CHECK(lightning.strength <= 0.0f || CRain::GetWeather(time).rain > 0.0f);
     }
-    fprintf(stderr, "Lightning in %.1f h: %i near, %i far, %i flashes, %.3f %% of the time\n", 0.02*count/3600.0, near, far, flashes, 100.0f*bright/count);
-    CHECK(near > 10 && far > near && near < 80 && flashes <= 2*near && bright < count/100);
+    fprintf(stderr, "Lightning in %.1f h: %i near, %i far, %i flashes, %.3f %% of the time\n", 0.02*count/3600.0, close, distant, flashes, 100.0f*bright/count);
+    CHECK(close > 10 && distant > close && close < 80 && flashes <= 2*close && bright < count/100);
 
     // Not without a level, and not if it is switched off
     CBSPLevel level;

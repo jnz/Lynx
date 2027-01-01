@@ -492,9 +492,9 @@ static void TestGame()
     CHECK(Look("flare").GetDifference(before) > 0.0f);
 
     // Fire, with a zombie in it. The others lose their heads
-    CGameObjZombie* zombies[4];
+    int zombies[4]; // on a slow computer, the fire is faster than we are
     for(int i=0;i<4;i++)
-        zombies[i] = game.AddZombie(i%2 ? "zombie/armless" : "zombie/zombie", 12.0f + 2.0f*i, 2.0f*i - 3.0f);
+        zombies[i] = game.AddZombie(i%2 ? "zombie/armless" : "zombie/zombie", 12.0f + 2.0f*i, 2.0f*i - 3.0f)->GetID();
     game.worldsv.AddObj(new CGameObjFire(&game.worldsv, game.GetPlace(16.0f, 0.0f), player->GetID()));
     game.Run(500);
     game.Draw(4);
@@ -504,8 +504,9 @@ static void TestGame()
     for(int i=0;i<4;i++)
     {
         bool killed = false;
-        if(game.worldsv.GetObj(zombies[i]->GetID()))
-            zombies[i]->DealBulletDamage(i < 2 ? 150 : 4000, zombies[i]->GetOrigin() + vec3_t(0.0f, 1.6f, 0.0f), -dir, player, killed, 1, i%2 == 0);
+        CGameObjZombie* zombie = (CGameObjZombie*)game.worldsv.GetObj(zombies[i]);
+        if(zombie)
+            zombie->DealBulletDamage(i < 2 ? 150 : 4000, zombie->GetOrigin() + vec3_t(0.0f, 1.6f, 0.0f), -dir, player, killed, 1, i%2 == 0);
     }
     game.Draw(4);
     Look("bodies");
@@ -529,7 +530,7 @@ static void TestGame()
     game.Draw(1);
     const picture_t healthy = Look("healthy");
     bool killed = false;
-    player->DealDamage(60, player->GetOrigin(), vec3_t::xAxis, flare, killed);
+    player->DealDamage(60, player->GetOrigin(), vec3_t::xAxis, NULL, killed); // the flare is gone on a slow computer
     game.Run(60);
     game.Draw(1);
     CHECK(!killed && Look("hurt").GetDifference(healthy) > 0.05f);
