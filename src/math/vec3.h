@@ -39,30 +39,12 @@ struct vec3_t
     /// Is the difference of every coordinate smaller than epsilon?
     bool Equals(const vec3_t& cmp, const float epsilon) const;
 
-    static float GetAngleDeg(const vec3_t& a, const vec3_t& b); ///< angle between a and b in degrees
-
     static vec3_t Lerp(const vec3_t& p1, const vec3_t& p2, const float f); ///< Linear interpolation between p1 and p2. f=0 equals the point p1, f=1 equals p2
     static vec3_t Hermite(const vec3_t& p1, const vec3_t& p2, const vec3_t& t1, const vec3_t& t2, const float t); ///< Hermite curve (3D Game Programming p. 457)
 
-    /// Is the point inside of the triangle v0, v1, v2? The point has to be in the plane
-    /// of the triangle, this is not tested.
-    static bool IsPointInsideTriangle(const vec3_t& v0,
-                                      const vec3_t& v1,
-                                      const vec3_t& v2,
-                                      const vec3_t& point);
     /**
-        Helper function: Intersection of ray with cylinder.
-        Returns: true, in f is the scale factor to the hit point.
-        Calculate hit point: pStart + f*pDir
-        f can be negative (behind the start) or larger than 1.
-    */
-    static bool RayCylinderIntersect(const vec3_t& pStart, const vec3_t& pDir,
-                                     const vec3_t& edgeStart, const vec3_t& edgeEnd,
-                                     const float radius,
-                                     float* f);
-    /**
-        Helper function: Intersection ray with sphere. f is the first hit point,
-        see RayCylinderIntersect
+        Helper function: Intersection ray with sphere. the first hit
+        point is pStart + f*pDir. f can be negative (behind the start) or larger than 1.
      */
     static bool RaySphereIntersect(const vec3_t& pStart, const vec3_t& pDir,
                                    const vec3_t& pSphere, const float radius,
@@ -77,9 +59,6 @@ struct vec3_t
     static vec3_t cross(const vec3_t& a, const vec3_t& b);
     /// Dot product, the same as a*b
     static float dot(const vec3_t& a, const vec3_t& b);
-
-    void Print() const; ///< print x,y,z to stderr
-    const float* GetPointer() const; ///< Get a pointer to the first element
 
     vec3_t &operator += ( const vec3_t &v );
     vec3_t &operator -= ( const vec3_t &v );
@@ -282,9 +261,3 @@ LYNX_INLINE float& vec3_t::operator[](const int index)
 {
     return (&x)[index];
 }
-
-LYNX_INLINE const float* vec3_t::GetPointer() const
-{
-    return &x;
-}
-

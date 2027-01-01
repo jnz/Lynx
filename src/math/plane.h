@@ -33,11 +33,8 @@ struct plane_t
     /// Nearest point on the plane
     vec3_t Project(const vec3_t& point) const;
 
-    /// Intersection with the line p + f*v. false: the line is parallel to the plane.
-    /// f can have any value, so test if it is between 0 and 1 for a line segment
-    bool GetIntersection(float *f, const vec3_t& p, const vec3_t& v) const;
     /// Distance to the plane, negative behind it
-    float GetDistFromPlane(const vec3_t& p) const;
+    float GetDistFromPlane(const vec3_t& p) const { return p*m_n + m_d; }
     /// In front, behind or on the plane? epsilon: thickness of the plane
     pointplane_t Classify(const vec3_t& p, const float epsilon = lynxmath::EPSILON) const;
     /// Does the line from a to b touch the plane? Always true if the line is parallel to it

@@ -181,11 +181,6 @@ bool operator != (const quaternion_t& a, const quaternion_t& b)
            (fabsf(a.w-b.w) >= lynxmath::EPSILON);
 }
 
-float quaternion_t::ScalarMultiply(const quaternion_t &q1, const quaternion_t &q2)
-{
-    return q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w;
-}
-
 void quaternion_t::Slerp(quaternion_t *pDest, const quaternion_t& q1, const quaternion_t& q2, const float t)
 {
     float to1[4];

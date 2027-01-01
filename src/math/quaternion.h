@@ -57,8 +57,6 @@ struct quaternion_t
 
     void ComputeW(); ///< compute w from x, y, z, assuming a normal quaternion with w <= 0 (MD5 files)
 
-    /// Dot product: 1 or -1 for the same rotation
-    static float ScalarMultiply(const quaternion_t &q1, const quaternion_t &q2);
     /// Spherical interpolation on the shortest way from q1 (t=0) to q2 (t=1)
     static void Slerp(quaternion_t *pDest, const quaternion_t& q1, const quaternion_t& q2, const float t);
 };

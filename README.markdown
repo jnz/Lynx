@@ -181,7 +181,7 @@ Dependencies
 SDL is used for the cross-platform low level access to audio, keyboard, mouse
 and 3D hardware. SDL mixer is a cross-platform audio mixer library.
 GLEW is the OpenGL Extension Wrangler Library and is used to access OpenGL
-extensions. ENet (network) and the image loader from SOIL (textures) are included.
+extensions. ENet (network) and stb_image (textures) are included.
 
 Compile Lynx
 ============

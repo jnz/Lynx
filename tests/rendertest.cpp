@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 #include "Client.h"
@@ -272,6 +273,13 @@ struct rendergame_t
         CHECK(mixer.Init());
         CHECK(server.Create(PORT));
         CHECK(svgame.InitGame(level));
+        // Everything is the same thread: if one of the clients needs too long to load, nobody
+        // answers in time and the connection is lost. So load before, it is only done once
+        for(CWorldClient* world : { &worldcl, &mateworld })
+        {
+            CHECK(world->LoadLevel(CLynx::GetBaseDirLevel() + level));
+            clgame.Precache(world->GetResourceManager());
+        }
         CHECK(client.Connect("127.0.0.1", PORT));
         CHECK(!client.IsInGame());
         Draw();
@@ -607,7 +615,7 @@ int main(int argc, char** argv)
     CHECK(CDraw::Init());
     CSound::InitDevice();
     CSound::UpdateVolume();
-    const std::string tmpdir = (std::filesystem::temp_directory_path() / "lynxrendertest").string();
+    const std::string tmpdir = (std::filesystem::temp_directory_path() / ("lynxrendertest" + std::to_string(std::random_device()()))).string();
     std::filesystem::create_directories(tmpdir);
 
     const auto run = [](const char* name, const std::function<void()>& test) {

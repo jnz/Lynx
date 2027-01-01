@@ -4,21 +4,9 @@
 #include "vec3.h"
 #include "matrix.h"
 #include "quaternion.h"
-#include <memory.h> // for memset
-
-const matrix_t m_identity(1,0,0,0,
-                          0,1,0,0,
-                          0,0,1,0,
-                          0,0,0,1);
-
 
 matrix_t::matrix_t()
 {
-}
-
-matrix_t::matrix_t(matrix_t* src)
-{
-    memcpy(pm, src->pm, sizeof(m));
 }
 
 matrix_t::matrix_t(float m11, float m21, float m31, float m41,
@@ -46,36 +34,15 @@ matrix_t::matrix_t(float m11, float m21, float m31, float m41,
 
 matrix_t::matrix_t(const quaternion_t& q)
 {
-    m[0][3] = 0.0f;
-    m[1][3] = 0.0f;
-    m[2][3] = 0.0f;
-    m[3][0] = 0.0f;
-    m[3][1] = 0.0f;
-    m[3][2] = 0.0f;
-    m[3][3] = 1.0f;
-
-    m[0][0] = 1.0f - 2.0f*(q.y*q.y + q.z*q.z);
-    m[0][1] = 2.0f * (q.x*q.y + q.w*q.z);
-    m[0][2] = 2.0f * (q.x*q.z - q.w*q.y);
-
-    m[1][0] = 2.0f * (q.x*q.y - q.w*q.z);
-    m[1][1] = 1.0f - 2.0f * (q.x*q.x + q.z*q.z);
-    m[1][2] = 2.0f * (q.y*q.z + q.w*q.x);
-
-    m[2][0] = 2.0f * (q.x*q.z + q.w*q.y);
-    m[2][1] = 2.0f * (q.y*q.z - q.w*q.x);
-    m[2][2] = 1.0f - 2.0f * (q.x*q.x + q.y*q.y);
-}
-
-void matrix_t::SetZeroMatrix()
-{
-    memset(&m[0][0], 0, sizeof(m));
+    q.ToMatrix(*this);
 }
 
 void matrix_t::SetIdentity()
 {
-    //memcpy(&m[0][0], &m_identity.m[0][0], sizeof(m));
-    *this = m_identity;
+    *this = matrix_t(1,0,0,0,
+                     0,1,0,0,
+                     0,0,1,0,
+                     0,0,0,1);
 }
 
 void matrix_t::SetTranslation(float dx, float dy, float dz)
@@ -128,114 +95,6 @@ void matrix_t::SetRotationZ(float wz)
     m[1][0] = -sa;
     m[1][1] = ca;
 }
-
-void matrix_t::SetRotationZXY(const vec3_t* angles)
-{
-    float sx, sy, sz, cx, cy, cz;
-    float angle;
-
-    angle = angles->x * lynxmath::DEGTORAD;
-    sx = sinf(angle);
-    cx = cosf(angle);
-    angle = angles->y * lynxmath::DEGTORAD;
-    sy = sinf(angle);
-    cy = cosf(angle);
-    angle = angles->z * lynxmath::DEGTORAD;
-    sz = sinf(angle);
-    cz = cosf(angle);
-
-    m[0][0] = cy*cz-sx*sy*sz;
-    m[1][0] = -cx*sz;
-    m[2][0] = sy*cz+sx*sz*cy;
-    m[3][0] = 0.0f;
-
-    m[0][1] = sz*cy+sx*sy*cz;
-    m[1][1] = cx*cz;
-    m[2][1] = sy*sz-sx*cy*cz;
-    m[3][1] = 0.0f;
-
-    m[0][2] = -cx*sy;
-    m[1][2] = sx;
-    m[2][2] = cx*cy;
-    m[3][2] = 0.0f;
-
-    m[0][3] = m[1][3] = m[2][3] = 0.0f;
-    m[3][3] = 1.0f;
-}
-
-void matrix_t::SetRotationYXZ(const vec3_t* angles)
-{
-    float sx, sy, sz, cx, cy, cz;
-    float angle;
-
-    angle = angles->x * lynxmath::DEGTORAD;
-    sx = sinf(angle);
-    cx = cosf(angle);
-    angle = angles->y * lynxmath::DEGTORAD;
-    sy = sinf(angle);
-    cy = cosf(angle);
-    angle = angles->z * lynxmath::DEGTORAD;
-    sz = sinf(angle);
-    cz = cosf(angle);
-
-    m[0][0] = cy*cz+sx*sy*sz;
-    m[1][0] = sx*sy*cz-sz*cy;
-    m[2][0] = cx*sy;
-    m[3][0] = 0.0f;
-
-    m[0][1] = cx*sz;
-    m[1][1] = cx*cz;
-    m[2][1] = -sx;
-    m[3][1] = 0.0f;
-
-    m[0][2] = sx*sz*cy-sy*cz;
-    m[1][2] = sy*sz+sx*cy*cz;
-    m[2][2] = cx*cy;
-    m[3][2] = 0.0f;
-
-    m[0][3] = m[1][3] = m[2][3] = 0.0f;
-    m[3][3] = 1.0f;
-}
-
-void matrix_t::SetRotation(const vec3_t* axis, float angle)
-{
-    float sin, cos;
-    float xc, yc, zc;
-    float x, y, z;
-
-    x = axis->x;
-    y = axis->y;
-    z = axis->z;
-
-    angle *= lynxmath::DEGTORAD;
-    sin = sinf(angle);
-    cos = cosf(angle);
-
-    xc = x*(1-cos);
-    yc = y*(1-cos);
-    zc = z*(1-cos);
-
-    m[0][0] = x*xc+cos;
-    m[0][1] = x*yc-z*sin;
-    m[0][2] = x*zc+y*sin;
-    m[0][3] = 0.0f;
-
-    m[1][0] = y*xc+z*sin;
-    m[1][1] = y*yc+cos;
-    m[1][2] = y*zc-x*sin;
-    m[1][3] = 0.0f;
-
-    m[2][0] = z*xc-y*sin;
-    m[2][1] = z*yc+x*sin;
-    m[2][2] = z*zc+cos;
-    m[2][3] = 0.0f;
-
-    m[3][0] = 0.0f;
-    m[3][1] = 0.0f;
-    m[3][2] = 0.0f;
-    m[3][3] = 1.0f;
-}
-
 
 bool matrix_t::Inverse(matrix_t* out)
 {
@@ -318,24 +177,6 @@ bool matrix_t::Inverse(matrix_t* out)
     return true;
 }
 
-float matrix_t::Det() const
-{
-    // doom3's determinant
-    float det2_01_12 = m[0][1] * m[1][2] - m[0][2] * m[1][1];
-    float det2_01_13 = m[0][1] * m[1][3] - m[0][3] * m[1][1];
-    float det2_01_23 = m[0][2] * m[1][3] - m[0][3] * m[1][2];
-    float det2_01_01 = m[0][0] * m[1][1] - m[0][1] * m[1][0];
-    float det2_01_02 = m[0][0] * m[1][2] - m[0][2] * m[1][0];
-    float det2_01_03 = m[0][0] * m[1][3] - m[0][3] * m[1][0];
-
-    float det3_201_012 = m[2][0] * det2_01_12 - m[2][1] * det2_01_02 + m[2][2] * det2_01_01;
-    float det3_201_013 = m[2][0] * det2_01_13 - m[2][1] * det2_01_03 + m[2][3] * det2_01_01;
-    float det3_201_023 = m[2][0] * det2_01_23 - m[2][2] * det2_01_03 + m[2][3] * det2_01_02;
-    float det3_201_123 = m[2][1] * det2_01_23 - m[2][2] * det2_01_13 + m[2][3] * det2_01_12;
-
-    return ( - det3_201_123 * m[3][0] + det3_201_023 * m[3][1] - det3_201_013 * m[3][2] + det3_201_012 * m[3][3] );
-}
-
 void matrix_t::MultiplyVec3(vec3_t *pDest, const vec3_t *pV) const
 {
     vec3_t tmp = *pV;
@@ -364,177 +205,22 @@ void matrix_t::MultiplyVec3(vec3_t *pDest, const vec3_t *pV) const
 
 }
 
-void matrix_t::MultiplyVec3Fast(vec3_t *pDest, const vec3_t *pV) const
+void matrix_t::MultiplyVec3Fast(vec3_t* pDest, const vec3_t* pV) const
 {
-    vec3_t tmp = *pV;
-
-    pDest->x =  (m[0][0]*tmp.x +
-                 m[1][0]*tmp.y +
-                 m[2][0]*tmp.z +
-                 m[3][0]);
-    pDest->y =  (m[0][1]*tmp.x +
-                 m[1][1]*tmp.y +
-                 m[2][1]*tmp.z +
-                 m[3][1]);
-    pDest->z =  (m[0][2]*tmp.x +
-                 m[1][2]*tmp.y +
-                 m[2][2]*tmp.z +
-                 m[3][2]);
+    const vec3_t v = *pV;
+    pDest->x = m[0][0]*v.x + m[1][0]*v.y + m[2][0]*v.z + m[3][0];
+    pDest->y = m[0][1]*v.x + m[1][1]*v.y + m[2][1]*v.z + m[3][1];
+    pDest->z = m[0][2]*v.x + m[1][2]*v.y + m[2][2]*v.z + m[3][2];
 }
 
-void MatrixMultiply(matrix_t *pDest, const matrix_t *pMx1, const matrix_t *pMx2)
-{
-    pDest->m[0][0] = pMx2->m[0][0]*pMx1->m[0][0]
-                   + pMx2->m[0][1]*pMx1->m[1][0]
-                   + pMx2->m[0][2]*pMx1->m[2][0]
-                   + pMx2->m[0][3]*pMx1->m[3][0];
-    pDest->m[1][0] = pMx2->m[1][0]*pMx1->m[0][0]
-                   + pMx2->m[1][1]*pMx1->m[1][0]
-                   + pMx2->m[1][2]*pMx1->m[2][0]
-                   + pMx2->m[1][3]*pMx1->m[3][0];
-    pDest->m[2][0] = pMx2->m[2][0]*pMx1->m[0][0]
-                   + pMx2->m[2][1]*pMx1->m[1][0]
-                   + pMx2->m[2][2]*pMx1->m[2][0]
-                   + pMx2->m[2][3]*pMx1->m[3][0];
-    pDest->m[3][0] = pMx2->m[3][0]*pMx1->m[0][0]
-                   + pMx2->m[3][1]*pMx1->m[1][0]
-                   + pMx2->m[3][2]*pMx1->m[2][0]
-                   + pMx2->m[3][3]*pMx1->m[3][0];
-
-    pDest->m[0][1] = pMx2->m[0][0]*pMx1->m[0][1]
-                   + pMx2->m[0][1]*pMx1->m[1][1]
-                   + pMx2->m[0][2]*pMx1->m[2][1]
-                   + pMx2->m[0][3]*pMx1->m[3][1];
-    pDest->m[1][1] = pMx2->m[1][0]*pMx1->m[0][1]
-                   + pMx2->m[1][1]*pMx1->m[1][1]
-                   + pMx2->m[1][2]*pMx1->m[2][1]
-                   + pMx2->m[1][3]*pMx1->m[3][1];
-    pDest->m[2][1] = pMx2->m[2][0]*pMx1->m[0][1]
-                   + pMx2->m[2][1]*pMx1->m[1][1]
-                   + pMx2->m[2][2]*pMx1->m[2][1]
-                   + pMx2->m[2][3]*pMx1->m[3][1];
-    pDest->m[3][1] = pMx2->m[3][0]*pMx1->m[0][1]
-                   + pMx2->m[3][1]*pMx1->m[1][1]
-                   + pMx2->m[3][2]*pMx1->m[2][1]
-                   + pMx2->m[3][3]*pMx1->m[3][1];
-
-    pDest->m[0][2] = pMx2->m[0][0]*pMx1->m[0][2]
-                   + pMx2->m[0][1]*pMx1->m[1][2]
-                   + pMx2->m[0][2]*pMx1->m[2][2]
-                   + pMx2->m[0][3]*pMx1->m[3][2];
-    pDest->m[1][2] = pMx2->m[1][0]*pMx1->m[0][2]
-                   + pMx2->m[1][1]*pMx1->m[1][2]
-                   + pMx2->m[1][2]*pMx1->m[2][2]
-                   + pMx2->m[1][3]*pMx1->m[3][2];
-    pDest->m[2][2] = pMx2->m[2][0]*pMx1->m[0][2]
-                   + pMx2->m[2][1]*pMx1->m[1][2]
-                   + pMx2->m[2][2]*pMx1->m[2][2]
-                   + pMx2->m[2][3]*pMx1->m[3][2];
-    pDest->m[3][2] = pMx2->m[3][0]*pMx1->m[0][2]
-                   + pMx2->m[3][1]*pMx1->m[1][2]
-                   + pMx2->m[3][2]*pMx1->m[2][2]
-                   + pMx2->m[3][3]*pMx1->m[3][2];
-
-    pDest->m[0][3] = pMx2->m[0][0]*pMx1->m[0][3]
-                   + pMx2->m[0][1]*pMx1->m[1][3]
-                   + pMx2->m[0][2]*pMx1->m[2][3]
-                   + pMx2->m[0][3]*pMx1->m[3][3];
-    pDest->m[1][3] = pMx2->m[1][0]*pMx1->m[0][3]
-                   + pMx2->m[1][1]*pMx1->m[1][3]
-                   + pMx2->m[1][2]*pMx1->m[2][3]
-                   + pMx2->m[1][3]*pMx1->m[3][3];
-    pDest->m[2][3] = pMx2->m[2][0]*pMx1->m[0][3]
-                   + pMx2->m[2][1]*pMx1->m[1][3]
-                   + pMx2->m[2][2]*pMx1->m[2][3]
-                   + pMx2->m[2][3]*pMx1->m[3][3];
-    pDest->m[3][3] = pMx2->m[3][0]*pMx1->m[0][3]
-                   + pMx2->m[3][1]*pMx1->m[1][3]
-                   + pMx2->m[3][2]*pMx1->m[2][3]
-                   + pMx2->m[3][3]*pMx1->m[3][3];
-}
-
-const matrix_t operator*(const matrix_t& m1, const matrix_t& m2)
+matrix_t operator*(const matrix_t& m1, const matrix_t& m2)
 {
     matrix_t m;
-    MatrixMultiply(&m, &m1, &m2);
+    for(int col=0;col<4;col++)
+        for(int row=0;row<4;row++)
+            m.m[col][row] = m2.m[col][0]*m1.m[0][row] + m2.m[col][1]*m1.m[1][row] +
+                            m2.m[col][2]*m1.m[2][row] + m2.m[col][3]*m1.m[3][row];
     return m;
-}
-
-void matrix_t::SetTransform(const vec3_t* position, const vec3_t* angles)
-{
-    float sx, sy, sz, cx, cy, cz;
-    float angle;
-
-    angle = angles->x * lynxmath::DEGTORAD;
-    sx = sinf(angle);
-    cx = cosf(angle);
-    angle = angles->y * lynxmath::DEGTORAD;
-    sy = sinf(angle);
-    cy = cosf(angle);
-    angle = angles->z * lynxmath::DEGTORAD;
-    sz = sinf(angle);
-    cz = cosf(angle);
-
-    m[0][0] = cy*cz+sx*sy*sz;
-    m[0][1] = cx*sz;
-    m[0][2] = sx*sz*cy-sy*cz;
-
-    m[1][0] = sx*sy*cz-sz*cy;
-    m[1][1] = cx*cz;
-    m[1][2] = sy*sz+sx*cy*cz;
-
-    m[2][0] = cx*sy;
-    m[2][1] = -sx;
-    m[2][2] = cx*cy;
-
-    if(position)
-    {
-        m[3][0] = position->x;
-        m[3][1] = position->y;
-        m[3][2] = position->z;
-    }
-    else
-    {
-        m[3][0] = m[3][1] = m[3][2] = 0.0f;
-    }
-
-    m[0][3] = m[1][3] = m[2][3] = 0.0f;
-    m[3][3] = 1.0f;
-}
-
-void matrix_t::SetCamTransform(const vec3_t* pos, const vec3_t* angles)
-{
-    float sx, sy, sz, cx, cy, cz;
-    float angle;
-
-    angle = angles->x * lynxmath::DEGTORAD;
-    sx = sinf(angle);
-    cx = cosf(angle);
-    angle = angles->y * lynxmath::DEGTORAD;
-    sy = sinf(angle);
-    cy = cosf(angle);
-    angle = angles->z * lynxmath::DEGTORAD;
-    sz = sinf(angle);
-    cz = cosf(angle);
-
-    m[0][0] = cy*cz+sx*sy*sz;
-    m[1][0] = cx*sz;
-    m[2][0] = sx*sz*cy-sy*cz;
-
-    m[0][1] = sx*sy*cz-sz*cy;
-    m[1][1] = cx*cz;
-    m[2][1] = sy*sz+sx*cy*cz;
-
-    m[0][2] = cx*sy;
-    m[1][2] = -sx;
-    m[2][2] = cx*cy;
-
-    m[3][0] = - (pos->x * m[0][0] + pos->y * m[1][0] + pos->z * m[2][0]);
-    m[3][1] = - (pos->x * m[0][1] + pos->y * m[1][1] + pos->z * m[2][1]);
-    m[3][2] = - (pos->x * m[0][2] + pos->y * m[1][2] + pos->z * m[2][2]);
-
-    m[0][3] = m[1][3] = m[2][3] = 0.0f;
-    m[3][3] = 1.0f;
 }
 
 void matrix_t::SetCamTransform(const vec3_t& pos, const quaternion_t& q)
@@ -633,18 +319,4 @@ void matrix_t::GetVec3Cam(vec3_t* dir, vec3_t* up, vec3_t* side)
         dir->y = m[1][2];
         dir->z = m[2][2];
     }
-}
-
-void matrix_t::GetRow( unsigned int row, float* f4 ) const
-{
-    assert(row <= 3);
-
-    f4[0] = pm[ 0 + row];
-    f4[1] = pm[ 4 + row];
-    f4[2] = pm[ 8 + row];
-    f4[3] = pm[12 + row];
-    //f4[0] = pm[ 0 + 4*row];
-    //f4[1] = pm[ 1 + 4*row];
-    //f4[2] = pm[ 2 + 4*row];
-    //f4[3] = pm[ 3 + 4*row];
 }

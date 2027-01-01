@@ -63,24 +63,9 @@ vec3_t plane_t::Project(const vec3_t& point) const
                   point.z - m_n.z * h);
 }
 
-bool plane_t::GetIntersection(float *f, const vec3_t& p, const vec3_t& v) const
-{
-    const float q = m_n * v;
-    if(fabsf(q) < lynxmath::EPSILON)
-        return false; // no intersection, plane and line are parallel
-
-    *f = -(m_n * p + m_d) / q;
-    return true;
-}
-
-float plane_t::GetDistFromPlane(const vec3_t& p) const
-{
-    return p*m_n + m_d;
-}
-
 pointplane_t plane_t::Classify(const vec3_t& p, const float epsilon) const
 {
-    const float f = p*m_n + m_d; // GetDistFromPlane
+    const float f = GetDistFromPlane(p);
     if(f > epsilon)
         return POINTPLANE_FRONT;
     else if(f < -epsilon)

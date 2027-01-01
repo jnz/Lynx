@@ -22,8 +22,7 @@ Font:      Oswald, SIL Open Font License, game/baselynx/texture/font_license.txt
 
 Code
   ENet by Lee Salzman (MIT license, thirdparty/enet/LICENSE)
-  Image loading code of SOIL by Jonathan Dummer, based on stb_image by Sean Barrett
-    (public domain)
+  stb_image by Sean Barrett (MIT license or public domain, thirdparty/stb/stb_image.h)
   Tangent vector calculation by Eric Lengyel
   Small parts are based on the source code of Quake 2 and Doom 3 by id Software
     (GPL): table of normals (src/anorms.h), AngleMod, determinant of a matrix,

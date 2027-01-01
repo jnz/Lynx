@@ -1,6 +1,7 @@
 #pragma once
 
-struct vec3_t;
+#include "vec3.h"
+
 struct quaternion_t;
 
 /**
@@ -43,8 +44,6 @@ public:
     };
 
     matrix_t();
-    /// Copy
-    matrix_t(matrix_t* src);
     /// The arguments are in the order of a matrix on paper: the first four are the first row
     matrix_t(float m11, float m21, float m31, float m41,
              float m12, float m22, float m32, float m42,
@@ -54,14 +53,6 @@ public:
     matrix_t(const quaternion_t& q);
 
     bool Inverse(matrix_t* out); ///< *out can be the matrix itself. false: there is no inverse matrix. this method is btw. not that expensive.
-    /// Determinant
-    float Det() const;
-
-    /// Copy row 0..3 to f4[0..3]
-    void GetRow(unsigned int row, float* f4) const;
-
-    /// All values are 0
-    void SetZeroMatrix();
     /// No transformation
     void SetIdentity();
     /// Movement, without a rotation
@@ -75,11 +66,6 @@ public:
     void SetRotationY(float wy);
     /// Rotation around the z axis
     void SetRotationZ(float wz);
-    void SetRotationZXY(const vec3_t* angles); ///< (x = pitch, y = yaw, z = roll)
-    void SetRotationYXZ(const vec3_t* angles); ///< (x = pitch, y = yaw, z = roll)
-    /// Rotation around an axis (normalized). Attention: the direction is the opposite one
-    /// of SetRotationX/Y/Z
-    void SetRotation(const vec3_t* axis, float angle);
 
     /// Projection matrix.
     /// @param fovy         vertical field of view
@@ -93,9 +79,6 @@ public:
                const float bottom, const float top,
                const float nearZ, const float farZ);
 
-    /// Object to world: YXZ rotation and position. position can be NULL
-    void SetTransform(const vec3_t* position, const vec3_t* angles);
-    void SetCamTransform(const vec3_t* position, const vec3_t* angles); ///< camera ZXY angle order (Inverse of SetTransform)
     /// World to camera, position and rotation are the ones of the camera
     void SetCamTransform(const vec3_t& position, const quaternion_t& quat);
     void GetVec3Cam(vec3_t* dir, vec3_t* up, vec3_t* side); ///< only useful after SetCamTransform. NULL is allowed, the camera looks along -dir
@@ -104,8 +87,5 @@ public:
     void MultiplyVec3Fast(vec3_t *pDest, const vec3_t* pV) const; ///< the same without the division by w: only for matrices without a projection
 };
 
-/// pDest = pMx1 * pMx2. pDest has to be another matrix than the two factors
-void MatrixMultiply(matrix_t *pDest, const matrix_t *pMx1, const matrix_t *pMx2);
-
 /// Matrix product, m2 is applied first
-const matrix_t operator*(const matrix_t& m1, const matrix_t& m2);
+matrix_t operator*(const matrix_t& m1, const matrix_t& m2);

@@ -25,9 +25,10 @@ find_package(SDL3_mixer REQUIRED CONFIG)
 # ---------------------------------------------------------------------------
 # Third party code
 
-# Only the image loader of SOIL, the OpenGL part doesn't work with a core profile
-add_library(soil STATIC thirdparty/soil/src/stb_image_aug.c)
-target_include_directories(soil SYSTEM PUBLIC thirdparty/soil/src)
+# Image loader, only with the formats of the game
+add_library(stb STATIC thirdparty/stb/stb_image.c)
+target_include_directories(stb SYSTEM PUBLIC thirdparty/stb)
+target_compile_definitions(stb PUBLIC STBI_ONLY_JPEG STBI_ONLY_PNG STBI_ONLY_TGA STBI_ONLY_PSD STBI_NO_STDIO)
 
 add_library(enet STATIC
     thirdparty/enet/callbacks.c
@@ -131,7 +132,7 @@ add_library(lynxcore STATIC
     src/Weapon.cpp
     src/World.cpp)
 target_link_libraries(lynxcore PUBLIC
-    lynxbase enet soil
+    lynxbase enet stb
     GLEW::GLEW OpenGL::GL
     SDL3::SDL3 SDL3_mixer::SDL3_mixer
     Threads::Threads)

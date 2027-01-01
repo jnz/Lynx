@@ -4,7 +4,7 @@
 #include <GL/glew.h>
 #include <stdio.h>
 #include <vector>
-#include "stb_image_aug.h"
+#include "stb_image.h"
 #include "ResourceManager.h"
 #include "World.h"
 #include "ModelMD5.h"
@@ -560,8 +560,8 @@ unsigned int CResourceManager::LoadTexture(const std::string path,
     }
 
     // OpenGL expects the bottom row first.
-    // The colors are scaled from 0..255 to 16..235. SOIL did this in the
-    // past, so without it the game would look different (more contrast).
+    // The colors are scaled from 0..255 to 16..235. The old image loader did this in
+    // the past, so without it the game would look different (more contrast).
     const int stride = width*channels;
     std::vector<uint8_t> image(stride*height);
     for(int y=0;y<height;y++)

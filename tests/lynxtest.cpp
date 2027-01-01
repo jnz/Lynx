@@ -48,6 +48,7 @@
 #include <sstream>
 #include <deque>
 #include <functional>
+#include <random>
 
 static int g_failed = 0;
 #define CHECK(x) do { if(!(x)) { \
@@ -173,6 +174,13 @@ static void TestThink()
     CHECK(g_thinkcount == 2);
     think.DoThink(1000);
     CHECK(g_thinkcount == 2);
+}
+
+// Every run has its own folder, two of them can run at the same time
+static const std::string& GetTempDir()
+{
+    static const std::string dir = (std::filesystem::temp_directory_path() / ("lynxtest" + std::to_string(std::random_device()()))).string();
+    return dir;
 }
 
 static void TestLevels(const std::string& tmpdir)
@@ -3316,7 +3324,7 @@ static void TestGibs()
 class CTestLevel
 {
 public:
-    CTestLevel() : m_dir((std::filesystem::temp_directory_path() / "lynxtest").string() + "/"), m_count(0) { m_file = fopen((m_dir + "test.obj").c_str(), "w"); fprintf(m_file, "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nusemtl a.jpg\nspawn 0 2.1 5\n"); }
+    CTestLevel() : m_dir(GetTempDir() + "/"), m_count(0) { m_file = fopen((m_dir + "test.obj").c_str(), "w"); fprintf(m_file, "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nusemtl a.jpg\nspawn 0 2.1 5\n"); }
     void Quad(const vec3_t& a, const vec3_t& b, const vec3_t& c, const vec3_t& d)
     {
         const vec3_t v[4] = { a, b, c, d };
@@ -5498,7 +5506,7 @@ int main(int argc, char** argv)
     CLynx::cfg.AddLine("bind_fire \"J\"");
     CSettings::UpdateKeys();
     CFiles::MountAll(CLynx::GetBaseDir());
-    const std::string tmpdir = (std::filesystem::temp_directory_path() / "lynxtest").string();
+    const std::string tmpdir = GetTempDir();
     std::filesystem::create_directories(tmpdir);
 
     CLynx::cfg.AddLine("sv_zombiesizes 0"); // everyone needs the same number of hits
