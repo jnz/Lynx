@@ -192,6 +192,7 @@ protected:
     unsigned int m_eyetexture;
     float        m_occlusion;           ///< strength of the ambient occlusion
     float        m_time;                ///< in s
+    vec3_t       m_studio;              ///< light at the place of the player, reflected by the weapon
     float        m_muzzleflash;         ///< brightness
     float        m_hotair;              ///< s since the last shot with the double-barreled shotgun
     vec3_t       m_hotairpos;

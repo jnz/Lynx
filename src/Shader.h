@@ -99,6 +99,8 @@ public:
     // texscale: how often is the texture repeated, compared to the coordinates of the level
     // emissive: brightness of the bright parts of the texture without any light (lamps)
     void SetMaterial(const bool pbr, const float texscale, const float emissive) const;
+    /// Brightness of the lamps that are reflected by the weapon in the hands. 0 = off
+    void SetStudio(const vec3_t& color) const;
     void SetGlow(const float glow) const; // things to pick up can be seen in the dark
     // Burning fuel on the floor instead of water. amount: 0 = water. reach: how far it gets in
     // PUDDLE_DIRECTIONS directions, 0..1
@@ -130,6 +132,7 @@ private:
     int m_shadowmatrix;
     int m_lightpos;
     int m_skinned;
+    int m_studio;
     int m_fade;
     int m_closeup;
     int m_dye, m_dirt, m_burnt, m_barrel, m_barrelsize;

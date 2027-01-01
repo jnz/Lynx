@@ -131,6 +131,10 @@ SURFACES = {
     'lacquer': Surface('Metal038', .20, (.058, .060, .066), rough=.40, contrast=.35, bump=.12, wear=(.36, .35, .33), wearmetal=1, wearrough=.34, worn=.55, edge=.0008),
     # Not fully metallic: the reflections alone would be black in the dark
     'phosphate': Surface('Metal046B', .18, (.115, .118, .128), metal=.7, rough=.37, contrast=.7, bump=.25, wear=BARE, wearmetal=1, wearrough=.30, worn=.75),
+    # The MP5: black and smooth, the shape is only visible because of the reflections
+    'satin steel': Surface('Metal038', .20, (.165, .169, .180), metal=1, rough=.28, contrast=.22, bump=.05, wear=(.66, .64, .60), wearmetal=1, wearrough=.27, worn=1.35, edge=.0014),
+    'satin drum': Surface('Metal038', .20, (.120, .123, .131), metal=1, rough=.36, contrast=.1, bump=0, edge=.0002, dirt=.1), # knurled, without worn edges
+    'satin black': plastic((.0125, .0125, .0135), rough=.42, bump=.25, worn=.75, contrast=.6, wear=(.065, .063, .060)),
     'nitride': metal('Metal038', .20, (.170, .175, .188), .44, contrast=.6),
     'blued': metal('Metal046B', .22, (.145, .158, .198), .33, contrast=.6),
     'case steel': metal('Metal061B', .12, (.48, .45, .41), .38, contrast=.8),
@@ -168,6 +172,14 @@ SURFACES = {
     'ivory': Surface('Plastic012A', .05, (.75, .72, .60), rough=.4, bump=.2),
     'bottle': Surface('Plastic012A', .3, (.045, .085, .018), rough=.10, bump=0, contrast=.15),
     'cloth': Surface('Fabric030', .06, (.42, .38, .30), rough=.95, bump=2.0),
+    # The virus sample. The liquid is bright, the game lets it glow
+    'virus': Surface('Plastic012A', .3, (.10, .78, .045), rough=.10, bump=0, contrast=.1),
+    'virus yellow': Surface('Plastic012A', .3, (.85, .55, .02), rough=.10, bump=0, contrast=.1),
+    'virus red': Surface('Plastic012A', .3, (.85, .025, .015), rough=.10, bump=0, contrast=.1),
+    'tissue': Surface('Leather031', .02, (.060, .115, .012), rough=.25, bump=1.5),
+    'dull steel': metal('Metal061B', .12, (.13, .13, .135), .33, worn=.2, wear=(.17, .17, .165)),
+    'dull yellow': Surface('Plastic012A', .05, (.17, .115, .012), rough=.5, bump=.2),
+    'tube glass': Surface('Plastic012A', .3, (.09, .13, .10), rough=.08, bump=0, contrast=.1),
     'red': Surface('Plastic012A', .05, (.40, .02, .015), rough=.5, bump=.2),
     'white': Surface('Plastic012A', .05, (.6, .6, .57), rough=.5, bump=.2),
 }
@@ -593,10 +605,20 @@ def k98(): # long wooden stock, bolt handle, iron sights
     for y in (-.0066,.0066): prism('clip side', [(-.0145,-.046),(-.0095,-.046),(-.0095,.016),(-.0145,.016)], .0010, steel, 0, y=y, joint='toob')
     finish('k98', size=3072, eyes=[(-.13, .10, .12), (-.066, 0, .040)])
 
+def used(n, col, metal, rough, height):
+    """Years in a holster: the finish is rubbed thin at some places, long scratches, and a bit of rust"""
+    thin = n.mul(n.step(.52, .67, n.noise((9, 26, 26), 4)), n.step(.36, .58, n.noise(260, 3)))
+    col = n.mix(n.mul(thin, .45), col, (.42, .41, .39)); rough = n.add(rough, n.mul(thin, .05))
+    lines = n.mul(n.step(.60, .66, n.noise((14, 700, 700), 2)), n.step(.45, .57, n.noise(22, 3)))
+    col = n.mix(n.mul(lines, .75), col, (.62, .60, .57)); height = n.sub(height, n.mul(lines, .00002))
+    rust = n.mul(n.step(.57, .68, n.noise(19, 5)), n.step(.49, .62, n.noise(330, 5, .7)))
+    col = n.mix(n.mul(rust, .65), col, (.115, .050, .022))
+    return col, n.lerp(n.mul(rust, .8), metal, .1), n.lerp(rust, rough, .75), height
+
 def mp5():
-    """With the fixed stock"""
-    bolt, red, white, paint, grip = (material(m) for m in ('bolt', 'red', 'white', 'phosphate', 'pad'))
-    hull = material('gray polymer')
+    """With the retractable stock"""
+    bolt, red, white, paint, grip = (material(m) for m in ('bolt', 'red', 'white', 'satin steel', 'pad'))
+    hull = material('satin black')
     arc = lambda r, z, a, b, n: [(r*math.cos(math.radians(a + (b - a)*i/n)), z + r*math.sin(math.radians(a + (b - a)*i/n))) for i in range(n + 1)]
     # Receiver of pressed steel: round on top, wider below
     half = [(0, .0235)] + arc(.0145, .009, 80, 0, 8) + [(.0145, .0050), (.0168, .0010), (.0168, -.0170), (.0150, -.0190), (0, -.0190)]
@@ -641,23 +663,21 @@ def mp5():
     rows += [(.0140, .0100, 0), (.0150, .0095, 0), (.0150, .0084, 0), (.0144, .0080, 0), (.0030, .0080, 0)]
     v = [turned(h, r + (.0008 if k and (min(m, n - m)//2 + k) % 2 else 0), 2*math.pi*m/n) for h, r, k in rows for m in range(n)]
     f = [[k*n + m, k*n + (m + 1) % n, (k + 1)*n + (m + 1) % n, (k + 1)*n + m] for k in range(len(rows) - 1) for m in range(n)]
-    drum = add('drum', v, f + [list(range(n)), list(range((len(rows) - 1)*n, len(rows)*n))[::-1]], paint, 0, 1, 'body')
+    drum = add('drum', v, f + [list(range(n)), list(range((len(rows) - 1)*n, len(rows)*n))[::-1]], material('satin drum'), 0, 1, 'body')
     cut(drum, tube(-.1250, -.0940, .0034, .0422, dark, bev=0, v=28), *[tube(y - .004, y + .004, .0016, .0365, dark, axis='Y', at=-.0940, bev=0, v=14) for y in (-.010, .010)])
     prism('rsbase', [(-.1180, .0175), (-.0700, .0175), (-.0730, .0225), (-.0790, .0245), (-.1130, .0245), (-.1160, .0225)], .0270, paint, .0014)
     prism('wedge', [(-.1100, .0200), (-.0830, .0200), (-.0860, .0228), (-.0898, .0247), (-.1066, .0363), (-.1100, .0345)], .0190, hull, .0008) # dark, it is in front of the eyes
     for y in (-1, 1): prism('ear', [(-.1130, .0200), (-.0830, .0200), (-.0850, .0290), (-.0930, .0385), (-.0985, .0410), (-.1070, .0410), (-.1115, .0385), (-.1130, .0340)], .0027, paint, .0010, y=y*.0123)
     o = tube(-.1118, -.1090, .0032, .0290, paint, v=18, bev=.0005)
     cut(o, prism('screw', [(-.1200, .0285), (-.1111, .0285), (-.1111, .0295), (-.1200, .0295)], .010, dark, 0))
-    # Handguard, with rough panels
-    side = [(.0118, .0045), (.0192, .0030), (.0226, -.0030), (.0238, -.0120), (.0232, -.0220), (.0196, -.0320), (.0130, -.0380), (.0060, -.0395)]
-    extrude('guard', mirrored(side), [(.1085, .90), (.1130, .985), (.1200, 1), (.2180, 1), (.2420, .965), (.2580, .90), (.2620, .84)], hull, .0012, zc=-.008)
-    panel = [(y*1.028, -.012 + (z + .012)*1.028) for y, z in side[2:6]] + [(y*.95, -.012 + (z + .012)*.95) for y, z in side[5:1:-1]]
-    for m in (1, -1): extrude('panel', [(m*y, z) for y, z in panel], [(.1240, 1), (.2170, 1)], grip, .0004, seg=1, zc=-.012)
+    # Slim handguard: smooth, with a flat side and a step along the upper edge
+    side = [(.0118, .0045), (.0186, .0032), (.0206, -.0010), (.0206, -.0050), (.0218, -.0066), (.0218, -.0230), (.0190, -.0315), (.0128, -.0372), (.0060, -.0388)]
+    extrude('guard', mirrored(side), [(.1085, .90), (.1130, .985), (.1200, 1), (.2180, 1), (.2420, .965), (.2580, .90), (.2620, .84)], hull, .0010, seg=3, zc=-.008)
+    tube(-.0206, .0206, .0026, -.0125, paint, axis='Y', at=.2490, v=16) # the pin that holds it
     prism('lip', [(.1130, -.0385), (.1180, -.0425), (.1240, -.0425), (.1300, -.0385)], .024, hull, .0012)
     # Trigger housing and grip in one piece
-    prism('lower', [(-.1350, -.0170), (.0300, -.0170), (.0300, -.0330), (.0160, -.0375), (-.0350, -.0400), (-.0960, -.0410), (-.1200, -.0370), (-.1350, -.0300)], .0310, hull, .0040, seg=3)
+    prism('lower', [(-.1350, -.0170), (.0300, -.0170), (.0300, -.0330), (.0160, -.0375), (-.0350, -.0400), (-.0960, -.0410), (-.1200, -.0370), (-.1350, -.0300)], .0310, paint, .0030, seg=3)
     loft('grip', [(-.036,.0285,-.0990,-.0440),(-.044,.0290,-.0965,-.0480),(-.052,.0295,-.0945,-.0500),(-.062,.0305,-.0955,-.0520),(-.074,.0320,-.0995,-.0550),(-.088,.0325,-.1035,-.0590),(-.102,.0318,-.1070,-.0635),(-.114,.0315,-.1110,-.0670),(-.121,.0325,-.1145,-.0670),(-.1245,.0295,-.1130,-.0690)], hull, axis='Z', n=28, power=2.7)
-    for y in (-1, 1): prism('stipple', [(-.0880, -.0560), (-.0610, -.0560), (-.0720, -.1100), (-.1010, -.1100)], .0030, grip, .0009, y=y*.0150)
     prism('tg', [(-.0560, -.0655), (.0040, -.0655), (.0120, -.0600), (.0180, -.0340), (.0135, -.0340), (.0080, -.0570), (.0025, -.0618), (-.0560, -.0618)], .0125, hull, .0012)
     prism('trigger', [(-.026, -.036), (-.014, -.036), (-.013, -.046), (-.008, -.057), (-.012, -.0585), (-.020, -.049)], .0075, paint, .0015, joint='trigger')
     # Selector at automatic fire: the white line points up, the handle is on the other side and hangs down.
@@ -691,14 +711,16 @@ def mp5():
     at = lambda f, i: tuple(front[i][k]*f + back[i][k]*(1 - f) for k in (0, 1))
     for f in (.22, .50, .78): prism('magrib', [at(f + .055, i) for i in range(3, 15)] + [at(f - .055, i) for i in range(14, 2, -1)], .0236, paint, .0009, joint='toob')
     prism('magfloor', [front[-1], back[-1], (back[-1][0] + .0015, back[-1][1] - .0055), (front[-1][0] + .0015, front[-1][1] - .0055)], .0250, paint, .0014, joint='toob')
-    # Stock: a cap on the receiver, then slim and higher towards the shoulder
-    extrude('cap', mirrored([(y*1.05, z*1.05) for y, z in half[:-3]] + [(.0177, -.0290), (.0130, -.0345), (0, -.0345)]), [(-.1590, .95), (-.1550, 1), (-.1330, 1), (-.1315, .975)], hull, .0012, zc=-.006)
-    loft('stock', smooth([(-.150,.0320,-.0330,.0205),(-.165,.0318,-.0340,.0180),(-.182,.0315,-.0360,.0135),(-.205,.0315,-.0400,.0105),(-.235,.0325,-.0500,.0095),(-.270,.0345,-.0660,.0090),
-        (-.305,.0370,-.0830,.0085),(-.335,.0385,-.0970,.0080),(-.352,.0390,-.1040,.0075)]), hull, n=36, power=2.8)
-    loft('butt', [(-.351,.0395,-.1050,.0085),(-.354,.0400,-.1060,.0090),(-.362,.0395,-.1065,.0085),(-.367,.0370,-.1045,.0060),(-.369,.0320,-.1000,.0010)], grip, n=36, power=2.9)
+    # Stock: a steel cap on the receiver, two rods and a thin butt plate
+    extrude('cap', mirrored([(y*1.05, z*1.05) for y, z in half[:-3]] + [(.0177, -.0290), (.0130, -.0345), (0, -.0345)]), [(-.1590, .95), (-.1550, 1), (-.1330, 1), (-.1315, .975)], paint, .0012, zc=-.006)
+    for y in (-1, 1):
+        prism('rod', [(-.3450, -.0060), (-.1400, -.0060), (-.1400, .0040), (-.3450, .0040)], .0052, paint, .0016, y=y*.0155, seg=3)
+        prism('groove', [(-.3300, -.0022), (-.1620, -.0022), (-.1620, .0002), (-.3300, .0002)], .0008, hull, .0002, y=y*.0181, seg=1)
+    prism('catch', [(-.1700, -.0330), (-.1560, -.0330), (-.1560, -.0180), (-.1640, -.0180), (-.1700, -.0240)], .0200, paint, .0014)
+    loft('butt', smooth([(.0200,.0200,-.3520,-.3430),(.0140,.0380,-.3560,-.3390),(-.0010,.0410,-.3540,-.3380),(-.0250,.0380,-.3500,-.3400),(-.0550,.0350,-.3500,-.3400),(-.0850,.0330,-.3540,-.3430),(-.0960,.0220,-.3560,-.3480)]), grip, axis='Z', n=28, power=3.0)
     tube(-.0170, .0170, .0042, -.0230, bolt, axis='Y', at=-.1450, v=18)
 
-    finish('mp5', size=3072, eyes=[(-.32, .10, .12), (-.217, 0, .042)])
+    finish('mp5', size=3072, eyes=[(-.32, .10, .12), (-.217, 0, .042)], extra={'satin steel': used})
 
 def launcher():
     """Rocket launcher: a short tube with a box magazine for four rockets"""

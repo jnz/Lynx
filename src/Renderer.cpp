@@ -1460,6 +1460,22 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     const CClientHUD& hud = m_world->m_hud;
     CModelMD5* defibmodel;
     md5_state_t* defibstate;
+    // The lamps nearby and the flashlight are reflected by the steel. Smooth, because the lamps change suddenly
+    vec3_t studio = vec3_t(1.0f, 1.0f, 1.0f)*(levellights.active ? 0.25f + 0.5f*levellights.ambient : 0.7f);
+    for(int i=0;i<dynlightcount;i++)
+    {
+        const float dist = dynlights[i].pos.Abs()/dynlights[i].radius; // in eye space
+        if(dist < 1.0f)
+            studio += dynlights[i].color*(0.45f*(1.0f - dist*dist)*(1.0f - dist*dist));
+    }
+    if(flashlight)
+        studio += spotcolor*0.10f;
+    const float studiomax = std::max(studio.x, std::max(studio.y, studio.z));
+    if(studiomax > 1.4f)
+        studio = studio*(1.4f/studiomax);
+    m_studio += (studio - m_studio)*std::min(1.0f, 6.0f*dt);
+    m_shader.Bind();
+    m_shader.SetStudio(m_studio);
     const bool defib = m_world->m_hud.GetDefib(&defibmodel, &defibstate); // the weapon has to be away first
     const float lower = defib ? 1.0f : (hud.reloading && !hud.HasReloadAnimation()) || hud.health <= 0 ? 1.0f : hud.throwing > 0.0f ? 0.7f : 0.0f; // the animations go on
     const float lowerstep = (hud.throwing > 0.0f || defib ? 7.0f : 4.0f)*dt;
@@ -1487,6 +1503,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         viewmodel->Render(viewmodelstate, pass, GetViewModelMatrix());
         m_world->m_hud.Animate(dt);
     }
+    m_shader.Bind();
+    m_shader.SetStudio(vec3_t::origin);
 
     // Don't leave the shadow map bound, we are going to render to it in the next frame
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SHADOW);

@@ -160,6 +160,7 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_dimlampcount = glGetUniformLocation(m_program, "dimlampcount");
 
     m_fade = glGetUniformLocation(m_program, "fade");
+    m_studio = glGetUniformLocation(m_program, "studio");
     m_closeup = glGetUniformLocation(m_program, "closeup");
     m_dye = glGetUniformLocation(m_program, "dye");
     m_dirt = glGetUniformLocation(m_program, "dirt");
@@ -321,6 +322,11 @@ void CShader::SetFuel(const float amount, const float* reach) const
     glUniform1f(m_fuel, amount);
     if(reach)
         glUniform1fv(m_reach, PUDDLE_DIRECTIONS, reach);
+}
+
+void CShader::SetStudio(const vec3_t& color) const
+{
+    glUniform3f(m_studio, color.x, color.y, color.z);
 }
 
 void CShader::SetGlow(const float glow) const
