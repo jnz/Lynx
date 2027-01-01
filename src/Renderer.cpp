@@ -1879,13 +1879,13 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
     alpha = std::max(0.0f, std::min(alpha + (g_help ? dt : -dt)/FADE_TIME, 1.0f));
     if(alpha <= 0.0f)
         return;
-    static const char* const HELP_KEY = "F1", * const HELP_TEXT = "Hide this help"; // first, so it is easy to find
+    static const char* const FIRST_KEY = "F1", * const FIRST_TEXT = "Hide this help"; // first, so it is easy to find
     static const struct { action_t action; const char* text; } keys[] = {
         { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_THROW2, "Throw a flare" }, { ACTION_USE, "Revive a player" }, { ACTION_SIDEARM, "Pistol and back" },
         { ACTION_NEXTWEAPON, "Next weapon" }, { ACTION_FLASHLIGHT, "Flashlight" }, { ACTION_SCORES, "Scoreboard" }, { ACTION_CHAT, "Chat" } };
     const float line = 1.15f*size;
-    float column = m_font.GetWidth(HELP_KEY, size) + 0.8f*size; // the text begins behind the longest key
-    float width = m_font.GetWidth(HELP_TEXT, size);
+    float column = m_font.GetWidth(FIRST_KEY, size) + 0.8f*size; // the text begins behind the longest key
+    float width = m_font.GetWidth(FIRST_TEXT, size);
     for(const auto& key : keys)
     {
         column = std::max(column, m_font.GetWidth(CSettings::GetKeyName(CSettings::GetKey(key.action)), size) + 0.8f*size);
@@ -1893,8 +1893,8 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
     }
     const int count = (int)(sizeof(keys)/sizeof(keys[0]));
     DrawPanel(x - 0.4f*size, y - 0.2f*size, column + width + 0.8f*size, (count + 1)*line + 0.4f*size, vec3_t(0.0f, 0.0f, 0.0f), 0.4f*alpha);
-    m_font.DrawGL(x, y, size, HELP_KEY, vec3_t(1.0f, 0.8f, 0.35f), alpha);
-    m_font.DrawGL(x + column, y, size, HELP_TEXT, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+    m_font.DrawGL(x, y, size, FIRST_KEY, vec3_t(1.0f, 0.8f, 0.35f), alpha);
+    m_font.DrawGL(x + column, y, size, FIRST_TEXT, vec3_t(1.0f, 1.0f, 1.0f), alpha);
     for(int i=0;i<count;i++)
     {
         m_font.DrawGL(x, y + (i + 1)*line, size, CSettings::GetKeyName(CSettings::GetKey(keys[i].action)), vec3_t(1.0f, 0.8f, 0.35f), alpha);

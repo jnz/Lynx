@@ -1543,6 +1543,8 @@ static void TestStrangers()
 // Password of the server, and a player with a lost connection
 static void TestFriendlyFire()
 {
+    CLynx::cfg.AddLine("sv_waves 0");
+    CLynx::cfg.AddLine("sv_zombies 3"); // without zombies, everybody is an enemy
     CLynx::cfg.AddLine("playername \"Anna\"");
     const int port = 29985;
     game_t game(port);
@@ -4523,7 +4525,7 @@ static void TestBodies()
 
     for(const char* path : { "zombie/zombie.md5mesh", "crawler/crawler.md5mesh" })
         TestZombieModel(&g.world, path);
-    CLynx::cfg.AddLine("sv_monster ");
+    CLynx::cfg.AddLine("sv_monster \"\"");
 }
 
 // Tall ones have more health, and a single bullet can take the head
@@ -4681,7 +4683,7 @@ static void TestZombieSizes()
             model.AddWound(&state, vec3_t(0.0f, crawler ? 1.2f : 2.5f, -5.0f), vec3_t(0.0f, 0.0f, 1.0f), true);
         CHECK(state.wounds.size() == 4*MAX_WOUNDS);
     }
-    CLynx::cfg.AddLine("sv_monster ");
+    CLynx::cfg.AddLine("sv_monster \"\"");
 }
 
 // Close to the double barrel, nobody survives, not even at the side. Far away it is only noise
@@ -5917,7 +5919,7 @@ static void TestDirector()
     {
         CWorld world;
         CHECK(world.LoadLevel(CLynx::GetBaseDirLevel() + "testlvl/level1.lbsp"));
-        CLynx::cfg.AddLine("sv_monster ");
+        CLynx::cfg.AddLine("sv_monster \"\"");
         CLynx::cfg.AddLine("sv_zombiesizes 0");
         int strong[3] = { 0, 0, 0 };
         for(int k=0;k<3;k++)
