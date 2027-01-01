@@ -83,7 +83,7 @@ protected:
     bool         FindSpawnPos(const std::vector<CGameObjPlayer*>& players, vec3_t* pos) const;
     /// Remove all objects of this type, see CObj::GetType
     void         RemoveObjects(const int type);
-    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks), weapons (sv_weapons), Molotovs (sv_molotovs),
+    /// Boxes with ammo (sv_ammoboxes), medkits (sv_healthpacks), painkillers (sv_painkillers), weapons (sv_weapons), Molotovs (sv_molotovs),
     /// flares (sv_flares) and defibrillators (sv_defibs) appear in the pause between two waves, where nobody is, and
     /// nobody can see it. They stay there until someone takes them.
     void         UpdateItems(const std::vector<CGameObjPlayer*>& alive, const std::vector<CGameObjPlayer*>& players);

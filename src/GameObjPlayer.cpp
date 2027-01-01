@@ -7,6 +7,9 @@
 #include "GameObjItem.h"
 
 #define MEDKIT_HEALTH       50
+#define PILLS_HEALTH        30
+#define PILLS_STAY          10   // of it, the rest goes away
+#define PILLS_INTERVAL      2000 // ms, then one point of it is gone
 #define THROW_PAUSE         700     // ms
 #define REVIVE_TIME         1500    // ms, the animation of the defibrillator has the same time
 #define REVIVE_SHOW         350     // ms
@@ -31,6 +34,8 @@ CGameObjPlayer::CGameObjPlayer(CWorld* world) : CGameObj(world)
     m_zoom = false;
     m_nextthrow = 0;
     m_defib = m_usekey = m_usedone = false;
+    m_temphealth = m_faded = 0;
+    m_nextfade = 0;
     m_revivetarget = 0;
     m_revivestart = m_reviveshow = m_downend = m_helptime = m_protected = 0;
     for(int i=0;i<THROW_COUNT;i++)
@@ -231,12 +236,52 @@ bool CGameObjPlayer::GiveDefib()
 
 bool CGameObjPlayer::GiveHealth()
 {
-    if(IsDead() || GetHealth() >= GAME_OBJ_BASE_HEALTH)
+    if(!Heal(MEDKIT_HEALTH))
         return false;
-    SetHealth(std::min(GAME_OBJ_BASE_HEALTH, GetHealth() + MEDKIT_HEALTH));
+    UpdateHUD();
     if(GetClient())
         GetClient()->hud.healed++;
     return true;
+}
+
+bool CGameObjPlayer::Heal(const int amount)
+{
+    const int temp = GetTempHealth(), real = GetHealth() - temp;
+    if(IsDead() || amount <= 0 || real >= GAME_OBJ_BASE_HEALTH)
+        return false;
+    const int healed = std::min(GAME_OBJ_BASE_HEALTH, real + amount);
+    m_temphealth = std::min(temp, GAME_OBJ_BASE_HEALTH - healed);
+    SetHealth(healed + m_temphealth);
+    return true;
+}
+
+bool CGameObjPlayer::GivePainkillers()
+{
+    const int more = std::min(PILLS_HEALTH, GAME_OBJ_BASE_HEALTH - GetHealth());
+    if(IsDead() || more <= 0)
+        return false;
+    const int temp = GetTempHealth();
+    if(temp == 0)
+        m_nextfade = GetWorld()->GetLeveltime() + PILLS_INTERVAL;
+    SetHealth(GetHealth() + more);
+    m_temphealth = temp + std::max(0, more - PILLS_STAY);
+    UpdateHUD();
+    return true;
+}
+
+void CGameObjPlayer::UpdatePainkillers()
+{
+    m_temphealth = GetTempHealth(); // 0 for dead players
+    const uint32_t now = GetWorld()->GetLeveltime();
+    if(m_temphealth == 0 || (int32_t)(now - m_nextfade) < 0)
+        return;
+    m_nextfade = now + PILLS_INTERVAL;
+    m_temphealth--;
+    SetHealth(GetHealth() - 1);
+    m_faded++;
+    if(GetClient())
+        GetClient()->hud.faded++;
+    UpdateHUD();
 }
 
 void CGameObjPlayer::CmdReload()
@@ -806,6 +851,7 @@ void CGameObjPlayer::Respawn(const vec3_t& location,
                              const quaternion_t& rotation)
 {
     CGameObj::Respawn(location, rotation);
+    m_temphealth = 0;
 
     RemoveFlags(OBJ_FLAGS_GHOST | OBJ_FLAGS_BODY);
     m_downend = m_helptime = m_protected = m_reviveshow = 0;
@@ -841,7 +887,9 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
     if(!CheckFriendlyFire(&damage, dir, dealer))
         return;
 
+    const int temp = GetTempHealth();
     CGameObj::DealDamage(damage, hitpoint, dir, dealer, killed_me);
+    m_temphealth = std::max(0, temp - std::max(0, damage));
     if(damage > 0 && !m_reflected && GetClient())
         GetClient()->hud.AddHurt(dir);
 
@@ -877,6 +925,7 @@ void CGameObjPlayer::DealDamage(int damage, const vec3_t& hitpoint, const vec3_t
 void CGameObjPlayer::Die(const bool down)
 {
     SetHealth(0);
+    m_temphealth = 0;
     m_revivetarget = 0;
     ShowRevive(0);
     if(m_gamelogic && !m_gamelogic->IsInstantRespawn())
@@ -950,6 +999,7 @@ player_state_t CGameObjPlayer::GetState() const
     std::copy(m_reserve, m_reserve + WEAPON_COUNT, state.reserve);
     std::copy(m_throwables, m_throwables + THROW_COUNT, state.throwables);
     state.defib = m_defib;
+    state.temphealth = GetTempHealth();
     return state;
 }
 
@@ -962,7 +1012,11 @@ void CGameObjPlayer::SetState(const player_state_t& state)
     m_defib = state.defib;
     ActivateWeapon(state.weapon);
     if(state.health > 0)
+    {
         SetHealth(state.health);
+        m_temphealth = state.temphealth;
+        m_nextfade = GetWorld()->GetLeveltime() + PILLS_INTERVAL;
+    }
     else
         Die(false);
     UpdateHUD();

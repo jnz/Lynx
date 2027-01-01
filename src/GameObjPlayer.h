@@ -15,6 +15,7 @@ struct player_state_t
     int             reserve[WEAPON_COUNT]; ///< ammo without the magazine, -1 = unlimited
     int             throwables[THROW_COUNT]; ///< how many are left
     bool            defib; ///< a defibrillator to revive somebody
+    int             temphealth; ///< part of health, see CGameObjPlayer::GetTempHealth
 };
 
 /// A player on the server: weapons, ammo, health.
@@ -73,6 +74,15 @@ public:
     bool            UsesAmmo(const weapon_type_t type) const;
     bool            GiveWeapon(const weapon_type_t type); ///< false: the player already has it
     bool            GiveHealth(); ///< from a medkit. false: not hurt
+    bool            GivePainkillers(); ///< less than a medkit, and most of it goes away. false: not hurt
+    /// More health that stays. false: not hurt, painkillers do not count
+    bool            Heal(const int amount);
+    /// Part of the health from painkillers. It is the first to go if something hurts, and nobody dies from its end
+    int             GetTempHealth() const { return std::max(0, std::min(m_temphealth, GetHealth() - 1)); }
+    /// Painkillers get weaker, has to be called all the time
+    void            UpdatePainkillers();
+    /// So much health has gone away like this since the last call
+    int             TakeFaded() { const int faded = m_faded; m_faded = 0; return faded; }
     bool            GiveThrowable(const throw_type_t type); ///< false: no space for another one
     bool            GiveDefib(); ///< false: there is already one
     bool            HasDefib() const { return m_defib; } ///< see CmdUse
@@ -179,6 +189,9 @@ private:
 
     /// Damage of a teammate: less, none, or it goes back. false: this player is not hurt
     bool            CheckFriendlyFire(int* damage, const vec3_t& dir, CGameObj* dealer);
+    int             m_temphealth;  ///< see GetTempHealth
+    uint32_t        m_nextfade;    ///< leveltime when the next point of it is gone
+    int             m_faded;       ///< see TakeFaded
     bool            m_defib;       ///< see HasDefib
     bool            m_usekey;      ///< see CmdUse
     bool            m_usedone;     ///< since the key is down

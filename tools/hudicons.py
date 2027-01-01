@@ -1,4 +1,4 @@
-"""Icons for the HUD: flare and defibrillator, drawn without a source picture.
+"""Icons for the HUD: flare, defibrillator and painkillers, drawn without a source picture.
 
 usage: python3 hudicons.py game/baselynx/texture
 """
@@ -34,3 +34,10 @@ outline(d,h,12,(226,28,30,255))
 b=[(96,22),(54,80),(78,80),(66,122),(112,60),(86,60)]
 outline(d,[(x*K,y*K) for x,y in b],9,(255,205,40,255))
 save(i,D+'/hud_defib.png',166,150)
+# painkillers: bottle with a white cap
+i,d=new(118,160)
+def box(x0,y0,x1,y1,r,fill): d.rounded_rectangle([x0*K,y0*K,x1*K,y1*K],r*K,fill=fill,outline=(20,20,20,255),width=9*K)
+box(12,40,106,156,20,(255,140,30,255)); box(6,4,112,50,11,(255,255,255,255))
+d.rectangle([21*K,76*K,97*K,128*K],fill=(255,255,255,255))
+d.rectangle([53*K,82*K,65*K,122*K],fill=(40,110,215,255)); d.rectangle([39*K,96*K,79*K,108*K],fill=(40,110,215,255))
+save(i,D+'/hud_painkillers.png',118,160)

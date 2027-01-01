@@ -14,6 +14,8 @@ public:
     void    StartWave(const std::map<int, int>& health);
     /// Call this all the time during a wave
     void    Update(const std::map<int, int>& health);
+    /// The painkillers of a player get weaker: this is not damage. Call it before Update
+    void    Fade(const int player, const int health);
     /// Before the dead players are back
     void    EndWave(const std::map<int, int>& health);
 

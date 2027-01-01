@@ -53,9 +53,15 @@
 #include <random>
 
 static int g_failed = 0;
-#define CHECK(x) do { if(!(x)) { \
-    fprintf(stderr, "%s:%i: CHECK failed: %s\n", __FILE__, __LINE__, #x); \
-    g_failed++; } } while(0)
+static std::string g_failures; // the first ones, to show them again at the end of the long output
+static void Fail(const char* file, const int line, const char* what)
+{
+    const std::string text = std::string(file) + ":" + std::to_string(line) + ": CHECK failed: " + what + "\n";
+    fprintf(stderr, "%s", text.c_str());
+    if(g_failed++ < 20)
+        g_failures += text;
+}
+#define CHECK(x) do { if(!(x)) Fail(__FILE__, __LINE__, #x); } while(0)
 
 static bool Near(float a, float b) { return fabsf(a-b) < 0.0001f; }
 
@@ -1310,6 +1316,7 @@ static CClientInfo* FindClient(CServer& server, const std::string& name)
 // Chat, names and the admin
 static void TestCommands()
 {
+    CLynx::cfg.AddLine("sv_zombies 0"); // nobody is allowed to bite, this counts the deaths
     CLynx::cfg.AddLine("playername \"Anna\"");
     CLynx::cfg.AddLine("sv_adminpassword \"top secret\"");
     CLynx::cfg.AddLine("sv_testvar \"1\"");
@@ -1412,6 +1419,7 @@ static void TestCommands()
     CHECK(!game.client.IsRunning() && game.client.GetDisconnectReason() == DISCONNECT_RESTART);
     CLynx::cfg.AddLine("sv_adminpassword \"\"");
     CLynx::cfg.AddLine("playername \"Player\"");
+    CLynx::cfg.AddLine("sv_zombies 3");
 }
 
 // Low, medium and high in the menu
@@ -6025,6 +6033,123 @@ static void TestDirector()
     CLynx::cfg.AddLine("sv_director 0");
 }
 
+static void TestPainkillers()
+{
+    CLynx::cfg.AddLine("sv_waves 1");
+    CLynx::cfg.AddLine("sv_zombies 1");
+    CLynx::cfg.AddLine("sv_painkillers 1");
+    wavegame_t g("testlvl/level1.lbsp");
+    CGameObjPlayer* player = AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(0).point);
+    player->SetClientID(&g.game, -1);
+    const auto wait = [&](const int ms) { // only the painkillers, without the rest of the game
+        for(int i=0;i<ms/20;i++)
+        {
+            g.world.Update(0.02f, g.time += 20);
+            player->UpdatePainkillers();
+        }
+    };
+    const auto hurt = [&](const int damage) {
+        bool killed;
+        player->DealDamage(damage, player->GetOrigin(), vec3_t::xAxis, NULL, killed);
+    };
+    wait(20);
+    CHECK(!player->GivePainkillers() && player->GetTempHealth() == 0); // not hurt
+    player->SetHealth(40);
+    CHECK(player->GivePainkillers() && player->GetHealth() == 70 && player->GetTempHealth() == 20);
+    wait(1900);
+    CHECK(player->GetHealth() == 70);
+    wait(8200);
+    CHECK(player->GetHealth() == 65 && player->GetTempHealth() == 15 && player->TakeFaded() == 5 && player->TakeFaded() == 0);
+    hurt(10); // the painkillers first
+    CHECK(player->GetHealth() == 55 && player->GetTempHealth() == 5);
+    const player_state_t state = player->GetState(); // for a reconnect
+    wait(40000);
+    CHECK(player->GetHealth() == 50 && player->GetTempHealth() == 0); // a bit more than before
+    player->SetState(state);
+    CHECK(player->GetHealth() == 55 && player->GetTempHealth() == 5);
+    hurt(20);
+    CHECK(player->GetHealth() == 35 && player->GetTempHealth() == 0);
+
+    // Nobody dies from it, and a medkit is for the real health
+    player->SetHealth(1);
+    CHECK(player->GivePainkillers() && player->GetHealth() == 31);
+    wait(70000);
+    CHECK(player->GetHealth() == 11 && !player->IsDead());
+    for(int i=0;i<3;i++)
+        CHECK(player->GivePainkillers());
+    CHECK(player->GetHealth() == 100 && player->GetTempHealth() == 59 && !player->GivePainkillers());
+    CHECK(player->GiveHealth() && player->GetHealth() == 100 && player->GetTempHealth() == 9);
+    CHECK(player->GiveHealth() && player->GetHealth() == 100 && player->GetTempHealth() == 0 && !player->GiveHealth());
+    player->SetHealth(50);
+    player->GivePainkillers();
+    player->Respawn();
+    CHECK(player->GetHealth() == 100 && player->GetTempHealth() == 0);
+
+    // The client: it is no hit if they get weaker, and it shows what we have taken
+    CClientHUD server, client;
+    const auto send = [&]() {
+        CStream stream;
+        stream.SetSize(1024);
+        server.Serialize(true, &stream, NULL);
+        stream.ResetReadPosition();
+        client.Serialize(false, &stream, NULL);
+    };
+    server.health = 70;
+    server.pickups = 7; // from the last game
+    send();
+    CHECK(client.lastpickups[0].time == 0.0f);
+    server.health--;
+    server.faded++;
+    send();
+    CHECK(client.hurttime == 0.0f && client.hurtkick == 0.0f);
+    server.health -= 9;
+    server.faded++; // at the same time
+    send();
+    CHECK(client.hurttime > 0.0f && client.hurtstrength == 0.5f);
+    server.AddPickup(ITEM_AMMO, WEAPON_MP5, 300);
+    send();
+    send(); // only once
+    server.AddPickup(ITEM_PAINKILLERS, 0, 30);
+    send();
+    const CClientHUD::pickup_t* last = client.lastpickups;
+    CHECK(last[0].type == ITEM_PAINKILLERS && last[0].count == 30 && last[0].time > 0.0f);
+    CHECK(last[1].type == ITEM_AMMO && last[1].detail == WEAPON_MP5 && last[1].count == 300 && last[2].time == 0.0f);
+    client.UpdateAim(PICKUP_SHOW + 0.1f);
+    CHECK(last[0].time == 0.0f && last[1].time == 0.0f);
+    CHECK(CGameObjItem::GetPickupText(ITEM_AMMO, WEAPON_MP5, 300) == "+300 MP5 ammo");
+    for(int i=0;i<ITEM_COUNT;i++)
+        CHECK(!CGameObjItem::GetPickupText(i, 1, 1).empty());
+    CHECK(CGameObjItem::GetPickupText(255, 255, 1).empty() && !CGameObjItem::GetPickupText(ITEM_AMMO, 255, 1).empty()); // from a broken server
+
+    // The director knows that this is no damage
+    CDirector director;
+    director.StartWave({ { 1, 100 } });
+    director.Fade(1, 20);
+    director.Update({ { 1, 80 } });
+    director.Fade(2, 20); // unknown
+    director.EndWave({ { 1, 70 } });
+    CHECK(fabsf(director.GetLost() - 0.1f) < 0.001f);
+
+    // In the game: it is in the level, and the player takes it
+    wavegame_t g2("testlvl/level1.lbsp");
+    player = AddTestPlayer(&g2.world, g2.world.GetBSP()->GetSpawnPoint(0).point);
+    player->SetClientID(&g2.game, -1);
+    g2.Run(5.0f);
+    std::vector<CGameObjItem*> pills = GetItems(&g2.world, ITEM_PAINKILLERS);
+    CHECK(pills.size() == 1);
+    if(pills.empty())
+        return;
+    CHECK(CFiles::Exists(CLynx::GetBaseDirModel() + "painkillers/painkillers.md5mesh") && CFiles::Exists(CLynx::GetBaseDirSound() + "pills.ogg"));
+    player->SetHealth(50);
+    player->SetOrigin(pills[0]->GetOrigin() + vec3_t(0.0f, player->GetRadius(), 0.0f));
+    g2.Run(0.1f);
+    CHECK(GetItems(&g2.world, ITEM_PAINKILLERS).empty() && player->GetHealth() == 80);
+    g2.Run(4.1f);
+    CHECK(player->GetHealth() == 78); // the game logic does it
+    CLynx::cfg.AddLine("sv_waves 0");
+    CLynx::cfg.AddLine("sv_zombies 3");
+}
+
 int main(int argc, char** argv)
 {
     CLynx::cfg.AddLine("bind_fire \"J\"");
@@ -6081,6 +6206,7 @@ int main(int argc, char** argv)
         { "Bodies", TestBodies },
         { "Crowd", TestCrowd },
         { "ZombieArc", TestZombieArc },
+        { "Painkillers", TestPainkillers },
         { "Director", TestDirector },
         { "ZombieSizes", TestZombieSizes },
         { "DoubleShotgun", TestDoubleShotgun },
@@ -6119,6 +6245,7 @@ int main(int argc, char** argv)
     }
 
     std::filesystem::remove_all(tmpdir);
+    fprintf(stderr, "%s", g_failures.c_str());
     fprintf(stderr, g_failed ? "%i checks FAILED\n" : "All tests passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

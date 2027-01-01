@@ -96,6 +96,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_molotovs*: Molotov cocktails to find, plus one for every other player
 - *sv_healthpacks*: medkits (+50 health), plus one for every other player. They
   appear like the ammo. 0 = none, then the end of a wave heals everybody
+- *sv_painkillers*: painkillers (+30 health), plus one for every other player. They only help for
+  a while: you lose one point every two seconds, until 10 of the 30 are left. 0 = none
 - *sv_waveheal*: health for everybody at the end of a wave. 0 = search for medkits, 100 = all of it
 - *sv_weapons*: weapons to find in the pause, plus one for every other player. Only those that
   somebody doesn't have yet, and you can't take a weapon twice

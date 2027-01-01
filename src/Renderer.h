@@ -209,12 +209,13 @@ protected:
     unsigned int m_crosshair_height;
 
     /// Symbols of the HUD
-    typedef enum { ICON_HEALTH = 0, ICON_AMMO, ICON_MOLOTOV, ICON_FLARE, ICON_DEFIB, ICON_COUNT } icon_t;
+    typedef enum { ICON_HEALTH = 0, ICON_AMMO, ICON_MOLOTOV, ICON_FLARE, ICON_DEFIB, ICON_PAINKILLERS, ICON_COUNT } icon_t;
     unsigned int m_icons[ICON_COUNT];
     float        m_iconaspect[ICON_COUNT]; ///< width/height
     /// pulse: 0 = normal, 1 = larger and brighter. Returns the width
     float        DrawIcon(const icon_t icon, const float x, const float y, const float height, const float pulse=0.0f) const;
-    void         DrawHealing(const float time) const; ///< 0..1
+    void         DrawPickupLight(const float time, const vec3_t& color, const icon_t icon) const; ///< time: 0..1
+    void         DrawPickups(const float left, const float bottom, const float size); ///< size of the text
 
     float        m_frametime;           ///< average in s
     float        m_maxbodies;

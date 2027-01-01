@@ -12,6 +12,7 @@ enum item_type_t
     ITEM_FLARE,
     ITEM_DEFIB,     // to revive a dead player
     ITEM_SAMPLE,    // hidden: a tube with the virus, the next wave has fewer zombies
+    ITEM_PAINKILLERS, // some health, but only for a while
     ITEM_COUNT      // make this the last item
 };
 
@@ -40,6 +41,7 @@ public:
                                                 type == ITEM_MOLOTOV ? "molotov/molotov.md5mesh" :
                                                 type == ITEM_FLARE ? "flare/flare.md5mesh" :
                                                 type == ITEM_DEFIB ? "aed/aed.md5mesh" :
+                                                type == ITEM_PAINKILLERS ? "painkillers/painkillers.md5mesh" :
                                                 type == ITEM_SAMPLE ? GetSampleResource(sample) : weapon_t::Get(weapon)->resource));
         m_ammotype = type == ITEM_AMMO ? weapon_t::GetAmmoType(weapon) : WEAPON_NONE;
         Fill();
@@ -80,6 +82,24 @@ public:
     {
         const std::string name = sample == SAMPLE_RED ? "sample_red" : sample == SAMPLE_YELLOW ? "sample_yellow" : "sample";
         return name + "/" + name + ".md5mesh";
+    }
+
+    /// What the player can read after taking it, see CClientHUD::AddPickup
+    static std::string GetPickupText(const int type, const int detail, const int count)
+    {
+        const std::string number = "+" + std::to_string(count);
+        switch(type)
+        {
+        case ITEM_AMMO:        return number + " " + weapon_t::Get(detail)->name + " ammo";
+        case ITEM_HEALTH:      return number + " health";
+        case ITEM_PAINKILLERS: return number + " health for a while";
+        case ITEM_WEAPON:      return weapon_t::Get(detail)->name;
+        case ITEM_MOLOTOV:     return "Molotov cocktail";
+        case ITEM_FLARE:       return "Flare";
+        case ITEM_DEFIB:       return "Defibrillator";
+        case ITEM_SAMPLE:      return std::string(detail == SAMPLE_RED ? "Red" : detail == SAMPLE_YELLOW ? "Yellow" : "Green") + " virus sample";
+        default:               return "";
+        }
     }
 
     int           m_ammo; ///< bullets that are left in the box

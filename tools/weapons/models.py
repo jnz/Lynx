@@ -181,6 +181,9 @@ SURFACES = {
     'dull yellow': Surface('Plastic012A', .05, (.17, .115, .012), rough=.5, bump=.2),
     'tube glass': Surface('Plastic012A', .3, (.09, .13, .10), rough=.08, bump=0, contrast=.1),
     'red': Surface('Plastic012A', .05, (.40, .02, .015), rough=.5, bump=.2),
+    'pill bottle': Surface('Plastic012A', .05, (.46, .085, .003), rough=.3, bump=.1),
+    'pill label': Surface('Plastic012A', .05, (.34, .34, .32), rough=.6, bump=.2),
+    'label blue': Surface('Plastic012A', .05, (.03, .14, .42), rough=.5, bump=.2),
     'white': Surface('Plastic012A', .05, (.6, .6, .57), rough=.5, bump=.2),
 }
 

@@ -31,6 +31,13 @@ void CDirector::Update(const std::map<int, int>& health)
     }
 }
 
+void CDirector::Fade(const int player, const int health)
+{
+    const auto iter = m_health.find(player);
+    if(iter != m_health.end())
+        iter->second = std::max(0, iter->second - health);
+}
+
 void CDirector::EndWave(const std::map<int, int>& health)
 {
     Update(health);

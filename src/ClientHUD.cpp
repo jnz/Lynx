@@ -28,6 +28,11 @@ CClientHUD::CClientHUD(void)
     headshots = 0;
     headrow = 0;
     healed = supplied = 0;
+    pickups = pickuptype = pickupdetail = 0;
+    pickupcount = 0;
+    faded = 0;
+    for(pickup_t& pickup : lastpickups)
+        pickup = { 0, 0, 0, 0.0f };
     hurts = hurtdir = 0;
     downtime = defib = revive = 0;
     m_defibmodel = NULL;
@@ -78,6 +83,14 @@ float CClientHUD::GetMouseScale() const
     return zoom > 0 ? GetFOV()/90.0f : 1.0f + (AIM_MOUSE*GetAimSize() - 1.0f)*aimzoom;
 }
 
+void CClientHUD::AddPickup(const int type, const int detail, const int count)
+{
+    pickuptype = (uint8_t)type;
+    pickupdetail = (uint8_t)detail;
+    pickupcount = (uint16_t)std::max(0, std::min(count, 0xffff));
+    pickups++;
+}
+
 void CClientHUD::AddHurt(const vec3_t& dir)
 {
     if(dir.x*dir.x + dir.z*dir.z < 0.01f*dir.AbsSquared() || dir.AbsSquared() < 0.0001f)
@@ -108,6 +121,8 @@ void CClientHUD::UpdateAim(const float dt)
 {
     for(hurt_t& mark : hurtmarks)
         mark.time = health > 0 ? std::max(0.0f, mark.time - dt) : 0.0f;
+    for(pickup_t& pickup : lastpickups)
+        pickup.time = health > 0 ? std::max(0.0f, pickup.time - dt) : 0.0f;
     hurttime = health > 0 ? std::max(0.0f, hurttime - dt) : 0.0f;
     const bool possible = !m_defibmodel && !reloading && health > 0 && sight_t::Get(weapon);
     const float step = dt/AIM_TIME;
@@ -141,6 +156,11 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->WriteBYTE(headrow);
         stream->WriteBYTE(healed);
         stream->WriteBYTE(supplied);
+        stream->WriteBYTE(pickups);
+        stream->WriteBYTE(pickuptype);
+        stream->WriteBYTE(pickupdetail);
+        stream->WriteWORD(pickupcount);
+        stream->WriteBYTE(faded);
         stream->WriteBYTE(hurts);
         stream->WriteBYTE(hurtdir);
         stream->WriteBYTE(downtime);
@@ -161,6 +181,8 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const uint8_t oldheadrow = headrow;
         const uint8_t oldhealed = healed;
         const uint8_t oldsupplied = supplied;
+        const uint8_t oldpickups = pickups;
+        const uint8_t oldfaded = faded;
         const uint8_t oldhurts = hurts;
         const int oldhealth = health;
         const uint8_t oldrevive = revive;
@@ -185,6 +207,11 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->ReadBYTE(&headrow);
         stream->ReadBYTE(&healed);
         stream->ReadBYTE(&supplied);
+        stream->ReadBYTE(&pickups);
+        stream->ReadBYTE(&pickuptype);
+        stream->ReadBYTE(&pickupdetail);
+        stream->ReadWORD(&pickupcount);
+        stream->ReadBYTE(&faded);
         stream->ReadBYTE(&hurts);
         stream->ReadBYTE(&hurtdir);
         stream->ReadBYTE(&downtime);
@@ -211,9 +238,15 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
             headrowtime = HEADROW_TIME;
         if(m_known && hurts != oldhurts && health > 0)
             AddHurtMark(2.0f*lynxmath::PI*hurtdir/256.0f);
-        if(m_known && health < oldhealth && health > 0)
+        if(m_known && pickups != oldpickups && health > 0)
         {
-            hurtstrength = std::max(0.25f, std::min((oldhealth - health)/16.0f, 1.0f));
+            std::copy_backward(lastpickups, lastpickups + PICKUPS - 1, lastpickups + PICKUPS);
+            lastpickups[0] = { pickuptype, pickupdetail, pickupcount, PICKUP_SHOW };
+        }
+        const int lost = oldhealth - health - (uint8_t)(faded - oldfaded); // painkillers do not hurt
+        if(m_known && lost > 0 && health > 0)
+        {
+            hurtstrength = std::max(0.25f, std::min(lost/16.0f, 1.0f));
             hurttime = HURT_FLASH_TIME;
             hurtkick = std::max(hurtkick, hurtstrength);
         }

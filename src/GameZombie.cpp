@@ -101,6 +101,7 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"ammo_k98/ammo_k98.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
     {"ammo_grenade/ammo_grenade.md5mesh", LYNX_RESOURCE_TYPE_MD5}   ,
     {"medkit/medkit.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"painkillers/painkillers.md5mesh", LYNX_RESOURCE_TYPE_MD5}  ,
     {"player/player.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
     {"crawler/crawler.md5mesh"       , LYNX_RESOURCE_TYPE_MD5}   ,
     {"zombie/zombie.md5mesh"         , LYNX_RESOURCE_TYPE_MD5}   ,
@@ -206,6 +207,7 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"land.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"ammo.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"medkit.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"pills.ogg"                      , LYNX_RESOURCE_TYPE_SOUND} ,
     {"draw.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"zoom.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"hit.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
@@ -418,6 +420,7 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
             // set player animation to run, if horizontal speed is > 0
             const bool pistol = obj->GetWeaponType() == WEAPON_PISTOL;
             ((CGameObjPlayer*)obj)->UpdateDown();
+            ((CGameObjPlayer*)obj)->UpdatePainkillers();
             if(obj->GetHealth() <= 0)
                 obj->SetAnimation(ANIMATION_DEATH);
             else if((obj->GetVel().x*obj->GetVel().x + obj->GetVel().z*obj->GetVel().z) > 0.25f)
@@ -976,7 +979,10 @@ void CGameZombie::UpdateWaves()
 
     std::map<int, int> health;
     for(CGameObjPlayer* player : players)
+    {
         health[player->GetID()] = player->GetHealth();
+        m_director.Fade(player->GetID(), player->TakeFaded());
+    }
 
     switch(m_wavestate)
     {
@@ -1034,7 +1040,7 @@ void CGameZombie::UpdateWaves()
                     player->SetHealth(std::max(WAVE_RESPAWN_HEALTH, heal));
                 }
                 else
-                    player->SetHealth(std::min(player->GetHealth() + heal, std::max(GAME_OBJ_BASE_HEALTH, player->GetHealth())));
+                    player->Heal(heal);
                 if(CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4) < 1) // or search for it
                     player->RefillAmmo();
             }
@@ -1110,12 +1116,17 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
             lost &= (player->GetOrigin() - item->GetOrigin()).AbsSquared() > ITEM_LOST_DIST*ITEM_LOST_DIST;
             if(owner || !item->IsTouching(player))
                 continue;
+            const int oldammo = item->m_ammo, oldhealth = player->GetHealth();
             if(!(type == ITEM_AMMO ? player->GiveAmmo(item->GetAmmoType(), item->m_ammo) : type == ITEM_HEALTH ? player->GiveHealth() :
                  type == ITEM_MOLOTOV ? player->GiveThrowable(THROW_MOLOTOV) :
+                 type == ITEM_PAINKILLERS ? player->GivePainkillers() :
                  type == ITEM_FLARE ? player->GiveThrowable(THROW_FLARE) : type == ITEM_DEFIB ? player->GiveDefib() :
                  type == ITEM_SAMPLE || player->GiveWeapon(weapon)))
                 continue;
             owner = player;
+            if(player->GetClient())
+                player->GetClient()->hud.AddPickup(type, type == ITEM_AMMO ? item->GetAmmoType() : type == ITEM_SAMPLE ? (int)item->GetSample() : (int)weapon,
+                                                   type == ITEM_AMMO ? oldammo - item->m_ammo : player->GetHealth() - oldhealth);
             if(type == ITEM_SAMPLE)
                 FindSample(player, item->GetSample());
             if(type == ITEM_FLARE)
@@ -1141,7 +1152,7 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
             continue;
         }
         if(owner)
-            owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : type == ITEM_SAMPLE ? "sample.ogg" : "ammo.ogg"), 200);
+            owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : type == ITEM_PAINKILLERS ? "pills.ogg" : type == ITEM_SAMPLE ? "sample.ogg" : "ammo.ogg"), 200);
         else
             m_newitems[type]++;
         // The rest in the box is for the others, also for those who are dead at the moment
@@ -1219,6 +1230,7 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
     // More players need more
     const int ammoboxes = CLynx::cfg.GetVarAsInt("sv_ammoboxes", 4);
     const int healthpacks = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2);
+    const int painkillers = CLynx::cfg.GetVarAsInt("sv_painkillers", 1);
     const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
     const int molotovs = CLynx::cfg.GetVarAsInt("sv_molotovs", 2);
     const int limit[ITEM_COUNT] = { m_director.GetItems(ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0, 0.5f, 0.25f),
@@ -1229,7 +1241,8 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
                                     // Every second wave, and nobody needs it alone
                                     players > 1 && CGameObjPlayer::GetDownTime() > 0 && (m_wave < 2 || m_wave % 2 == 0) ?
                                         std::max(0, CLynx::cfg.GetVarAsInt("sv_defibs", 1)) : 0,
-                                    CLynx::cfg.GetVarAsInt("sv_sample", 1) ? 1 : 0 };
+                                    CLynx::cfg.GetVarAsInt("sv_sample", 1) ? 1 : 0,
+                                    m_director.GetItems(painkillers > 0 ? painkillers + players - 1 : 0, 1.0f, 0.5f) };
     for(int i=0;i<ITEM_COUNT;i++)
     {
         const int count = (int)std::count_if(items.begin(), items.end(), [&](const CObj* item)

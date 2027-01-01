@@ -11,6 +11,8 @@
 #define KILL_TIME           1.5f ///< in s, the next kill has to be faster for a multikill
 #define HEADROW_TIME        1.8f ///< in s, the number of headshots in a row is visible
 #define PICKUP_TIME         1.1f ///< in s
+#define PICKUPS             3 ///< so many are visible at the same time
+#define PICKUP_SHOW         2.2f ///< in s, the name of it is visible
 #define HURT_TIME           1.2f ///< in s, the mark for the direction of a hit is visible
 #define HURT_MARKS          4
 #define HURT_FLASH_TIME     0.5f ///< in s, red screen after a hit
@@ -54,6 +56,12 @@ public:
     uint8_t           healed;             ///< we have taken a medkit
     uint8_t           supplied;           ///< we have taken ammo or a weapon
 
+    uint8_t           pickups;            ///< we have taken something, see AddPickup
+    uint8_t           pickuptype;         ///< item_type_t
+    uint8_t           pickupdetail;       ///< weapon_type_t or sample_t
+    uint16_t          pickupcount;        ///< bullets or health
+    uint8_t           faded;              ///< counter: so much health from painkillers is gone. This is not a hit
+
     uint8_t           hurts;              ///< somebody has hurt us, see AddHurt
     uint8_t           hurtdir;            ///< where is the attacker? 256 = 360 degree around the y axis
 
@@ -79,6 +87,11 @@ public:
     float             killtime;           ///< s, counts down from KILL_TIME
     float             headrowtime;        ///< s, counts down from HEADROW_TIME
     float             healtime, supplytime; ///< s, feedback for healed and supplied: counts down from PICKUP_TIME
+    /// The last things we have taken, the newest one is the first
+    struct pickup_t { uint8_t type, detail; uint16_t count; float time; }; ///< time: s, counts down from PICKUP_SHOW
+    pickup_t          lastpickups[PICKUPS];
+    /// Server: the player has taken an item. detail: weapon_type_t or sample_t, count: bullets or health
+    void              AddPickup(const int type, const int detail, const int count);
     /// Hits of the last moments. The angle is atan2(x, z) of the direction to the attacker
     struct hurt_t { float angle, time; }; ///< rad, and s that counts down from HURT_TIME
     hurt_t            hurtmarks[HURT_MARKS];

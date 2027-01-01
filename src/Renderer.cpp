@@ -168,7 +168,7 @@ bool CRenderer::Init(int width, int height)
         fprintf(stderr, "No crosshair found: %s\n", pathcross.c_str());
     m_world->GetResourceManager()->GetTextureDimension(pathcross,
              &m_crosshair_width, &m_crosshair_height);
-    static const char* icons[ICON_COUNT] = { "hud_health.png", "hud_ammo.png", "hud_molotov.png", "hud_flare.png", "hud_defib.png" };
+    static const char* icons[ICON_COUNT] = { "hud_health.png", "hud_ammo.png", "hud_molotov.png", "hud_flare.png", "hud_defib.png", "hud_painkillers.png" };
     for(int i=0;i<ICON_COUNT;i++)
     {
         const std::string path = CLynx::GetBaseDirTexture() + icons[i];
@@ -1618,18 +1618,19 @@ void CRenderer::DrawHurt(const float strength) const
     CDraw::Flush(0);
 }
 
-// Green light at the border of the screen and rising crosses
-void CRenderer::DrawHealing(const float time) const
+// Light at the border of the screen and rising icons. ICON_COUNT = only a bit of light
+void CRenderer::DrawPickupLight(const float time, const vec3_t& color, const icon_t icon) const
 {
-    const vec3_t green(0.15f, 0.85f, 0.30f);
     const float w = (float)m_width, h = (float)m_height;
-    const float a = 0.42f*std::min(1.0f, 10.0f*time)*(1.0f - time)*(1.0f - time);
+    const float a = (icon == ICON_COUNT ? 0.22f : 0.42f)*std::min(1.0f, 10.0f*time)*(1.0f - time)*(1.0f - time);
     const float bx = 0.20f*w, by = 0.26f*h;
-    AddColoredRect(0.0f, 0.0f, bx, h, green, a, 0.0f, 0.0f, a);
-    AddColoredRect(w - bx, 0.0f, bx, h, green, 0.0f, a, a, 0.0f);
-    AddColoredRect(0.0f, 0.0f, w, by, green, a, a, 0.0f, 0.0f);
-    AddColoredRect(0.0f, h - by, w, by, green, 0.0f, 0.0f, a, a);
+    AddColoredRect(0.0f, 0.0f, bx, h, color, a, 0.0f, 0.0f, a);
+    AddColoredRect(w - bx, 0.0f, bx, h, color, 0.0f, a, a, 0.0f);
+    AddColoredRect(0.0f, 0.0f, w, by, color, a, a, 0.0f, 0.0f);
+    AddColoredRect(0.0f, h - by, w, by, color, 0.0f, 0.0f, a, a);
     CDraw::Flush(0);
+    if(icon == ICON_COUNT)
+        return;
 
     const vec3_t white(1.0f, 1.0f, 1.0f);
     for(int i=0;i<12;i++)
@@ -1638,14 +1639,52 @@ void CRenderer::DrawHealing(const float time) const
         const float t = (time - 0.3f*random(1.0f))/0.7f;
         if(t <= 0.0f || t >= 1.0f)
             continue;
-        const float size = h*(0.030f + 0.040f*random(2.0f))*(0.7f + 0.3f*t), width = size*m_iconaspect[ICON_HEALTH];
+        const float size = h*(0.030f + 0.040f*random(2.0f))*(0.7f + 0.3f*t), width = size*m_iconaspect[icon];
         const float side = 0.03f + 0.23f*random(3.0f); // not in front of the crosshair
         const float x = w*(i & 1 ? 1.0f - side : side) + 0.008f*w*sinf(5.0f*t + i) - 0.5f*width;
         const float y = h*(0.45f + 0.50f*random(4.0f) - 0.22f*t);
         const float alpha = 0.85f*std::min(1.0f, 6.0f*t)*(1.0f - t);
         AddColoredRect(x, y, width, size, white, alpha, alpha, alpha, alpha);
     }
-    CDraw::Flush(m_icons[ICON_HEALTH]);
+    CDraw::Flush(m_icons[icon]);
+}
+
+// What the player has taken, e.g. "+50 health". It is above the health and not in front of the weapon.
+// The newest one is at the bottom, it jumps into the picture
+void CRenderer::DrawPickups(const float left, const float bottom, const float size)
+{
+    static const struct { icon_t icon; vec3_t color; } looks[ITEM_COUNT] = {
+        { ICON_AMMO, vec3_t(1.0f, 0.82f, 0.35f) }, { ICON_HEALTH, vec3_t(0.35f, 1.0f, 0.45f) }, { ICON_AMMO, vec3_t(1.0f, 0.82f, 0.35f) },
+        { ICON_MOLOTOV, vec3_t(1.0f, 0.82f, 0.35f) }, { ICON_FLARE, vec3_t(1.0f, 0.82f, 0.35f) }, { ICON_DEFIB, vec3_t(1.0f, 0.82f, 0.35f) },
+        { ICON_COUNT, vec3_t(0.45f, 1.0f, 0.25f) }, { ICON_PAINKILLERS, vec3_t(1.0f, 0.62f, 0.25f) } };
+    const CClientHUD& hud = m_world->m_hud;
+    const vec3_t gold(1.0f, 0.82f, 0.35f);
+    float y = bottom;
+    for(const CClientHUD::pickup_t& pickup : hud.lastpickups)
+    {
+        if(pickup.time <= 0.0f || pickup.type >= ITEM_COUNT)
+            continue;
+        const icon_t icon = looks[pickup.type].icon;
+        vec3_t color = looks[pickup.type].color;
+        if(pickup.type == ITEM_SAMPLE && pickup.detail != SAMPLE_GREEN)
+            color = pickup.detail == SAMPLE_RED ? vec3_t(1.0f, 0.25f, 0.18f) : vec3_t(1.0f, 0.85f, 0.2f);
+        const float age = PICKUP_SHOW - pickup.time;
+        if(&pickup == hud.lastpickups && age < PICKUP_TIME)
+            DrawPickupLight(age/PICKUP_TIME, pickup.type == ITEM_SAMPLE ? gold : color, icon == ICON_HEALTH || icon == ICON_PAINKILLERS ? icon : ICON_COUNT); // a red light would be a hit
+        const float more = std::max(0.0f, 1.0f - age/0.18f), alpha = std::min(1.0f, pickup.time/0.5f);
+        const float textsize = size*(1.1f + 0.6f*more*more), shadow = 0.06f*textsize;
+        const std::string text = CGameObjItem::GetPickupText(pickup.type, pickup.detail, pickup.count);
+        const float iconsize = 1.15f*textsize, iconwidth = icon == ICON_COUNT ? 0.0f : iconsize*m_iconaspect[icon] + 0.35f*textsize;
+        const float x = left, top = y - 0.5f*textsize;
+        if(icon != ICON_COUNT)
+        {
+            AddColoredRect(x, y - 0.5f*iconsize, iconsize*m_iconaspect[icon], iconsize, vec3_t(1.0f, 1.0f, 1.0f), alpha, alpha, alpha, alpha);
+            CDraw::Flush(m_icons[icon]);
+        }
+        m_font.DrawGL(x + iconwidth + shadow, top + shadow, textsize, text, vec3_t(0.0f, 0.0f, 0.0f), alpha);
+        m_font.DrawGL(x + iconwidth, top, textsize, text, vec3_t::Lerp(color, vec3_t(1.0f, 1.0f, 1.0f), more), alpha);
+        y -= 1.5f*size;
+    }
 }
 
 void CRenderer::DrawScoreboard(const float top, const float textsize)
@@ -1990,8 +2029,10 @@ void CRenderer::DrawHUD(const float dt)
 
     // Something was picked up
     const float healing = 1.0f - hud.healtime/PICKUP_TIME, supplying = 1.0f - hud.supplytime/PICKUP_TIME;
-    if(hud.healtime > 0.0f && hud.health > 0)
-        DrawHealing(healing);
+    // The icon of the last thing flashes, if it has no own counter
+    const CClientHUD::pickup_t& last = hud.lastpickups[0];
+    const float lastpulse = last.time > 0.0f ? GetPulse((PICKUP_SHOW - last.time)/PICKUP_TIME) : 0.0f;
+    const float pillpulse = last.type == ITEM_PAINKILLERS ? lastpulse : 0.0f;
     const float healpulse = GetPulse(healing), supplypulse = GetPulse(supplying);
     const float hurtpulse = hurt > 0.0f ? hurt*fabsf(cosf(2.0f*lynxmath::PI*hurt)) : 0.0f; // the health flashes
 
@@ -2004,9 +2045,11 @@ void CRenderer::DrawHUD(const float dt)
     const float icon = 0.82f*big; // height
     const bool low = hud.health <= 25;
     snprintf(text, sizeof(text), "%i", hud.health);
-    const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, healpulse);
+    const float crosswidth = DrawIcon(ICON_HEALTH, border, bottom - 0.93f*big, icon, std::max(healpulse, pillpulse));
     m_font.DrawGL(border + crosswidth + space, bottom - big, big, text,
                   vec3_t::Lerp(vec3_t::Lerp(low ? red : white, low ? white : red, hurtpulse), vec3_t(0.3f, 1.0f, 0.4f), healpulse));
+    if(hud.health > 0 && !hud.showscores)
+        DrawPickups(border, bottom - big - 1.0f*size, size);
 
     // Right: weapon and ammo
     if(hud.weapon != WEAPON_NONE && hud.health > 0)
@@ -2041,7 +2084,7 @@ void CRenderer::DrawHUD(const float dt)
             if(!(extra == ICON_FLARE ? hud.throwables[THROW_FLARE] > 0 : hud.defib != 0))
                 continue;
             left -= iconsize*m_iconaspect[extra];
-            DrawIcon(extra, left, bottom - big - 2.12f*size, iconsize, 0.0f);
+            DrawIcon(extra, left, bottom - big - 2.12f*size, iconsize, last.type == (extra == ICON_FLARE ? ITEM_FLARE : ITEM_DEFIB) ? lastpulse : 0.0f);
             left -= 0.3f*size;
         }
     }

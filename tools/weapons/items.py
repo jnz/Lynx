@@ -101,6 +101,32 @@ def round_body(name, profile, mat, n=28):
     """Profile: (z, radius)"""
     loft(name, [(z, 2*r, -r, r) for z, r in profile], mat, axis='Z', n=n, power=2)
 
+def painkillers():
+    """Two bottles of plastic with a white cap: one stands, the other one lies next to it along y"""
+    orange, white, label, blue = (material(m) for m in ('pill bottle', 'white', 'pill label', 'label blue'))
+    def bottle(k):
+        old = set(bpy.context.scene.objects)
+        round_body('bottle', [(0, .030), (.002, .0335), (.006, .035), (.082, .035), (.088, .032), (.092, .028)], orange)
+        round_body('label', [(.022, .0352), (.0225, .0356), (.0595, .0356), (.060, .0352)], label)
+        round_body('band', [(.044, .0355), (.0443, .0359), (.0537, .0359), (.054, .0355)], blue)
+        round_body('line', [(.031, .0355), (.0312, .0358), (.0338, .0358), (.034, .0355)], blue)
+        round_body('cap', [(.090, .0340), (.0915, .0355), (.112, .0355), (.1145, .0335), (.115, .0300)], white)
+        for i in range(24): # grip of the cap
+            a = math.tau*i/24
+            o = loft('rib', [(.0935, .0026, -.0013, .0013), (.1105, .0026, -.0013, .0013)], white, axis='Z', n=6, power=2)
+            for v in o.data.vertices: v.co.x += .0355*math.cos(a); v.co.y += .0355*math.sin(a)
+        return [o for o in bpy.context.scene.objects if o not in old]
+    for o in bottle(0):
+        for v in o.data.vertices: v.co.x -= .038
+        o.data.update()
+    a = math.radians(24)
+    for o in bottle(1):
+        for v in o.data.vertices:
+            x, y, z = v.co; z -= .055
+            v.co = (.046 + x*math.cos(a) - z*math.sin(a), x*math.sin(a) + z*math.cos(a), .0368 - y)
+        o.data.update()
+    finish('painkillers')
+
 def grenade():
     """40 mm grenade of the grenade launcher, it flies along x"""
     olive, yellow, bolt, dark, brass = (material(m) for m in ('olive', 'yellow', 'bolt', 'hole', 'brass'))
@@ -251,7 +277,7 @@ def export(name, size=1024):
     for s in ('', '_bump', '_orm'):
         Image.open('%s/%s%s.jpg' % (OUT, name, s)).resize((size, size), Image.LANCZOS).save('%s/%s%s.jpg' % (path, name, s), quality=92, subsampling=0)
 
-ITEMS = dict({'ammo_' + w: (lambda w=w: ammo(w)) for w in AMMO}, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, sample=sample,
+ITEMS = dict({'ammo_' + w: (lambda w=w: ammo(w)) for w in AMMO}, medkit=medkit, painkillers=painkillers, grenade=grenade, molotov=molotov, flare=flare, aed=aed, sample=sample,
              sample_yellow=lambda: sample('sample_yellow', 'virus yellow'), sample_red=lambda: sample('sample_red', 'virus red'), rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
 for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ITEMS:
     reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('medkit', 'aed') else 128 if n.endswith('casing') else 512)

@@ -203,6 +203,21 @@ def sample():
     return x/np.abs(x).max()
 
 
+def pills():
+    """A plastic bottle: the pills rattle two times, then the cap"""
+    rng = np.random.default_rng(12)
+    t = np.arange(int(0.75*SR))/SR
+    x = np.zeros(len(t))
+    for start, count in ((0.0, 16), (0.17, 20)):
+        for at in start + 0.11*rng.beta(1.6, 2.2, count):
+            s = np.maximum(t - at, 0)
+            f = rng.uniform(1900, 4300)
+            x += rng.uniform(0.3, 1.0)*(t >= at)*(np.sin(2*np.pi*f*s)*np.exp(-s*330) + 0.5*np.sin(2*np.pi*rng.uniform(750, 1000)*s)*np.exp(-s*130))
+    s = np.maximum(t - 0.42, 0)
+    x += 2.2*(t >= 0.42)*(np.sin(2*np.pi*1250*s) + 0.6*np.sin(2*np.pi*2900*s))*np.exp(-s*190)
+    return x/np.abs(x).max()
+
+
 def loudness(x):
     """The loudest 50 ms"""
     n = SR//20
@@ -267,6 +282,7 @@ def sounds():
     out['defib'] = defib(), 0.06
     out['shock'] = shock(), 0.26
     out['sample'] = sample(), 0.06
+    out['pills'] = pills(), 0.10
     out['firerain'] = firerain(), 0.12
     out['rain'] = rain(9.0), 0.06
     out['thunder'] = thunder(8.5), 0.16
