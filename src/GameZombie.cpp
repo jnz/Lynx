@@ -292,8 +292,7 @@ void CGameZombie::Notify(EventNewClientConnected e)
     player->SetOrigin(spawn);
     player->SetResource(CLynx::GetBaseDirModel() + "player/player.md5mesh");
     player->SetRadius(2.0f);
-    player->SetHitBox(vec3_t(-0.8f, 0.0f, -0.9f), vec3_t(0.8f, 4.1f, 0.6f));
-    player->SetHeadBox(vec3_t(-0.4f, 3.3f, -0.9f), vec3_t(0.4f, 4.1f, 0.2f));
+    CGameObjPlayer::SetBoxes(player);
     player->SetAnimation(ANIMATION_IDLE);
 
     GetWorld()->AddObj(player, true); // set this argument to true, so that we are directly in the next serialize message

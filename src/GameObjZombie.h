@@ -37,6 +37,8 @@ public:
                                      const float push=0.0f,
                                      const float splatter=1.0f);
     /// How many tiny bits does a bullet of the pistol or the MP5 take with it? Mostly none. random: 0..1
+    /// Hitbox and head of a zombie, they depend on the model and its size. Also for the objects of the client
+    static void     SetBoxes(CObj* obj);
     static int      GetBits(const bool killed, const bool headshot, const float random);
     /// It was thrown back by a hit and can't do anything else
     bool            IsStaggered(const uint32_t leveltime) const { return leveltime < m_staggerend; }

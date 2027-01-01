@@ -6,6 +6,7 @@
 #include "ParticleSystemMuzzle.h"
 #include "ParticleSystemTrail.h"
 #include "ParticleSystemDust.h"
+#include "ParticleSystemBlood.h"
 #include "Frustum.h"
 #include "Draw.h"
 #include "GameLogic.h"
@@ -1128,8 +1129,18 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
                 {
                     PROPERTYMAP dust;
                     CParticleSystem::SetPropertyMap(CParticleSystemDust::GetConfigString(wall.second), dust);
-                    m_impacts.push_back({ std::unique_ptr<CParticleSystem>(CParticleSystem::CreateSystem("dust", dust, m_world->GetResourceManager(), wall.first)), wall.first, IMPACT_TIME });
+                    m_impacts.push_back({ std::unique_ptr<CParticleSystem>(CParticleSystem::CreateSystem("dust", dust, m_world->GetResourceManager(), wall.first)), wall.first, IMPACT_TIME, 0, 0.0f });
                 }
+        // Only the splatter. Wounds and stains come from the server, if it was really a hit
+        for(const ownshot_t::victim_t& victim : shot.victims)
+        {
+            const float size = BLOOD_HIT*weapon->splatter;
+            PROPERTYMAP blood;
+            CParticleSystem::SetPropertyMap(CParticleSystemBlood::GetConfigString(victim.dir, size), blood);
+            m_impacts.push_back({ std::unique_ptr<CParticleSystem>(CParticleSystem::CreateSystem("blood", blood, m_world->GetResourceManager(), victim.pos)), victim.pos, IMPACT_TIME, victim.objid, size });
+            decal_t stain;
+            m_impacts.back().system->TakeDecal(victim.pos, &stain);
+        }
     }
     else if(m_ejecttime > 0.0f)
     {
@@ -1383,7 +1394,17 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         TakeDecal(obj->GetParticleSystem(), obj->GetOrigin());
         wounds_t wounds;
         if(obj->GetParticleSystem()->TakeWounds(&wounds))
+        {
             AddWounds(world, obj->GetOrigin(), wounds);
+            // We have already shown this splatter. A bigger one is a kill
+            const auto own = std::find_if(m_impacts.begin(), m_impacts.end(), [&](const impact_t& impact) {
+                return impact.victim == wounds.objid && wounds.blood < 1.5f*impact.blood; });
+            if(own != m_impacts.end())
+            {
+                (*own).victim = 0;
+                obj->GetParticleSystem()->Clear();
+            }
+        }
         gibs_t gibs;
         if(obj->GetParticleSystem()->TakeGibs(&gibs))
         {

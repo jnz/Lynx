@@ -204,8 +204,10 @@ protected:
         std::unique_ptr<CParticleSystem> system;
         vec3_t pos;
         float  time; ///< s, counts down
+        int    victim; ///< this is blood, and the server has not sent its own yet. 0 = no
+        float  blood; ///< size
     };
-    std::list<impact_t> m_impacts; ///< where our own bullets have hit the level
+    std::list<impact_t> m_impacts; ///< what our own bullets have hit
     void         TakeDecal(CParticleSystem* system, const vec3_t& pos);
     float        m_ejecttime;           ///< s until the bolt is open and the empty case comes out
     uint8_t      m_ejectweapon;

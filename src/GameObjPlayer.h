@@ -146,6 +146,7 @@ public:
     /// Not able to shoot
     bool            IsReloading() const { return m_reloadend != 0; }
     /// Player with this object ID. NULL: it has left the game, or this is something else
+    static void     SetBoxes(CObj* obj); ///< hitbox and head
     static CGameObjPlayer* Find(CWorld* world, const int objid);
     /// Points for somebody who has killed a zombie. Nothing happens, if this is not a player
     static void     AddZombieKill(CWorld* world, const int playerid);

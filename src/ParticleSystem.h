@@ -81,6 +81,7 @@ struct wounds_t
     vec3_t dir; ///< of the bullets
     int    count; ///< number of bullets
     bool   headless; ///< they have taken the head
+    float  blood; ///< size of the splatter, see CParticleSystemBlood::GetConfigString
 };
 
 /// Everything between start and end is interpolated during the lifetime.
@@ -162,6 +163,7 @@ public:
     /// Holes in the body that was hit. Also only once
     bool TakeWounds(wounds_t* wounds);
 
+    void Clear() { m_particles.clear(); } ///< no particles anymore
     /// Number of living particles
     int  GetParticleCount() const { return (int)m_particles.size(); }
 

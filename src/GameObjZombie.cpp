@@ -88,10 +88,7 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth, const float s
     if(CLynx::cfg.GetVarAsInt("sv_zombiesizes", 1))
         SetScale(MIN_SCALE + (MAX_SCALE - MIN_SCALE)*0.5f*(CLynx::randfabs() + CLynx::randfabs()));
     const float scale = GetScale();
-    SetHitBox(scale*vec3_t(-0.5f*monster.width, 0.0f, -monster.front),
-              scale*vec3_t(0.5f*monster.width, monster.height, monster.back));
-    SetHeadBox(scale*vec3_t(-0.5f*monster.headwidth, monster.headbottom, -monster.headfront),
-               scale*vec3_t(0.5f*monster.headwidth, monster.headtop, monster.headback));
+    SetBoxes(this);
     SetRadius(2.0f); // same size as the player: no safe place behind a small door
     m_basehealth = (int)(monster.basehealth*scale*sqrtf(scale) + 0.5f); // 78 % to 127 %
     m_legdamage = 0;
@@ -124,6 +121,20 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth, const float s
     SetAnimation(ANIMATION_IDLE);
     m_think.AddFunc(new CThinkFuncZombie(GetWorld()->GetLeveltime() + 50, GetWorld(), this));
     currenttarget = -1;
+}
+
+void CGameObjZombie::SetBoxes(CObj* obj)
+{
+    for(const monster_t& monster : g_monster_table)
+    {
+        if(obj->GetResource() != CLynx::GetBaseDirModel() + monster.modelpath)
+            continue;
+        const float scale = obj->GetScale();
+        obj->SetHitBox(scale*vec3_t(-0.5f*monster.width, 0.0f, -monster.front),
+                       scale*vec3_t(0.5f*monster.width, monster.height, monster.back));
+        obj->SetHeadBox(scale*vec3_t(-0.5f*monster.headwidth, monster.headbottom, -monster.headfront),
+                        scale*vec3_t(0.5f*monster.headwidth, monster.headtop, monster.headback));
+    }
 }
 
 CGameObjZombie::~CGameObjZombie(void)
@@ -201,7 +212,7 @@ void CGameObjZombie::DealDamage(int damage,
         }
         else
             SetVel(dir*5.0f);
-        SpawnParticleBlood(hitpoint, dir, 4.0f*m_splatter, GetID(), m_bullets, false, bits);
+        SpawnParticleBlood(hitpoint, dir, BLOOD_HIT*m_splatter, GetID(), m_bullets, false, bits);
         CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("flesh%i.ogg", 3), 180);
         if(CLynx::randfabs() < 0.40f)
         {

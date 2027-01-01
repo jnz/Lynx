@@ -2071,6 +2071,76 @@ static void TestShotRules()
     CHECK(hidden >= 4); // at least the flash and the sound, for two viewers
 }
 
+// The client shows the blood without waiting for the server, so both have to hit the same zombies
+static void TestShotBlood()
+{
+    CWorld sv, cl;
+    CHECK(sv.LoadLevel(CLynx::GetBaseDirLevel() + "testlvl/level1.lbsp"));
+    CHECK(cl.LoadLevel(CLynx::GetBaseDirLevel() + "testlvl/level1.lbsp"));
+    CGameObjPlayer* player = AddTestPlayer(&sv, sv.GetBSP()->GetRandomSpawnPoint().point);
+    const uint32_t start = CLynxSys::GetTicks() + 1000;
+    int shots = 0, hits = 0, wrong = 0;
+    for(int n=0;n<400;n++)
+    {
+        sv.Update(0.01f, start + 5000*n);
+        std::map<int, int> ids; // client -> server
+        std::vector<CGameObjZombie*> zombies;
+        for(int i=0;i<6;i++)
+        {
+            CGameObjZombie* zombie = new CGameObjZombie(&sv);
+            const float angle = CLynx::randfabs()*2.0f*lynxmath::PI, dist = 2.0f + 12.0f*CLynx::randfabs();
+            zombie->SetOrigin(player->GetOrigin() + vec3_t(sinf(angle)*dist, CLynx::randfabs() - 0.5f, cosf(angle)*dist));
+            zombie->SetRot(quaternion_t(vec3_t::yAxis, CLynx::randfabs()*6.0f));
+            zombie->SetHealth(100000);
+            sv.AddObj(zombie, true);
+            zombies.push_back(zombie);
+        }
+        const weapon_type_t types[] = { WEAPON_MP5, WEAPON_K98, WEAPON_SHOTGUN, WEAPON_DOUBLE_SHOTGUN };
+        const weapon_type_t type = types[n%4];
+        player->GiveAllWeapons();
+        player->ActivateWeapon(type);
+        sv.Update(0.01f, start + 5000*n + 3000);
+        for(const CGameObjZombie* zombie : zombies) // they have moved
+        {
+            CObj* copy = new CObj(&cl);
+            copy->SetResource(zombie->GetResource());
+            copy->SetScale(zombie->GetScale());
+            copy->SetOrigin(zombie->GetOrigin());
+            copy->SetRot(zombie->GetRot());
+            copy->SetRadius(zombie->GetRadius());
+            cl.AddObj(copy, true);
+            ids[copy->GetID()] = zombie->GetID();
+        }
+        const vec3_t target = zombies[0]->GetOrigin() + vec3_t(CLynx::randfabs() - 0.5f, 1.0f + 3.0f*CLynx::randfabs(), CLynx::randfabs() - 0.5f);
+        const vec3_t way = target - player->GetEyePos();
+        player->SetLookDir(quaternion_t(vec3_t::yAxis, atan2f(-way.x, -way.z))*
+                           quaternion_t(vec3_t::xAxis, atan2f(way.y, sqrtf(way.x*way.x + way.z*way.z))));
+        vec3_t dir, up, side;
+        player->GetLookDir().GetVec3(&dir, &up, &side);
+        ownshot_t shot;
+        shot.weapon = (uint8_t)type;
+        shot.Trace(&cl, 0, n + 1, player->GetEyePos(), -dir, side, up, weapon_t::Get(type)->GetSpread(AIM_STANDING));
+        CHECK(player->CmdShot(type, AIM_STANDING, (uint16_t)(n + 1)));
+        std::set<int> expected, seen;
+        for(CGameObjZombie* zombie : zombies)
+            if(zombie->GetHealth() < 100000)
+                expected.insert(zombie->GetID());
+        for(const ownshot_t::victim_t& victim : shot.victims)
+            seen.insert(ids[victim.objid]);
+        shots++;
+        hits += (int)expected.size();
+        wrong += expected != seen;
+        for(CGameObjZombie* zombie : zombies)
+            sv.DelObj(zombie->GetID());
+        for(const auto& id : ids)
+            cl.DelObj(id.first);
+        cl.Update(0.01f, start + 5000*n);
+    }
+    fprintf(stderr, "Blood: %i shots, %i zombies hit, %i shots different on the client\n", shots, hits, wrong);
+    CHECK(hits > 150);
+    CHECK(wrong <= 2); // rounding at the edge of a box
+}
+
 // The client fires without waiting for the server. Whatever the network does: every shot that the
 // player has seen has to be a shot on the server, only once, and with the same bullets
 static void TestShots()
@@ -6447,6 +6517,7 @@ int main(int argc, char** argv)
         { "BadNetwork", TestBadNetwork },
         { "Shots", TestShots },
         { "ShotRules", TestShotRules },
+        { "ShotBlood", TestShotBlood },
         { "UpdateTime", TestUpdateTime },
     };
     // Without arguments: all tests. "lynxtest Stairs Ladder" runs only these two.

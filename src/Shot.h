@@ -5,6 +5,7 @@
 #include "math/vec3.h"
 #include "Weapon.h"
 
+#define BLOOD_HIT           (4.0f) ///< size of the splatter if somebody is still alive, for weapon_t::splatter 1
 #define MAX_DUST_PER_SHOT   8 ///< not every pellet of a shotgun
 
 class CWorld;
@@ -32,9 +33,16 @@ struct ownshot_t
         vec3_t end;
         std::vector<std::pair<vec3_t, vec3_t>> walls; ///< position and normal of the bullet holes
     };
+    struct victim_t
+    {
+        int    objid;
+        vec3_t pos;
+        vec3_t dir;
+    };
     uint8_t               weapon = 0; ///< weapon_type_t
     vec3_t                start;
     std::vector<bullet_t> bullets;
+    std::vector<victim_t> victims; ///< zombies that seem to be hit, only for the blood
 
     /// Follow all bullets through the level
     /// @param world  with the other objects, as the player sees them

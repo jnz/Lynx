@@ -395,6 +395,12 @@ void CGameObjPlayer::Fire(const float spread, const uint32_t shotid)
         FireBullets(spread, shotid);
 }
 
+void CGameObjPlayer::SetBoxes(CObj* obj)
+{
+    obj->SetHitBox(vec3_t(-0.8f, 0.0f, -0.9f), vec3_t(0.8f, 4.1f, 0.6f));
+    obj->SetHeadBox(vec3_t(-0.4f, 3.3f, -0.9f), vec3_t(0.4f, 4.1f, 0.2f));
+}
+
 void CGameObjPlayer::FireBullets(const float spread, const uint32_t shotid)
 {
     struct hit_t

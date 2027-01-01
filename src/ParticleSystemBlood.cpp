@@ -24,6 +24,7 @@ CParticleSystemBlood::CParticleSystemBlood(const PROPERTYMAP& properties, CResou
     m_wounds.dir = dir;
     m_wounds.count = (int)std::max(0.0f, std::min(bullets, (float)MAX_WOUNDS));
     m_wounds.headless = headless > 0.0f;
+    m_wounds.blood = size;
 
     m_dir = dir;
     m_size = scale;
