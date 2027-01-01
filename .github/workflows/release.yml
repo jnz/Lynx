@@ -1,17 +1,21 @@
 # Builds and tests Lynx, and makes the packages of tools/release.py: the game and the
 # dedicated server, for Windows and Linux.
 #
-# A tag starts it, the packages are then in a draft release on GitHub. Nobody else
-# sees it until you publish it:
+# Every push to master and every pull request is only a test, nothing is stored. A tag
+# also makes a draft release on GitHub with the packages. Nobody else sees it until you
+# publish it:
 #     git tag v0.3 && git push origin v0.3
-# Started by hand (Actions, Release, Run workflow), it is only a test and nothing is
-# stored. The packages are never artifacts: they are so large that a single build
-# would need more than the free storage for artifacts.
-name: Release
+# It can also be started by hand (Actions, Build and test, Run workflow). The packages
+# are never artifacts: they are so large that a single build would need more than the
+# free storage for artifacts.
+name: Build and test
 
 on:
   push:
+    branches: [master]
     tags: ['v*']
+    paths-ignore: ['**.markdown', 'screenshots/**'] # not for tags
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -67,7 +71,8 @@ jobs:
             libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev libdecor-0-dev libegl-dev libgles-dev \
-            libdrm-dev libgbm-dev libdbus-1-dev libudev-dev
+            libdrm-dev libgbm-dev libdbus-1-dev libudev-dev \
+            libegl1 libegl-mesa0 libgl1-mesa-dri
 
       - name: Cache SDL
         id: sdl
@@ -99,7 +104,8 @@ jobs:
           export CMAKE_PREFIX_PATH="$HOME/sdl"
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j "$(nproc)"
-          ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure | tee test.log
+          if grep -q Skipped test.log; then exit 1; fi # Mesa has OpenGL, rendertest has to run
 
       - name: Make the packages
         run: |

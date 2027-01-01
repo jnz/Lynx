@@ -103,7 +103,6 @@ add_library(lynxcore STATIC
     src/Rain.cpp
     src/lynxsys.cpp
     src/Model.cpp
-    src/ModelMD2.cpp
     src/ModelMD5.cpp
     src/MoveCheck.cpp
     src/NavGrid.cpp
@@ -137,22 +136,25 @@ target_link_libraries(lynxcore PUBLIC
     SDL3::SDL3 SDL3_mixer::SDL3_mixer
     Threads::Threads)
 
-# Game client (and server)
-add_executable(lynx3d
+# Everything of the game client except main.cpp, also for the tests
+add_library(lynxclient STATIC
     src/Client.cpp
     src/Console.cpp
     src/Dust.cpp
     src/Font.cpp
     src/Grime.cpp
     src/Haze.cpp
-    src/main.cpp
     src/Menu.cpp
     src/Mixer.cpp
     src/NetGraph.cpp
     src/NetStats.cpp
     src/Renderer.cpp
     src/WorldClient.cpp)
-target_link_libraries(lynx3d PRIVATE lynxcore)
+target_link_libraries(lynxclient PUBLIC lynxcore)
+
+# Game client (and server)
+add_executable(lynx3d src/main.cpp)
+target_link_libraries(lynx3d PRIVATE lynxclient)
 
 # The git hash is the version, main.cpp prints it at the start, and it is in the main menu
 set(LYNX_BUILD "unknown")
@@ -166,6 +168,11 @@ set_source_files_properties(src/main.cpp src/Menu.cpp PROPERTIES COMPILE_DEFINIT
 # Dedicated server
 add_executable(lynx3dsv src/mainsv.cpp)
 target_link_libraries(lynx3dsv PRIVATE lynxcore)
+
+# The Linux package has its libraries in lib/, the programs also find them without start.sh
+if(UNIX AND NOT APPLE)
+    set_target_properties(lynx3d lynx3dsv PROPERTIES BUILD_RPATH "$ORIGIN/lib")
+endif()
 
 # Level compiler
 add_executable(kdcompile tools/kdcompile/kdcompile.cpp src/KDTree.cpp)
@@ -182,8 +189,14 @@ add_custom_target(run
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp src/Client.cpp src/Console.cpp src/Font.cpp src/Grime.cpp src/NetGraph.cpp src/NetStats.cpp src/WorldClient.cpp)
-    target_link_libraries(lynxtest PRIVATE lynxcore)
+    add_executable(lynxtest tests/lynxtest.cpp src/KDTree.cpp)
+    target_link_libraries(lynxtest PRIVATE lynxclient)
     add_test(NAME lynxtest COMMAND lynxtest
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game)
+    # Draws the menu and a game without a window
+    add_executable(rendertest tests/rendertest.cpp)
+    target_link_libraries(rendertest PRIVATE lynxclient)
+    add_test(NAME rendertest COMMAND rendertest
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/game)
+    set_tests_properties(rendertest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600) # 77: no OpenGL 3.3 here
 endif()

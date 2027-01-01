@@ -9,7 +9,6 @@
 #include <sstream> // Particle Tokenizer
 #include <string.h>
 #include "ModelMD5.h"
-#include "ModelMD2.h"
 
 #define TELEPORT_DISTANCE        (40.0f) // between two snapshots
 
@@ -688,19 +687,6 @@ void CObj::UpdateResources()
             m_mesh_state = new md5_state_t();
             ((md5_state_t*)m_mesh_state)->blendtime = 0.12f; // smooth change from running to falling
             ((md5_state_t*)m_mesh_state)->blendrelative = true;
-        }
-        m_mesh = mesh;
-        if(m_mesh)
-            m_mesh->SetAnimation(m_mesh_state, state.animation);
-    }
-    else if(state.resource.find(".md2") != std::string::npos)
-    {
-        CModelMD2* mesh = (CModelMD2*)m_world->GetResourceManager()->GetModel(state.resource);
-        if(mesh && (mesh != oldmesh || !m_mesh_state)) // the server has no models
-        {
-            if(m_mesh_state)
-                delete m_mesh_state;
-            m_mesh_state = new md2_state_t();
         }
         m_mesh = mesh;
         if(m_mesh)

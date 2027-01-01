@@ -103,7 +103,6 @@ protected:
 
     // Shader
     CShader      m_shader;       ///< level and MD5
-    CShader      m_shadermd2;
     CShader      m_shadersky;
     CShader      m_shaderdepth;  ///< shadow map
     int          m_lightmapactive; ///< on/off switch for lightmapping

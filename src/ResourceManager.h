@@ -24,7 +24,6 @@ typedef enum
 {
     LYNX_RESOURCE_TYPE_TEXTURE,
     LYNX_RESOURCE_TYPE_MD5,
-    LYNX_RESOURCE_TYPE_MD2,
     LYNX_RESOURCE_TYPE_SOUND
 } resource_type_t;
 
@@ -64,7 +63,7 @@ public:
                              unsigned int* pwidth,
                              unsigned int* pheight) const;
 
-    /// Model from an .md5mesh or .md2 file. NULL = failed. Don't delete it
+    /// Model from an .md5mesh file. NULL = failed. Don't delete it
     CModel* GetModel(std::string mdlname);
     /// All pointers from GetModel are invalid after this
     void UnloadAllModels();

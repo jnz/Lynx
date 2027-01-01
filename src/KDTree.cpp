@@ -398,7 +398,7 @@ static void kdbin_create_tangents(std::vector<bspbin_vertex_t>& vertices,
                     t.x, t.y, t.z,
                     bitangents[vindex].x, bitangents[vindex].y, bitangents[vindex].z
                    );
-            // HACKHACKHACK we just just this as tangent vector.
+            // The texture coordinates are broken, any direction is as good as this one
             vertices[vindex].t = vec3_t(1.0f, 0.0f, 0.0f);
             t = vertices[vindex].t;
         }

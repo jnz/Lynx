@@ -183,7 +183,7 @@ void CRain::CreateMap(const CBSPLevel* level, const CShader& depthshader)
     matrix_t projection;
     projection.SetIdentity();
     render_pass_t pass;
-    pass.shader = pass.shadermd2 = &depthshader;
+    pass.shader = &depthshader;
     int viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
     glViewport(0, 0, MAP_SIZE, MAP_SIZE);
@@ -192,7 +192,6 @@ void CRain::CreateMap(const CBSPLevel* level, const CShader& depthshader)
     glDisable(GL_CULL_FACE); // a ceiling might have no roof above it
     depthshader.Bind();
     depthshader.SetProjection(projection);
-    depthshader.SetInterp(0.0f);
     level->RenderDepth(pass, view);
     glEnable(GL_CULL_FACE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -9,8 +9,6 @@
 #include "Model.h"
 #include "ResourceManager.h"
 
-//FIXME translate some doom3 models in the code... the pain... remove this ASAP... ASAP!
-
 #define MD5_GL_VERTEXINDEX_TYPE  GL_UNSIGNED_INT
 typedef uint32_t md5_vertexindex_t;
 #define MD5_MAX_WEIGHTS     8 ///< per vertex, same value as in skin.txt
@@ -183,7 +181,7 @@ public:
     float   GetTime(const model_state_t* state) const;
     void    Seek(model_state_t* state, const float time) const;
 
-    float   GetSphere() const { return 2.0f; }; ///< FIXME
+    float   GetSphere() const { return 2.0f; } ///< the same for every model, see CObj::SetRadius for another value
 
     /// A bullet has hit the model: leave a hole. The ray is relative to the feet, like
     /// the hit box. If it just misses the model, the nearest place is used (force)

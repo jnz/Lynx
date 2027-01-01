@@ -11,7 +11,7 @@ CWorldClient::CWorldClient(void) : m_ghostobj(this)
     m_teleportid = 0;
     m_ghostobj.SetOrigin(vec3_t(0,1000.0f,0));
 
-    m_interpworld.m_pbsp = &m_bsptree; // FIXME is this save at a level change?
+    m_interpworld.m_pbsp = &m_bsptree; // a new level is loaded into the same object, so the pointer stays valid
     m_interpworld.m_presman = &m_resman;
     m_interpworld.state1.leveltime = m_interpworld.state1.worldid = 0;
     m_interpworld.state2.leveltime = m_interpworld.state2.worldid = 0;

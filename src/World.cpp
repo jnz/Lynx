@@ -73,8 +73,7 @@ void CWorld::DeleteAllObjs()
 
 const std::vector<CObj*> CWorld::GetNearObj(const vec3_t& origin, const float radius, const int exclude, const int type) const
 {
-    // FIXME this function should use some sort of binary space partitioning
-    // naive implementation:
+    // All objects one after the other: there are only some hundred
     std::vector<CObj*> objlist;
     const float radius2 = radius * radius;
     CObj* obj;
@@ -98,8 +97,6 @@ const std::vector<CObj*> CWorld::GetNearObjByTypeList(const vec3_t& origin,
                                                       const int exclude,
                                                       const std::vector<int>& objtypes) const
 {
-    // FIXME this function also should use some sort of binary space partitioning
-    // naive implementation:
     std::vector<CObj*> objlist;
     OBJITERCONST iter;
     for(iter = m_objlist.begin(); iter != m_objlist.end(); iter++)
@@ -540,8 +537,7 @@ bool CWorld::TraceObj(world_obj_trace_t* trace, const float maxdist)
     trace->headshot = false;
     trace->sky = false;
 
-    // baaaad method. this code tests every (!) object in the world.
-    // FIXME: use some space partitioning method to speed things up.
+    // Every object in the world, see GetNearObj
     for(OBJITER iter = ObjBegin(); iter != ObjEnd(); iter++)
     {
         CObj* obj = (*iter).second;

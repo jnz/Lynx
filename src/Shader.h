@@ -16,8 +16,7 @@ enum
     SHADER_ATTRIB_TEXCOORD,
     SHADER_ATTRIB_TANGENT,  // xyz: tangent, w: direction of the bitangent
     SHADER_ATTRIB_LIGHTMAP, // lightmap texture coordinates
-    SHADER_ATTRIB_LERPDIR,  // MD2: direction to the position in the next frame
-    SHADER_ATTRIB_COLOR,
+    SHADER_ATTRIB_COLOR = 6,
     SHADER_ATTRIB_JOINTS,   // MD5: 2 attributes with 4 joints each, see skin.txt
     SHADER_ATTRIB_WEIGHTS = SHADER_ATTRIB_JOINTS + 2
 };
@@ -94,7 +93,6 @@ public:
     // Hot end of a barrel. muzzle: before the animation, x is forward. glow: 0..1
     // length and radius: of the hot part, in the units of the model
     void SetBarrel(const vec3_t& muzzle, const float glow, const float length, const float radius) const;
-    void SetInterp(const float interp) const; // MD2 interpolation 0..1
     void SetUseLightmap(const bool uselightmap) const;
     void SetSpecular(const float specular) const; // strength of the highlights
     // pbr: the surface is described by the texture in SHADER_TEXUNIT_ORM.
@@ -130,7 +128,6 @@ private:
     int m_modelview;
     int m_shadowmatrix;
     int m_lightpos;
-    int m_interp;
     int m_skinned;
     int m_fade;
     int m_closeup;
@@ -166,6 +163,5 @@ private:
 struct render_pass_t
 {
     const CShader* shader;    // level and MD5
-    const CShader* shadermd2; // MD2, with interpolation in the vertex shader
     const CShader* shadersky = NULL; // sky of the level, not used for shadows
 };

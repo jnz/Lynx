@@ -412,13 +412,12 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
                     ProcessCommand((CGameObjPlayer*)obj, client, line);
             }
         }
-        else if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && thinktick && obj->GetHealth() > 0) // this if-condition branch applies a force to every other zombie.
-        {   // FIXME: O(n^2) complexity - bad?
+        else if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE && thinktick && obj->GetHealth() > 0)
+        {
+            // Push the other zombies away. Every zombie looks at all of the others, but this
+            // is only a small part of the time, even for a large wave
             OBJITER iter2;
             CGameObj* obj2;
-            // FIXME use GameNearObj function?
-            // FIXME this code sucks
-            // FIXME FIXME FIXME
             for(iter2 = GetWorld()->ObjBegin();iter2!=GetWorld()->ObjEnd();iter2++)
             {
                 obj2 = (CGameObj*)(*iter2).second;
@@ -450,10 +449,6 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
         {
             // Projectiles are ghosts for a few seconds after the impact, to fade
             // out the particles. ignore them as ghost objects.
-
-            // FIXME: is this really something the game logic has to
-            // take care of every frame? there should be an event callback
-            // similar to the level geometry collision callback.
 
             // Check if there was a player or a monster on the way.
             CGameObjProjectile* projectile = (CGameObjProjectile*)obj;

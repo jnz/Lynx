@@ -12,8 +12,7 @@ If zombies won't convince you, there are some other features:
 - Shadow mapping (dynamic)
 - Light mapping (precalculated)
 - Normal mapping
-- MD2 and MD5 mesh support
-- MD2 interpolation on hardware (allows to render tons of enemys)
+- MD5 mesh support
 - KD-tree compiler for collision detection on complex geometry
 - Blender as a map editor
 - Dedicated server mode
@@ -329,6 +328,11 @@ Tests
 =====
 
 > ctest --test-dir build --output-on-failure
+
+This runs two programs without a window: *lynxtest* for the game and the network, and
+*rendertest* for the menu, the renderer and the HUD. The second one takes one or two
+minutes without a graphics card, and is skipped if there is no OpenGL 3.3. GitHub runs
+them after every push.
 
 Use *-DLYNX_SANITIZE=ON* to build with the address and undefined behavior
 sanitizer (GCC and Clang).

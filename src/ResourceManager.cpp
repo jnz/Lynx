@@ -7,7 +7,6 @@
 #include "stb_image_aug.h"
 #include "ResourceManager.h"
 #include "World.h"
-#include "ModelMD2.h"
 #include "ModelMD5.h"
 #include "Files.h"
 #include "TextureCompress.h"
@@ -46,7 +45,6 @@ void CResourceManager::Precache(const std::string filename, const resource_type_
         case LYNX_RESOURCE_TYPE_TEXTURE:
             GetTexture(CLynx::GetBaseDirTexture() + filename, false);
             break;
-        case LYNX_RESOURCE_TYPE_MD2:
         case LYNX_RESOURCE_TYPE_MD5:
             GetModel(CLynx::GetBaseDirModel() + filename);
             break;
@@ -438,10 +436,6 @@ CModel* CResourceManager::GetModel(std::string mdlname)
         if(mdlname.find(".md5") != std::string::npos)
         {
             model = new CModelMD5();
-        }
-        else if(mdlname.find(".md2") != std::string::npos)
-        {
-            model = new CModelMD2();
         }
         else
         {

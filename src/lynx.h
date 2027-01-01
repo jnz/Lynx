@@ -29,7 +29,7 @@ public:
     static std::string GetBaseDir() { return "baselynx/"; }
     /// Levels (.lbsp)
     static std::string GetBaseDirLevel() { return "baselynx/level/"; }
-    /// Models (.md5mesh, .md2)
+    /// Models (.md5mesh)
     static std::string GetBaseDirModel() { return "baselynx/model/"; }
     /// Shaders and textures of effects
     static std::string GetBaseDirFX() { return "baselynx/fx/"; }

@@ -18,7 +18,6 @@ CShader::CShader()
     m_modelview = -1;
     m_shadowmatrix = -1;
     m_lightpos = -1;
-    m_interp = -1;
     m_skinned = -1;
     m_uselightmap = -1;
     m_specular = -1;
@@ -120,7 +119,6 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_modelview = glGetUniformLocation(m_program, "modelview");
     m_shadowmatrix = glGetUniformLocation(m_program, "shadowmatrix");
     m_lightpos = glGetUniformLocation(m_program, "lightpos");
-    m_interp = glGetUniformLocation(m_program, "interp");
     m_uselightmap = glGetUniformLocation(m_program, "uselightmap");
     m_specular = glGetUniformLocation(m_program, "specular");
     m_pbr = glGetUniformLocation(m_program, "pbr");
@@ -308,11 +306,6 @@ void CShader::SetBarrel(const vec3_t& muzzle, const float glow, const float leng
 {
     glUniform4f(m_barrel, muzzle.x, muzzle.y, muzzle.z, glow);
     glUniform2f(m_barrelsize, length, radius);
-}
-
-void CShader::SetInterp(const float interp) const
-{
-    glUniform1f(m_interp, interp);
 }
 
 void CShader::SetUseLightmap(const bool uselightmap) const

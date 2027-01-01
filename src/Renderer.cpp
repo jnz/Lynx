@@ -139,7 +139,6 @@ bool CRenderer::Init(int width, int height)
     m_height = height;
 
     if(!m_shader.Load("vshader.txt", "fshader.txt") ||
-       !m_shadermd2.Load("md2vshader.txt", "md2fshader.txt") ||
        !m_shadersky.Load("vshader.txt", "skyfshader.txt") ||
        !m_shaderdepth.Load("depthvshader.txt", "depthfshader.txt"))
     {
@@ -227,7 +226,6 @@ void CRenderer::Shutdown()
     m_fogflow.Shutdown();
     m_litter.Shutdown();
     m_shader.Unload();
-    m_shadermd2.Unload();
     m_shadersky.Unload();
     m_shaderdepth.Unload();
 
@@ -338,7 +336,7 @@ void CRenderer::DrawScene(const CFrustum& frustum,
         }
 #ifdef DRAW_NORMALS
         if(!generateShadowMap)
-            obj->GetMesh()->RenderNormals(obj->GetMeshState(), GetProjection() * view * GetModelMatrix(obj)); // not implemented for md2s
+            obj->GetMesh()->RenderNormals(obj->GetMeshState(), GetProjection() * view * GetModelMatrix(obj));
 #endif
     }
 }
@@ -661,7 +659,6 @@ matrix_t CRenderer::PrepareShadowMap(const vec3_t& lightpos,
 
     render_pass_t pass;
     pass.shader = &m_shaderdepth;
-    pass.shadermd2 = &m_shaderdepth;
 
     // Render to FBO
     glViewport(0, 0, m_shadowWidth, m_shadowHeight);
@@ -694,10 +691,8 @@ matrix_t CRenderer::PrepareSpotShadowMap(const vec3_t& lightpos, const quaternio
 
     render_pass_t pass;
     pass.shader = &m_shaderdepth;
-    pass.shadermd2 = &m_shaderdepth;
     m_shaderdepth.Bind();
     m_shaderdepth.SetProjection(projection);
-    m_shaderdepth.SetInterp(0.0f);
 
     glViewport(0, 0, m_shadowWidth, m_shadowHeight);
     glBindFramebuffer(GL_FRAMEBUFFER, m_fboId);
@@ -833,7 +828,6 @@ void CRenderer::DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
 
     render_pass_t pass;
     pass.shader = &m_shaderdepth;
-    pass.shadermd2 = &m_shaderdepth;
 
     matrix_t projection;
     projection.Perspective(90.0f, 1.0f, DYNLIGHT_NEAR, light.radius);
@@ -855,7 +849,6 @@ void CRenderer::DrawDynShadowMap(const dynlight_t& light, unsigned int cubemap,
         glClear(GL_DEPTH_BUFFER_BIT);
 
         m_shaderdepth.Bind();
-        m_shaderdepth.SetInterp(0.0f); // might be set by a MD2 model
         world->GetBSP()->RenderDepth(pass, view);
 
         for(OBJITER iter=world->ObjBegin();iter!=world->ObjEnd();++iter)
@@ -1187,17 +1180,9 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         shader.SetSpotLight(levellights.active, spoteye, spotcolor, SPOT_RADIUS, levellights.ambient);
     };
     setspot(m_shader);
-    m_shadermd2.Bind();
-    m_shadermd2.SetShadowMatrix(shadowmatrix * viewinverse);
-    setspot(m_shadermd2);
-    m_shadermd2.SetProjection(projection);
-    m_shadermd2.SetLightPos(lighteye);
-    m_shadermd2.SetSpecular(m_specular);
-    m_shadermd2.SetDynLights(dynlights, dynlightcount, viewinverse);
 
     render_pass_t pass;
     pass.shader = &m_shader;
-    pass.shadermd2 = &m_shadermd2;
     pass.shadersky = &m_shadersky;
 
     const int fogsteps = m_post.IsActive() && levellights.active && levellights.fogdensity > 0.0f ? m_fogsteps : 0;
@@ -1420,7 +1405,6 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         systems.push_back(std::make_pair(0.05f, &m_hotbarrel));
     }
     // Draw the particles, the most distant ones first.
-    // FIXME: this should use a frustum test
     std::sort(systems.rbegin(), systems.rend());
     if(m_zombieeyes)
         DrawEyes(world, campos, side, up, 2.0f/(projection.pm[5]*m_height)); // behind the smoke
