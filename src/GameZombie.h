@@ -37,6 +37,9 @@ public:
     int          GetWave() const { return m_wave; }
     /// The same wave after somebody has found the virus sample
     static int   GetLuckyWaveSize(const int size, const sample_t sample);
+    /// More players have to fight against more zombies, and they come faster. 1 = one player.
+    /// Setting sv_zombiesperplayer: 0.6 = 60 % more for everyone else
+    static float GetTeamFactor(const int players);
     /// Green is common, red is rare. roll: 0..99
     static sample_t GetSampleColor(const int roll);
     sample_t     GetFoundSample() const { return m_sample; } ///< it makes the next wave smaller
@@ -101,7 +104,8 @@ protected:
     /// and only now and then one with rockets or grenades
     weapon_type_t GetRandomAmmo(const std::vector<CGameObjPlayer*>& alive, const std::vector<CObj*>& items) const;
     /// Number of zombies: 40 % of the first wave more with every wave
-    static int   GetWaveSize(const int firstwave, const int wave);
+    /// @param factor  see GetTeamFactor
+    static int   GetWaveSize(const int firstwave, const int wave, const float factor);
 
 private:
     /// Players with a lost connection can come back
@@ -127,6 +131,7 @@ private:
     uint32_t     m_nextbeep;    ///< leveltime
     uint32_t     m_statetime;   ///< leveltime when the pause is over
     uint32_t     m_nextspawn; ///< leveltime of the next zombie
+    uint32_t     m_spawninterval; ///< ms between two zombies in this wave
     uint32_t     m_nextnav;     ///< leveltime of the next path finding update
     uint32_t     m_nextsink;    ///< leveltime when the next body disappears in the pause
     uint32_t     m_nexthelp;    ///< when to look for helpless zombies

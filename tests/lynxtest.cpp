@@ -5649,6 +5649,44 @@ static void TestThrowables()
     CHECK(player->GetOrigin().y > -100.0f);
 }
 
+// More players: more zombies, and they come faster
+static void TestTeamWaves()
+{
+    CHECK(CGameZombie::GetTeamFactor(0) == 1.0f && CGameZombie::GetTeamFactor(1) == 1.0f);
+    for(const int count : { 1, 2, 4 })
+    {
+        CLynx::cfg.AddLine("sv_waves 1");
+        CLynx::cfg.AddLine("sv_zombies 10");
+        wavegame_t g("urban/urban.lbsp");
+        std::vector<CGameObjPlayer*> players;
+        const auto add = [&]() {
+            players.push_back(AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(0).point));
+            players.back()->SetClientID(&g.game, -1);
+        };
+        for(int i=0;i<count;i++)
+            add();
+        for(int i=0;i<2000 && g.game.GetWaveState() != WAVE_FIGHT;i++)
+            g.Run(0.02f);
+        add(); // too late, this wave does not change
+        size_t seen = 0;
+        float last = 0.0f; // s until all of them are there
+        for(int i=0;i<300;i++)
+        {
+            g.Run(0.02f);
+            if(g.GetZombies().size() > seen)
+            {
+                seen = g.GetZombies().size();
+                last = 0.02f*i;
+            }
+            for(CGameObjPlayer* player : players)
+                player->SetHealth(100);
+        }
+        CHECK(seen == (size_t)(count == 1 ? 10 : count == 2 ? 16 : 28));
+        CHECK(last > 3.0f && last < 5.0f); // the wave is not longer than for a single player
+    }
+    CLynx::cfg.AddLine("sv_waves 0");
+}
+
 static void TestWaves()
 {
     CLynx::cfg.AddLine("sv_waves 1");
@@ -6501,6 +6539,7 @@ int main(int argc, char** argv)
         { "Revive", TestRevive },
         { "WallShots", TestWallShots },
         { "Waves", TestWaves },
+        { "TeamWaves", TestTeamWaves },
         { "Ammo", TestAmmo },
         { "ServerClock", TestServerClock },
         { "MoveCheck", TestMoveCheck },

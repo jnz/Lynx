@@ -16,7 +16,7 @@
 #define WAVE_PAUSE_TIME     25000
 #define WAVE_RESPAWN_HEALTH 50      // of a dead player after the wave, it is not better than to survive
 #define WAVE_GAMEOVER_TIME  7000
-#define WAVE_SPAWN_INTERVAL 400     // ms between two zombies
+#define WAVE_SPAWN_INTERVAL 400     // ms between two zombies, for one player
 #define SPAWN_MIN_DIST      25.0f   // length of the way to the next player in m
 #define SPAWN_MAX_DIST      120.0f
 #define BEEP_DIST           22.0f   // 10 m: listen, it is close
@@ -56,6 +56,7 @@ CGameZombie::CGameZombie(CWorld* world, CServer* server) : CGameLogic(world, ser
     m_tospawn = 0;
     m_statetime = 0;
     m_nextspawn = 0;
+    m_spawninterval = WAVE_SPAWN_INTERVAL;
     m_nextnav = 0;
     m_nexthelp = 0;
     m_oldtime = 0;
@@ -888,9 +889,16 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
 
 // Zombie waves ---------------------------------------------------------------
 
-int CGameZombie::GetWaveSize(const int firstwave, const int wave)
+int CGameZombie::GetWaveSize(const int firstwave, const int wave, const float factor)
 {
-    return std::max(1, std::min((int)(firstwave*(1.0f + 0.4f*(wave-1))), MAX_ZOMBIES));
+    const int size = (int)(firstwave*(1.0f + 0.4f*(wave-1)));
+    return std::max(1, std::min((int)(size*factor + 0.5f), MAX_ZOMBIES));
+}
+
+float CGameZombie::GetTeamFactor(const int players)
+{
+    const float more = CLynx::cfg.GetVarFloat("sv_zombiesperplayer", 0.6f)->value;
+    return more > 0.0f ? 1.0f + std::min(more, 5.0f)*std::max(0, players - 1) : 1.0f; // also for nonsense like NaN
 }
 
 int CGameZombie::GetLuckyWaveSize(const int size, const sample_t sample)
@@ -988,7 +996,8 @@ void CGameZombie::UpdateWaves()
         m_wavestate = WAVE_FIGHT;
         m_wave++;
         m_director.StartWave(health);
-        m_tospawn = GetWaveSize(std::max(1, CLynx::cfg.GetVarAsInt("sv_zombies", 10)), m_wave);
+        m_tospawn = GetWaveSize(std::max(1, CLynx::cfg.GetVarAsInt("sv_zombies", 10)), m_wave, GetTeamFactor((int)players.size()));
+        m_spawninterval = (uint32_t)(WAVE_SPAWN_INTERVAL/GetTeamFactor((int)players.size()));
         if(m_sample != SAMPLE_NONE)
         {
             const int size = m_tospawn;
@@ -1014,7 +1023,7 @@ void CGameZombie::UpdateWaves()
             {
                 SpawnZombie(alive);
                 m_tospawn--;
-                m_nextspawn = now + WAVE_SPAWN_INTERVAL;
+                m_nextspawn = now + m_spawninterval;
             }
         }
         else if(zombies.empty()) // well done
