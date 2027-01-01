@@ -26,55 +26,29 @@ Controls
 
 - W, A, S, D: move, space: jump, mouse: look
 - Left mouse button: fire, right mouse button: aim over
-  the sights (hold it), or zoom with the sniper rifle. This is more precise, but you
-  are a bit slower. Not with the double shotgun, the
-  rocket and the grenade launcher
-- R: reload, L: flashlight (only in levels with lamps)
-- F: throw a flare, if you have found one. It burns for 8 seconds, and zombies are afraid
-  of the light: they run away and wait outside. Nobody who sees it attacks you
-- G: throw a Molotov cocktail (the floor burns for 7 seconds, zombies catch fire). You
-  have two of them, and can find more in the pause
+  the sights, or sniper zoom.
+- R: reload, L: flashlight
+- F: throw a flare. Zombies are afraid
+  of the light: they run away for a few seconds. Nobody who sees it attacks you
+- G: throw a Molotov cocktail
 - E: hold it next to a dead player to bring them back. You need a defibrillator for
   that, and 1.5 seconds without a zombie
-- Tab: scoreboard with the best multikill of the game, Esc: menu, F1: show or hide the list of the keys
-- F12: save a screenshot in the folder *screenshots*. The name has the position and the view
-  direction, so it is also good for errors in a level
+- Tab: scoreboard, Esc: menu, F1: show or hide the list of the keys
+- F12: save a screenshot in the folder *screenshots*
 - 1: pistol, 2: MP5, 3: shotgun, 4: double shotgun, 5: rocket launcher,
   6: sniper rifle (goes through up to 10 zombies), 7: K98 (up to 4), 8: grenade launcher. You start
-  with pistol and MP5, the others are somewhere in the level. The two rifles have a faint bullet trail. The double
-  shotgun kills up to four zombies in a row, but only at a short distance
-- The pistol is ready at once, aims on its own while you shoot, and is loaded again
-  after 10 seconds in the holster. The left Ctrl key takes the pistol, and the
+  with pistol and MP5, the others are somewhere in the level.
+- The pistol is reloaded after 10 seconds in the holster. The left Ctrl key takes the pistol, and the
   weapon before it if you press it again
 - Mouse wheel: next and previous weapon
-- The grenade launcher has three shots. The grenades explode at the first zombie, or
-  two seconds after the shot. Keep away, they hurt you, too
 - Bullets go through thin walls and lose damage there: K98 up to 45 cm, sniper rifle
   70 cm, MP5 20 cm, pistol 15 cm, shotguns 10 cm
 - A shot in the leg makes a zombie slow
 - The key next to the 1 (^ or ~): console
 
-The name and the health of the other players are above their heads. A red mark around
-the crosshair shows where you were hit from.
-
 *Settings* in the menu changes the keys, mouse, volume, field of view, player
 name, fullscreen mode, VSync and the amount of blood (normal, reduced or none). They are saved in *game/settings.cfg*, which has priority over
 *game/game.cfg*.
-
-Dead players stay on the floor for 20 seconds, everybody can see their name and the time
-that is left, also through walls. A player who is revived has half of the health and all
-weapons, and nothing hurts them for 2 seconds. Everybody else is back after the
-wave, with the first two weapons and half of the health. The end of a wave does not heal
-anybody, you have to find medkits. The game is over if nobody is alive any more. You can carry one flare
-and one defibrillator. If you die, they are next to you, so somebody else can use them. The
-symbols next to a name show who has something.
-
-Type *help* in the console for a list of the commands. The name of a setting
-from *game/game.cfg* shows its value, *volume 50* changes it until the game
-ends. The cheats only work if the host of the game allows them with
-*sv_cheats 1*: *iddqd* (god mode) and *idkfa* (all weapons and ammo). The host
-can also change the gravity then: *sv_gravity 25* is a quarter of the normal
-one (100).
 
 Commands for the console:
 
@@ -87,16 +61,11 @@ Commands for the console:
 The menu remembers the last server and its password (as plain text in
 *game/settings.cfg*).
 
-If the connection is lost, the game tries to connect again. Points, weapons and
-health are still there, if you are back within five minutes.
-
 Multiplayer server: *sv_password* is the password to join. The players enter it
 in the menu, or with *password <password>* before they connect. With *sv_adminpassword* and
 *admin <password>* a player can use *kick <name>*, *map <level>*, *restart* and
 change the *sv_* settings. The player who hosts a game is always the admin. The
-passwords are not encrypted on the way, so don't use an important one. The port
-is UDP 9999. Everybody can send something to it: the server limits the connections
-without a login, the messages of a client and the lines in the log.
+passwords are not encrypted!
 
 The zombies are coming in waves. The settings are in *game/game.cfg*:
 
@@ -325,12 +294,6 @@ distribution that is about as new as this one.
 makes a package with only the dedicated server. It also contains the libraries of
 OpenGL and X11, so it runs on a Linux server without a desktop. *start.sh [port]
 [level]* starts it, on Windows *lynx3dsv.exe*. The settings are in *game.cfg*.
-
-GitHub makes all of these packages, too (*.github/workflows/release.yml*). A tag
-starts the build and the tests, the result is a draft in the releases:
-
-    git tag v0.3
-    git push origin v0.3
 
 Tests
 =====
