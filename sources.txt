@@ -17,7 +17,9 @@ Models
 
 Materials: game/baselynx/material/README.txt (ambientCG and Poly Haven, CC0)
 Other pictures: tools/fxtex.py (made of these materials, or calculated)
-  Photo on the missing poster and in the newspaper: tools/missing.jpg, used with permission
+  Paper and leaves on the streets (game/baselynx/fx/litter.png): generated with an AI
+    for Lynx
+  Photo on the missing poster on the walls: tools/missing.jpg, used with permission
 Sounds:    game/baselynx/sound/sources.txt (CC0 and own recordings)
 Font:      Oswald, SIL Open Font License, game/baselynx/texture/font_license.txt
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes some small pictures of the game: python3 tools/fxtex.py (needs numpy, Pillow)
 
-fx/blood.tga, fx/grime.png, fx/coals.png and fx/litter.png are calculated, and the
+fx/blood.tga, fx/grime.png and fx/coals.png are calculated, and the
 relief of the box behind the menu (from menu/cube.jpg). The others are made of our CC0 materials
 (game/baselynx/material/README.txt): the structure for surfaces without a normal
 map and the textures of the level testlvl.
@@ -268,7 +268,7 @@ if __name__ == '__main__':
     blood()
     grime()
     coals()
-    litter()
+    # litter() is only the first version: fx/litter.png was replaced by a better picture, don't overwrite it
     save(material('dirty_concrete', 'normal', 512), 'texture', 'normal.jpg')
     crate()
     save(material('damaged_plaster', 'color', 512), 'level', 'testlvl', 'paint.jpg')
