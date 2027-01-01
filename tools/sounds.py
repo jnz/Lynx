@@ -192,6 +192,17 @@ def shock():
     return thump + .22*buzz + .5*snap
 
 
+def sample():
+    """The box of a virus sample: two quiet beeps of a cheap buzzer"""
+    t = np.arange(int(0.55*SR))/SR
+    x = np.zeros(len(t))
+    for start, pitch in ((0.0, 1720.0), (0.16, 2060.0)):
+        s = t - start
+        envelope = np.clip(s/0.004, 0, 1)*np.clip((0.085 - s)/0.012, 0, 1) + 0.10*np.exp(-np.maximum(s, 0)*22)*(s > 0)
+        x += envelope*(np.sin(2*np.pi*pitch*s) + 0.22*np.sin(2*np.pi*3*pitch*s + 0.4))
+    return x/np.abs(x).max()
+
+
 def loudness(x):
     """The loudest 50 ms"""
     n = SR//20
@@ -255,6 +266,7 @@ def sounds():
     out['flare'] = flare(7.6), 0.09
     out['defib'] = defib(), 0.06
     out['shock'] = shock(), 0.26
+    out['sample'] = sample(), 0.06
     out['firerain'] = firerain(), 0.12
     out['rain'] = rain(9.0), 0.06
     out['thunder'] = thunder(8.5), 0.16

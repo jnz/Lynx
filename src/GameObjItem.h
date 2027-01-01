@@ -11,7 +11,18 @@ enum item_type_t
     ITEM_MOLOTOV,
     ITEM_FLARE,
     ITEM_DEFIB,     // to revive a dead player
+    ITEM_SAMPLE,    // hidden: a tube with the virus, the next wave has fewer zombies
     ITEM_COUNT      // make this the last item
+};
+
+/// Color of a virus sample: the better, the rarer
+enum sample_t
+{
+    SAMPLE_NONE = 0,
+    SAMPLE_GREEN,
+    SAMPLE_YELLOW,
+    SAMPLE_RED,
+    SAMPLE_COUNT    // make this the last one
 };
 
 // Something useful on the floor. CGameZombie decides where it appears, and
@@ -20,14 +31,16 @@ class CGameObjItem :
     public CGameObj
 {
 public:
-    CGameObjItem(CWorld* world, const item_type_t type, const weapon_type_t weapon=WEAPON_NONE) : CGameObj(world), m_type(type)
+    CGameObjItem(CWorld* world, const item_type_t type, const weapon_type_t weapon=WEAPON_NONE,
+                 const sample_t sample=SAMPLE_GREEN) : CGameObj(world), m_type(type), m_sample(type == ITEM_SAMPLE ? sample : SAMPLE_NONE)
     {
         SetRadius(Radius());
         SetResource(CLynx::GetBaseDirModel() + (type == ITEM_AMMO ? GetAmmoResource(weapon) :
                                                 type == ITEM_HEALTH ? "medkit/medkit.md5mesh" :
                                                 type == ITEM_MOLOTOV ? "molotov/molotov.md5mesh" :
                                                 type == ITEM_FLARE ? "flare/flare.md5mesh" :
-                                                type == ITEM_DEFIB ? "aed/aed.md5mesh" : weapon_t::Get(weapon)->resource));
+                                                type == ITEM_DEFIB ? "aed/aed.md5mesh" :
+                                                type == ITEM_SAMPLE ? GetSampleResource(sample) : weapon_t::Get(weapon)->resource));
         m_ammotype = type == ITEM_AMMO ? weapon_t::GetAmmoType(weapon) : WEAPON_NONE;
         Fill();
         if(type == ITEM_WEAPON) // it is visible, a box is not
@@ -37,6 +50,7 @@ public:
 
     virtual int  GetType() const { return GAME_OBJ_TYPE_ITEM; }
     item_type_t  GetItemType() const { return m_type; }
+    sample_t     GetSample() const { return m_sample; } ///< SAMPLE_NONE = this is something else
     static float Radius() { return 0.6f; }
 
     // Is the player close enough to take it?
@@ -61,9 +75,17 @@ public:
         return name + "/" + name + ".md5mesh";
     }
 
+    /// The sample does not glow like the other items, only the liquid is a bit brighter, see CRenderer::DrawScene
+    static std::string GetSampleResource(const sample_t sample)
+    {
+        const std::string name = sample == SAMPLE_RED ? "sample_red" : sample == SAMPLE_YELLOW ? "sample_yellow" : "sample";
+        return name + "/" + name + ".md5mesh";
+    }
+
     int           m_ammo; ///< bullets that are left in the box
 
 private:
     weapon_type_t m_ammotype;
     const item_type_t m_type;
+    const sample_t m_sample;
 };

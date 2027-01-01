@@ -367,9 +367,10 @@ void CGameObjPlayer::FireBullets()
     {
         int objid;
         float damage;
-        vec3_t point; // relative to the object
+        vec3_t point; // relative to the object, sum of all bullets
         vec3_t dir;
         int bullets;
+        int headbullets;
         bool headshot;
         float legdamage; // part of the damage
     };
@@ -447,11 +448,13 @@ void CGameObjPlayer::FireBullets()
                 const auto iter = std::find_if(hits.begin(), hits.end(),
                                                [id](const hit_t& hit) { return hit.objid == id; });
                 if(iter == hits.end())
-                    hits.push_back({ id, damage, trace.hitobj->ToLocal(trace.hitpoint), trace.dir, 1, trace.headshot, legdamage });
+                    hits.push_back({ id, damage, trace.hitobj->ToLocal(trace.hitpoint), trace.dir, 1, trace.headshot ? 1 : 0, trace.headshot, legdamage });
                 else
                 {
                     (*iter).damage += damage;
                     (*iter).bullets++;
+                    (*iter).headbullets += trace.headshot ? 1 : 0;
+                    (*iter).point += trace.hitobj->ToLocal(trace.hitpoint);
                     (*iter).legdamage += legdamage;
                     (*iter).headshot |= trace.headshot;
                 }
@@ -476,13 +479,15 @@ void CGameObjPlayer::FireBullets()
     if(!walls.empty()) // one sound is enough for a shotgun
         CreateSoundObj(walls[0].first, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("impact%i.ogg", 4), 200);
 
+    int heads = 0, bodies = 0; // hits in the head and somewhere else
     for(const hit_t& hit : hits)
     {
         CGameObj* obj = (CGameObj*)GetWorld()->GetObj(hit.objid);
         bool killed = false;
         const int health = obj->GetHealth();
-        const vec3_t point = obj->ToWorld(hit.point); // it has moved since then
-        obj->DealBulletDamage((int)(hit.damage + 0.5f), point, hit.dir, this, killed, hit.bullets, hit.headshot,
+        const vec3_t point = obj->ToWorld(hit.point*(1.0f/hit.bullets)); // it has moved since then
+        const bool head = 3*hit.headbullets >= hit.bullets; // a single pellet of a shotgun does not take the head off
+        obj->DealBulletDamage((int)(hit.damage + 0.5f), point, hit.dir, this, killed, hit.bullets, head,
                               weapon->push*sqrtf((float)hit.bullets/weapon->bullets), weapon->splatter);
         if(obj->GetType() == GAME_OBJ_TYPE_PLAYER && !killed && obj->GetHealth() == health)
             continue; // no friendly fire
@@ -495,7 +500,10 @@ void CGameObjPlayer::FireBullets()
         client->hud.hits++;
         if(hit.headshot)
             client->hud.headshots++;
+        (head ? heads : bodies)++;
     }
+    if(client)
+        client->AddShot(heads, bodies);
 }
 
 void CGameObjPlayer::FireRocket()
@@ -926,6 +934,7 @@ void CGameObjPlayer::InitHUD()
     {
         client->hud.score = 0;
         client->hud.headshots = 0;
+        client->hud.headrow = 0;
         UpdateHUD();
     }
 }

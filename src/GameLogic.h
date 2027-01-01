@@ -7,7 +7,7 @@
 
 /// Size of the world: a player has 4.1 units, so 1 m (real) = 2.28 units. For
 /// historical reasons, the units are called m in the comments.
-#define PLAYER_SPEED    (20.0f) ///< m/s
+#define PLAYER_SPEED    (17.0f) ///< m/s
 #define STEP_LENGTH     (5.5f)  ///< m, the players are fast
 #define JUMP_SPEED      (35.0f) ///< m/s, this is a height of 5.1 m, a bit more than in Quake 2
 #define CLIMB_SPEED     (14.0f) ///< m/s on a ladder

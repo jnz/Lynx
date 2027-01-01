@@ -24,19 +24,24 @@ struct monster_t
 static const monster_t g_monster_table[] =
 {
     // They share the skeleton, see tools/zombie
-    {60,  12, 10.0f, "zombie/zombie.md5mesh",  1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
-    {60,  12, 10.0f, "zombie/pale.md5mesh",    1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
-    {130, 18, 7.5f,  "zombie/fat.md5mesh",     2.0f, 3.9f, 1.5f, 1.0f,  1.1f, 2.9f, 4.0f, 1.4f, 0.2f},
-    {40,  10, 12.5f, "zombie/burnt.md5mesh",   1.5f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
-    {50,  9,  10.0f, "zombie/armless.md5mesh", 1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {60,  12, 8.5f,  "zombie/zombie.md5mesh",  1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {60,  12, 8.5f,  "zombie/pale.md5mesh",    1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {130, 18, 6.4f,  "zombie/fat.md5mesh",     2.0f, 3.9f, 1.5f, 1.0f,  1.1f, 2.9f, 4.0f, 1.4f, 0.2f},
+    {40,  10, 10.6f, "zombie/burnt.md5mesh",   1.5f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
+    {50,  9,  8.5f,  "zombie/armless.md5mesh", 1.6f, 3.9f, 1.3f, 0.8f,  1.0f, 2.9f, 4.0f, 1.3f, 0.2f},
     // On hands and feet: hard to hit, but the head is in front. A bit higher than it looks, because it rears up
-    {75,  10, 11.5f, "crawler/crawler.md5mesh", 2.0f, 2.2f, 1.2f, 1.0f, 0.9f, 0.9f, 2.2f, 1.4f, -0.4f}
+    {75,  10, 9.8f,  "crawler/crawler.md5mesh", 2.0f, 2.2f, 1.2f, 1.0f, 0.9f, 0.9f, 2.2f, 1.4f, -0.4f}
 };
 #define MIN_SCALE           0.85f   // 1.45 m
 #define MAX_SCALE           1.17f   // 2 m, this is as high as a door
 #define LEG_HEIGHT          0.40f   // part of the hit box
 #define GIB_HEALTH          -40     // a body with less health is torn apart
+#define GIB_HEALTH_PELLETS  -250    // a shotgun: only the double one, and only at point-blank range
 #define GIB_HEALTH_EXPLOSION -10
+#define DEATH_PUSH          1.2f    // a dead body flies faster than weapon_t::push
+#define DEATH_MIN_PUSH      11.0f
+#define MAX_SPIN            9.0f    // rad/s, see UpdateSpin
+#define SPIN_CENTER         0.15f   // part of the width, a hit in the middle does not turn the body
 #define BURN_TIME           3000    // ms, after it has left the fire
 #define BURN_BODY_TIME      2500    // a dead body
 #define BURN_INTERVAL       300
@@ -45,12 +50,18 @@ static const monster_t g_monster_table[] =
 #define STAGGER_TIME        180     // ms
 #define GIB_SPEED           16.0f   // of a body that is torn apart, explosion
 #define ATTACK_DIST         6.5f    // m
+#define ARC_NEAR            8.0f    // the end of an arc is straight
+#define ARC_FULL            18.0f   // the full angle, if the player is not closer
+#define ARC_FAR             60.0f   // nobody aims at something that is so far away
+#define ARC_STEP            4.0f    // so much space is needed
+#define ARC_BLOCKED_TIME    700     // ms
+#define ATTACK_SLIP         1.0f
 #define ATTACK_DELAY        500     // ms until the first hit. Gives the player a chance to escape
 #define ATTACK_INTERVAL     1000    // ms between two hits
 
 static const int g_monster_table_size = sizeof(g_monster_table)/sizeof(g_monster_table[0]);
 
-CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(world)
+CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth, const float strength) : CGameObj(world)
 {
     // sv_monster: only monsters with this name, e.g. "zombie". For tests
     const std::string only = CLynx::cfg.GetVarAsStr("sv_monster", "");
@@ -59,7 +70,14 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(wo
         if(g_monster_table[i].basehealth <= maxhealth &&
            g_monster_table[i].modelpath.find(only) != std::string::npos)
             candidates.push_back(i);
-    const int monsterindex = candidates.empty() ? 0 : candidates[rand()%candidates.size()];
+    int monsterindex = candidates.empty() ? 0 : candidates[rand()%candidates.size()];
+    if(!candidates.empty() && CLynx::randfabs() < fabsf(strength)) // the better or the worse one of two
+    {
+        const int other = candidates[rand()%candidates.size()];
+        const auto threat = [](const int i) { return g_monster_table[i].basehealth*g_monster_table[i].speed; };
+        if((threat(other) > threat(monsterindex)) == (strength > 0.0f))
+            monsterindex = other;
+    }
 
     SetResource(CLynx::GetBaseDirModel() + g_monster_table[monsterindex].modelpath);
     const monster_t& monster = g_monster_table[monsterindex];
@@ -78,6 +96,7 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(wo
     m_headshot = false;
     m_splatter = 1.0f;
     m_push = 0.0f;
+    m_spin = 0.0f;
     m_staggerend = 0;
     m_nav = NULL;
     m_jumping = false;
@@ -85,6 +104,8 @@ CGameObjZombie::CGameObjZombie(CWorld* world, const int maxhealth) : CGameObj(wo
     m_jumpmax = 0;
     m_blockedtime = 0;
     m_speed = monster.speed*(1.5f - 0.5f*scale); // the small ones are a bit faster
+    m_arc = 0.0f;
+    m_arcblocked = 0;
     m_replace = true;
     m_lastmoved = GetWorld()->GetLeveltime();
     SetHealth(m_basehealth);
@@ -186,7 +207,8 @@ void CGameObjZombie::DealDamage(int damage,
     // A single bullet in the head takes the head, and not the rest of the body
     const bool headonly = m_headshot && m_bullets == 1;
     const bool onlyhole = m_splatter < 1.0f;
-    if(!headonly && !onlyhole && GetHealth() <= (explosion ? GIB_HEALTH_EXPLOSION : GIB_HEALTH)) // that was too much
+    const int gibhealth = explosion ? GIB_HEALTH_EXPLOSION : m_bullets > 1 ? GIB_HEALTH_PELLETS : GIB_HEALTH;
+    if(!headonly && !onlyhole && GetHealth() <= gibhealth) // that was too much
     {
         // One message is enough, the client creates the blood, too
         // The pieces fly with the body, that fades out on the client (CRenderer::UpdateGhosts)
@@ -222,13 +244,34 @@ void CGameObjZombie::DealDamage(int damage,
     if(!(GetFlags() & OBJ_FLAGS_GHOST))
     {
         SetAnimation(animation);
-        const float force = explosion ? 26.0f : (front && push*back > 0.0f ? 3.0f : std::max(9.0f, m_push));
-        SetVel(push*force + vec3_t(0.0f, explosion ? 16.0f : 3.0f, 0.0f));
+        const float force = explosion ? 26.0f : (front && push*back > 0.0f ? 3.0f : std::max(DEATH_MIN_PUSH, DEATH_PUSH*m_push));
+        SetVel(push*force + vec3_t(0.0f, explosion ? 16.0f : 3.0f + 0.25f*force, 0.0f));
+        // Hit at the shoulder: the body turns around. Like a torque, the lever is the distance to the center
+        if(explosion)
+            m_spin = CLynx::randf()*MAX_SPIN;
+        else
+        {
+            const vec3_t lever = hitpoint - GetOrigin();
+            const float side = (lever.z*push.x - lever.x*push.z)/(0.5f*(m_hitboxmax.x - m_hitboxmin.x));
+            const float turn = std::max(0.0f, std::min((fabsf(side) - SPIN_CENTER)/(1.0f - SPIN_CENTER), 1.0f));
+            m_spin = (side < 0.0f ? -turn : turn)*MAX_SPIN*std::min(0.3f + force/30.0f, 1.0f);
+        }
     }
     if(CLynx::randfabs() < 0.88f) // 88% change of sound playing
     {
         CreateSoundObj(hitpoint, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("zombiedie%i.ogg", 4), 250);
     }
+}
+
+void CGameObjZombie::UpdateSpin(const float dt)
+{
+    if(m_spin == 0.0f || (GetFlags() & OBJ_FLAGS_GHOST))
+        return;
+    SetRot(quaternion_t(vec3_t::yAxis, m_spin*dt)*GetRot());
+    if(locGetIsOnGround())
+        m_spin *= std::max(0.0f, 1.0f - 6.0f*dt);
+    if(fabsf(m_spin) < 0.1f)
+        m_spin = 0.0f;
 }
 
 void CGameObjZombie::Repel(const vec3_t& vel, const uint32_t time)
@@ -523,6 +566,46 @@ vec3_t CGameObjZombie::GetWayTo(const CGameObj* target)
     return next.takeoff;
 }
 
+bool CGameObjZombie::GetArcTo(const CGameObj* target, vec3_t* next)
+{
+    const uint32_t leveltime = GetWorld()->GetLeveltime();
+    if(m_arc == 0.0f || !m_nav || IsLimping() || leveltime < m_arcblocked || !locGetIsOnGround())
+        return false;
+    const vec3_t pos = GetOrigin();
+    vec3_t diff = target->GetOrigin() - pos;
+    const float height = fabsf(diff.y);
+    diff.y = 0.0f;
+    const float dist = diff.Abs();
+    if(dist < ARC_NEAR || dist > ARC_FAR || height > 3.0f || !GetWorld()->IsVisible(pos, target->GetOrigin()))
+        return false;
+
+    // Always a bit past the player: the closer it gets, the more it has to turn
+    const float angle = atan2f(diff.x, diff.z) + m_arc*std::min(1.0f, (dist - ARC_NEAR)/(ARC_FULL - ARC_NEAR));
+    const vec3_t dir(sinf(angle), 0.0f, cosf(angle));
+    bsp_sphere_trace_t trace;
+    trace.start = pos + vec3_t(0.0f, CWorld::StepHeight(), 0.0f);
+    trace.dir = dir*ARC_STEP;
+    trace.radius = 0.9f*GetRadius();
+    trace.f = 1.0f;
+    GetWorld()->GetBSP()->TraceSphere(&trace);
+    bsp_sphere_trace_t floor;
+    floor.start = pos + dir*ARC_STEP;
+    floor.dir = vec3_t(0.0f, -GetRadius() - 1.5f, 0.0f);
+    floor.radius = 0.3f;
+    floor.f = 1.0f;
+    GetWorld()->GetBSP()->TraceSphere(&floor);
+    // Is there a floor, and is it closer to the player?
+    const float way = m_nav->GetDistance(pos + dir*ARC_STEP);
+    if(trace.f < 1.0f || floor.f >= 1.0f || way < 0.0f || way > m_nav->GetDistance(pos) + 0.5f)
+    {
+        m_arcblocked = leveltime + ARC_BLOCKED_TIME;
+        m_arc = -m_arc; // maybe there is more space on the other side
+        return false;
+    }
+    *next = pos + dir*ARC_STEP;
+    return true;
+}
+
 void CGameObjZombie::StartJump(const CNavGrid::step_t& next)
 {
     m_jumping = true;
@@ -645,8 +728,14 @@ bool CThinkFuncZombie::DoThink(uint32_t leveltime)
     vec3_t dir = target->GetOrigin() - GetObj()->GetOrigin();
 
     SetThinktime(leveltime + 50+rand()%100);
-    const bool inrange = dir.AbsSquared() <= ATTACK_DIST*ATTACK_DIST;
-    quaternion_t qTo = zombie->TurnTo(inrange ? target->GetOrigin() : zombie->GetWayTo(target));
+    // Around a corner it is not enough to be close: go on
+    // It can slip back from an edge. Somebody who stands still is not safe there
+    const float reach = ATTACK_DIST + (zombie->IsAttacking() && target->GetVel().AbsSquared() < 1.0f ? ATTACK_SLIP : 0.0f);
+    const bool inrange = dir.AbsSquared() <= reach*reach && GetWorld()->IsVisible(zombie->GetOrigin(), target->GetOrigin());
+    vec3_t next = target->GetOrigin();
+    if(!inrange && !zombie->GetArcTo(target, &next))
+        next = zombie->GetWayTo(target);
+    quaternion_t qTo = zombie->TurnTo(next);
     quaternion_t qFrom = zombie->GetRot();
 
     zombie->SetRot(quaternion_t(qFrom, qTo, 0.5f));

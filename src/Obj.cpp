@@ -304,6 +304,11 @@ void CObj::Animate(const float dt)
             return; // it does not move any more
         if((state.flags & OBJ_FLAGS_SINK) && time < BODY_REST_TIME)
             m_mesh->Seek(m_mesh_state, BODY_REST_TIME);
+        else if(time < BODY_FALL_TIME)
+        {
+            m_mesh->Animate(m_mesh_state, dt*BODY_FALL_SPEED);
+            return;
+        }
     }
 
     vec3_t way = GetOrigin() - m_animpos;

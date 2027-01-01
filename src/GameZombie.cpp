@@ -11,7 +11,7 @@
 #define BODY_TIME           60000   // ms, without waves. Otherwise they stay until the pause
 #define BODY_PAUSE_DELAY    4000    // ms since the start of the pause
 #define BODY_PAUSE_INTERVAL 250     // then one after another
-#define MAX_ZOMBIE_SPEED    18.0f   // the player has a chance to run away
+#define MAX_ZOMBIE_SPEED    15.3f   // the player has a chance to run away
 #define WAVE_FIRST_PAUSE    15000   // ms, enough time to find something
 #define WAVE_PAUSE_TIME     25000
 #define WAVE_RESPAWN_HEALTH 50      // of a dead player after the wave, it is not better than to survive
@@ -19,6 +19,8 @@
 #define WAVE_SPAWN_INTERVAL 400     // ms between two zombies
 #define SPAWN_MIN_DIST      25.0f   // length of the way to the next player in m
 #define SPAWN_MAX_DIST      120.0f
+#define BEEP_DIST           22.0f   // 10 m: listen, it is close
+#define BEEP_INTERVAL       4500    // ms
 #define ITEM_MIN_DIST       15.0f   // length of the way to the next player in m
 #define ITEM_MAX_DIST       90.0f   // if possible. Nobody finds a box at the other end of a large level
 #define ITEM_DIST           25.0f   // between two items
@@ -31,10 +33,26 @@
 #define ADMIN_TRIES         3
 #define INPUT_TIMEOUT       250     // ms without a packet, until the fire key gets released
 
+/// Virus samples, see sample_t
+static const struct
+{
+    const char* name;
+    int chance;     ///< percent, 100 together
+    int percent;    ///< so many zombies less in the next wave
+} SAMPLES[SAMPLE_COUNT] =
+{
+    {"",        0,  0},
+    {"green",  65, 30},
+    {"yellow", 25, 50},
+    {"red",    10, 70}
+};
+
 CGameZombie::CGameZombie(CWorld* world, CServer* server) : CGameLogic(world, server)
 {
     m_wavestate = WAVE_OFF;
     m_wave = 0;
+    m_sample = SAMPLE_NONE;
+    m_nextbeep = 0;
     m_tospawn = 0;
     m_statetime = 0;
     m_nextspawn = 0;
@@ -95,6 +113,9 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"molotov/molotov.md5mesh"        , LYNX_RESOURCE_TYPE_MD5}   ,
     {"flare/flare.md5mesh"            , LYNX_RESOURCE_TYPE_MD5}   ,
     {"aed/aed.md5mesh"                , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"sample/sample.md5mesh"          , LYNX_RESOURCE_TYPE_MD5}   ,
+    {"sample_yellow/sample_yellow.md5mesh", LYNX_RESOURCE_TYPE_MD5},
+    {"sample_red/sample_red.md5mesh"  , LYNX_RESOURCE_TYPE_MD5}   ,
     {"defib/defib.md5mesh"            , LYNX_RESOURCE_TYPE_MD5}   ,
     {"weapon/pistol.ogg"              , LYNX_RESOURCE_TYPE_SOUND} ,
     {"weapon/pistol_out.ogg"          , LYNX_RESOURCE_TYPE_SOUND} ,
@@ -189,6 +210,7 @@ static const gamezombie_precache_t g_game_zombie_precache[] =
     {"zoom.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"hit.ogg"                        , LYNX_RESOURCE_TYPE_SOUND} ,
     {"headshot.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
+    {"sample.ogg"                     , LYNX_RESOURCE_TYPE_SOUND} ,
     {"wave.ogg"                       , LYNX_RESOURCE_TYPE_SOUND} ,
     {"survived.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
     {"gameover.ogg"                   , LYNX_RESOURCE_TYPE_SOUND} ,
@@ -353,6 +375,8 @@ void CGameZombie::Update(const float dt, const uint32_t ticks)
                 bodies.push_back((CGameObjZombie*)obj);
             if(obj->locGetIsOnGround()) // it does not slide through the level
                 obj->SetVel(obj->GetVel()*std::max(0.0f, 1.0f - 5.0f*dt));
+            if(obj->GetType() == GAME_OBJ_TYPE_ZOMBIE)
+                ((CGameObjZombie*)obj)->UpdateSpin(dt);
         }
 
         if(thinktick)
@@ -705,6 +729,19 @@ void CGameZombie::PrintPickup(CGameObjPlayer* player, const std::string& what, c
     }
 }
 
+void CGameZombie::FindSample(CGameObjPlayer* player, const sample_t sample)
+{
+    m_sample = std::max(m_sample, sample); // one from the last wave, and one from the pause
+    const CClientInfo* finder = player->GetClient();
+    for(CLIENTITER iter=GetServer()->GetClientBegin();iter!=GetServer()->GetClientEnd();iter++)
+    {
+        CClientInfo* client = (*iter).second;
+        GetServer()->Print(client, (client == finder || !finder ? std::string("You have") : finder->name + " has") +
+                                   std::string(" found a ") + SAMPLES[sample].name + " virus sample: " +
+                                   std::to_string(SAMPLES[sample].percent) + " % fewer zombies in the next wave");
+    }
+}
+
 void CGameZombie::RestartGame()
 {
     m_sessions.clear();
@@ -721,6 +758,7 @@ void CGameZombie::RestartGame()
         {
             player->GetClient()->hud.score = 0;
             player->GetClient()->hud.headshots = 0;
+            player->GetClient()->hud.headrow = 0;
             player->GetClient()->deaths = 0;
             player->GetClient()->zombiekills = 0;
             player->GetClient()->playerkills = 0;
@@ -728,6 +766,8 @@ void CGameZombie::RestartGame()
         }
     }
     m_wave = 0;
+    m_director.Reset();
+    m_sample = SAMPLE_NONE;
     if(m_wavestate != WAVE_OFF)
         StartPause(WAVE_FIRST_PAUSE);
 }
@@ -854,6 +894,23 @@ int CGameZombie::GetWaveSize(const int firstwave, const int wave)
     return std::max(1, std::min((int)(firstwave*(1.0f + 0.4f*(wave-1))), MAX_ZOMBIES));
 }
 
+int CGameZombie::GetLuckyWaveSize(const int size, const sample_t sample)
+{
+    return std::max(1, (size*(100 - SAMPLES[sample].percent) + 50)/100);
+}
+
+sample_t CGameZombie::GetSampleColor(const int roll)
+{
+    int sum = 0;
+    for(int i=SAMPLE_NONE+1;i<SAMPLE_COUNT;i++)
+    {
+        sum += SAMPLES[i].chance;
+        if(roll < sum)
+            return (sample_t)i;
+    }
+    return SAMPLE_GREEN;
+}
+
 void CGameZombie::StartPause(const uint32_t duration)
 {
     m_wavestate = WAVE_PAUSE;
@@ -902,6 +959,8 @@ void CGameZombie::UpdateWaves()
             RemoveObjects(GAME_OBJ_TYPE_ZOMBIE);
         RemoveObjects(GAME_OBJ_TYPE_ITEM);
         m_wave = 0;
+        m_director.Reset();
+        m_sample = SAMPLE_NONE;
         StartPause(WAVE_FIRST_PAUSE);
         return;
     }
@@ -915,6 +974,10 @@ void CGameZombie::UpdateWaves()
         m_nextnav = now + 300;
     }
 
+    std::map<int, int> health;
+    for(CGameObjPlayer* player : players)
+        health[player->GetID()] = player->GetHealth();
+
     switch(m_wavestate)
     {
     case WAVE_PAUSE:
@@ -922,10 +985,20 @@ void CGameZombie::UpdateWaves()
             break;
         m_wavestate = WAVE_FIGHT;
         m_wave++;
+        m_director.StartWave(health);
         m_tospawn = GetWaveSize(std::max(1, CLynx::cfg.GetVarAsInt("sv_zombies", 10)), m_wave);
+        if(m_sample != SAMPLE_NONE)
+        {
+            const int size = m_tospawn;
+            m_tospawn = GetLuckyWaveSize(size, m_sample);
+            for(CLIENTITER iter=GetServer()->GetClientBegin();iter!=GetServer()->GetClientEnd();iter++)
+                GetServer()->Print((*iter).second, std::string("The ") + SAMPLES[m_sample].name + " virus sample helps: " + std::to_string(m_tospawn) + " zombies instead of " + std::to_string(size));
+        }
+        m_sample = SAMPLE_NONE;
         m_nextspawn = now;
         break;
     case WAVE_FIGHT:
+        m_director.Update(health);
         if(alive.empty())
         {
             m_wavestate = WAVE_GAMEOVER;
@@ -944,6 +1017,12 @@ void CGameZombie::UpdateWaves()
         }
         else if(zombies.empty()) // well done
         {
+            m_director.EndWave(health);
+            if(!CLynx::cfg.GetVarAsInt("sv_director", 1))
+                m_director.Reset();
+            else
+                fprintf(stderr, "Director: wave %i, %i %% health lost, mood %.2f (-1 = too hard, 1 = too easy)\n",
+                        m_wave, (int)(100.0f*m_director.GetLost() + 0.5f), m_director.GetMood());
             // Everybody has to search for medkits, if there are any
             const int heal = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2) < 1 ? GAME_OBJ_BASE_HEALTH :
                              std::max(0, std::min(CLynx::cfg.GetVarAsInt("sv_waveheal", 0), GAME_OBJ_BASE_HEALTH));
@@ -1033,9 +1112,12 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
                 continue;
             if(!(type == ITEM_AMMO ? player->GiveAmmo(item->GetAmmoType(), item->m_ammo) : type == ITEM_HEALTH ? player->GiveHealth() :
                  type == ITEM_MOLOTOV ? player->GiveThrowable(THROW_MOLOTOV) :
-                 type == ITEM_FLARE ? player->GiveThrowable(THROW_FLARE) : type == ITEM_DEFIB ? player->GiveDefib() : player->GiveWeapon(weapon)))
+                 type == ITEM_FLARE ? player->GiveThrowable(THROW_FLARE) : type == ITEM_DEFIB ? player->GiveDefib() :
+                 type == ITEM_SAMPLE || player->GiveWeapon(weapon)))
                 continue;
             owner = player;
+            if(type == ITEM_SAMPLE)
+                FindSample(player, item->GetSample());
             if(type == ITEM_FLARE)
                 PrintPickup(player, "a flare", ": zombies are afraid of it");
             else if(type == ITEM_DEFIB)
@@ -1047,13 +1129,19 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
                 PrintPickup(player, std::string(weapon == WEAPON_MP5 ? "an " : "a ") + weapon_t::Get(weapon)->name, "");
             }
         }
+        if(!owner && type == ITEM_SAMPLE && now >= m_nextbeep && std::any_of(alive.begin(), alive.end(), [&](const CGameObjPlayer* player) {
+               return (player->GetOrigin() - item->GetOrigin()).AbsSquared() < BEEP_DIST*BEEP_DIST; }))
+        {
+            item->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + "sample.ogg", 200);
+            m_nextbeep = now + BEEP_INTERVAL;
+        }
         if(!owner && !lost)
         {
             iter++;
             continue;
         }
         if(owner)
-            owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : "ammo.ogg"), 200);
+            owner->CreateSoundObj(item->GetOrigin(), CLynx::GetBaseDirSound() + (type == ITEM_HEALTH ? "medkit.ogg" : type == ITEM_SAMPLE ? "sample.ogg" : "ammo.ogg"), 200);
         else
             m_newitems[type]++;
         // The rest in the box is for the others, also for those who are dead at the moment
@@ -1083,8 +1171,8 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
             m_newitems[i] = 0;
             continue;
         }
-        vec3_t pos;
-        if(!FindItemPos(alive, items, m_itemtries[i] >= ITEM_TRIES, &pos))
+        vec3_t pos, dir;
+        if(i == ITEM_SAMPLE ? !FindHiddenPos(alive, items, &pos, &dir) : !FindItemPos(alive, items, m_itemtries[i] >= ITEM_TRIES, &pos))
         {
             m_itemtries[i]++; // the players are everywhere, or the level is only one room
             m_nextitem[i] = now + 1000;
@@ -1092,9 +1180,9 @@ void CGameZombie::UpdateItems(const std::vector<CGameObjPlayer*>& alive, const s
         }
         m_itemtries[i] = 0;
         m_newitems[i]--;
-        CGameObjItem* item = new CGameObjItem(GetWorld(), (item_type_t)i, weapon);
+        CGameObjItem* item = new CGameObjItem(GetWorld(), (item_type_t)i, weapon, GetSampleColor(rand()%100));
         item->SetOrigin(pos);
-        item->SetRot(quaternion_t(vec3_t::yAxis, CLynx::randf()*lynxmath::PI));
+        item->SetRot(quaternion_t(vec3_t::yAxis, i == ITEM_SAMPLE ? atan2f(-dir.x, -dir.z) + 0.6f*CLynx::randf() : CLynx::randf()*lynxmath::PI));
         GetWorld()->AddObj(item);
         items.push_back(item);
     }
@@ -1133,14 +1221,15 @@ void CGameZombie::Restock(const std::vector<CGameObjPlayer*>& alive, std::vector
     const int healthpacks = CLynx::cfg.GetVarAsInt("sv_healthpacks", 2);
     const int weapons = CLynx::cfg.GetVarAsInt("sv_weapons", 2);
     const int molotovs = CLynx::cfg.GetVarAsInt("sv_molotovs", 2);
-    const int limit[ITEM_COUNT] = { ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0,
-                                    healthpacks > 0 ? healthpacks + players - 1 : 0,
+    const int limit[ITEM_COUNT] = { m_director.GetItems(ammoboxes > 0 ? ammoboxes + 2*(players - 1) : 0, 0.5f, 0.25f),
+                                    m_director.GetItems(healthpacks > 0 ? healthpacks + players - 1 : 0, 1.0f, 0.5f),
                                     weapons > 0 ? weapons + players - 1 : 0,
-                                    molotovs > 0 ? molotovs + players - 1 : 0,
-                                    std::max(0, CLynx::cfg.GetVarAsInt("sv_flares", 1)),
+                                    m_director.GetItems(molotovs > 0 ? molotovs + players - 1 : 0, 0.5f, 0.5f),
+                                    m_director.GetItems(CLynx::cfg.GetVarAsInt("sv_flares", 1), 1.0f, 0.0f),
                                     // Every second wave, and nobody needs it alone
                                     players > 1 && CGameObjPlayer::GetDownTime() > 0 && (m_wave < 2 || m_wave % 2 == 0) ?
-                                        std::max(0, CLynx::cfg.GetVarAsInt("sv_defibs", 1)) : 0 };
+                                        std::max(0, CLynx::cfg.GetVarAsInt("sv_defibs", 1)) : 0,
+                                    CLynx::cfg.GetVarAsInt("sv_sample", 1) ? 1 : 0 };
     for(int i=0;i<ITEM_COUNT;i++)
     {
         const int count = (int)std::count_if(items.begin(), items.end(), [&](const CObj* item)
@@ -1226,6 +1315,53 @@ bool CGameZombie::FindItemPos(const std::vector<CGameObjPlayer*>& players, const
     return false;
 }
 
+bool CGameZombie::FindHiddenPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, vec3_t* pos, vec3_t* dir) const
+{
+    static const int DIRECTIONS = 8;
+    static const float VIEW = 14.0f, WALL = 0.45f; // so far away from the wall, it has to fit
+    float best = 1e6f;
+    for(int i=0;i<16;i++)
+    {
+        vec3_t place;
+        if(!FindItemPos(players, items, false, &place))
+            break; // and the next ones will not be better
+        // How much free space is around it?
+        float open = 0.0f, nearest = VIEW;
+        vec3_t wall, away;
+        for(int j=0;j<DIRECTIONS;j++)
+        {
+            const float angle = 2.0f*lynxmath::PI*j/DIRECTIONS;
+            bsp_sphere_trace_t trace;
+            trace.start = place + vec3_t(0.0f, 0.3f, 0.0f);
+            trace.dir = vec3_t(sinf(angle), 0.0f, cosf(angle))*VIEW;
+            trace.radius = WALL;
+            GetWorldConst()->GetBSP()->TraceSphere(&trace);
+            const float space = VIEW*std::max(0.0f, std::min(trace.f, 1.0f));
+            open += space;
+            away += trace.dir*space;
+            if(space < nearest)
+            {
+                nearest = space;
+                wall = trace.dir.Normalized();
+            }
+        }
+        if(open >= best)
+            continue;
+        // Next to the wall, but a player has to reach it
+        const vec3_t corner = place + wall*std::min(nearest, 1.2f);
+        bsp_sphere_trace_t floor;
+        floor.start = corner + vec3_t(0.0f, 0.3f, 0.0f);
+        floor.dir = vec3_t(0.0f, -1.0f, 0.0f);
+        floor.radius = WALL;
+        GetWorldConst()->GetBSP()->TraceSphere(&floor);
+        const bool good = floor.f < 1.0f && floor.p.m_n.y > 0.9f;
+        best = open;
+        *pos = good ? floor.start + floor.dir*floor.f + vec3_t(0.0f, CGameObjItem::Radius() - WALL, 0.0f) : place;
+        *dir = away.AbsSquared() > 0.01f ? away.Normalized() : -wall;
+    }
+    return best < 1e6f;
+}
+
 bool CGameZombie::FindSpawnPos(const std::vector<CGameObjPlayer*>& players, vec3_t* pos) const
 {
     if(m_nav.GetNodeCount() < 1)
@@ -1267,18 +1403,26 @@ float CGameZombie::GetRandomPace(const int wave, const float kind, const float r
     return 0.8f + 0.35f*random;
 }
 
+float CGameZombie::GetRandomArc(const int wave, const float kind, const float random)
+{
+    if(kind >= std::min(0.08f*(wave - 1), 0.7f)) // nobody in the first wave
+        return 0.0f;
+    return random < 0.0f ? -0.35f + 0.35f*random : 0.35f + 0.35f*random; // 20 to 40 degrees
+}
+
 void CGameZombie::SpawnZombie(const std::vector<CGameObjPlayer*>& players)
 {
     // The first waves are easier
-    CGameObjZombie* zombie = new CGameObjZombie(GetWorld(), 40 + 30*m_wave);
+    CGameObjZombie* zombie = new CGameObjZombie(GetWorld(), 40 + 30*m_wave, m_director.GetMood());
     vec3_t pos;
     if(!FindSpawnPos(players, &pos))
         pos = GetWorld()->GetBSP()->GetRandomSpawnPoint().point;
     zombie->Respawn(pos, quaternion_t(vec3_t::yAxis, CLynx::randf()*lynxmath::PI));
     zombie->SetNavGrid(&m_nav);
     zombie->SetReplace(false);
-    const float type = 0.1f*zombie->GetSpeed(); // 10 = normal
-    zombie->SetSpeed(std::min(type*(9.0f + std::min(0.4f*m_wave, 5.0f))*GetRandomPace(m_wave, CLynx::randfabs(), CLynx::randfabs()), MAX_ZOMBIE_SPEED));
+    const float type = 0.1f*zombie->GetSpeed(); // 0.85 = normal
+    zombie->SetSpeed(std::min(type*(9.0f + std::min(0.4f*m_wave, 5.0f))*GetRandomPace(std::max(1, m_wave + (int)(4.0f*m_director.GetMood())), CLynx::randfabs(), CLynx::randfabs()), MAX_ZOMBIE_SPEED));
+    zombie->SetArc(GetRandomArc(m_wave, CLynx::randfabs(), CLynx::randf()));
     GetWorld()->AddObj(zombie);
 }
 

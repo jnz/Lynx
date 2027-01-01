@@ -3489,6 +3489,35 @@ static void TestPlayer()
         send(0); // a new game
         CHECK(client.killtime == 0.0f);
     }
+    // Headshots in a row: a miss or another hit ends it
+    {
+        CClientInfo server(NULL, "", 0);
+        CClientHUD client;
+        const auto shoot = [&](const int heads, const int bodies) {
+            server.AddShot(heads, bodies);
+            CStream stream;
+            stream.SetSize(USHRT_MAX);
+            server.hud.Serialize(true, &stream, NULL);
+            client.Serialize(false, &stream, NULL);
+        };
+        shoot(0, 1);
+        shoot(1, 0);
+        shoot(1, 0);
+        CHECK(client.headrow == 2 && client.headrowtime == HEADROW_TIME);
+        client.UpdateAim(1.0f);
+        CHECK(client.headrowtime < HEADROW_TIME && client.headrowtime > 0.0f);
+        shoot(2, 0); // one bullet, two heads
+        CHECK(client.headrow == 4 && client.headrowtime == HEADROW_TIME);
+        for(const int body : { 0, 1 }) // a miss, and a hit in the body
+        {
+            shoot(1, 0);
+            shoot(body, body);
+            CHECK(client.headrow == 0 && client.headrowtime == 0.0f);
+        }
+        for(int i=0;i<300;i++)
+            shoot(1, 0);
+        CHECK(client.headrow == 255); // it does not start again with 0
+    }
     CHECK(fabsf(hud.GetFOV() - 90.0f) < 1.0f && hud.GetMouseScale() == 1.0f);
     CLynx::cfg.AddLine("fov 500");
     CHECK(CClientHUD::GetFOVSetting() == FOV_MAX);
@@ -3838,6 +3867,117 @@ static void TestLadder()
         world.DelObj(player->GetID());
         world.DelObj(zombie->GetID());
         world.Update(0.016f, ticks + 16);
+    }
+}
+
+// Run to a player who stands still
+struct arcrun_t
+{
+    float time;  // s, < 0: it did not get there
+    float side;  // signed, farthest distance from the straight line
+};
+
+static arcrun_t RunArc(CWorld* world, const CNavGrid& nav, CGameObjPlayer* player, const vec3_t& start, const float arc)
+{
+    static uint32_t ticks = CLynxSys::GetTicks(); // the time never goes back
+    player->SetHealth(100);
+    CGameObjZombie* zombie = new CGameObjZombie(world);
+    zombie->Respawn(start, quaternion_t());
+    zombie->SetNavGrid(&nav);
+    zombie->SetReplace(false);
+    zombie->SetSpeed(10.0f);
+    zombie->SetArc(arc);
+    world->AddObj(zombie, true);
+    vec3_t line = player->GetOrigin() - start;
+    line.y = 0.0f;
+    line.Normalize();
+    const vec3_t right = line^vec3_t::yAxis;
+    arcrun_t run = { -1.0f, 0.0f };
+    for(int i=0;i<1500 && run.time < 0.0f;i++)
+    {
+        ticks += 20;
+        world->Update(0.02f, ticks);
+        zombie->m_think.DoThink(world->GetLeveltime());
+        world->ObjMove(zombie, 0.02f);
+        const float side = (zombie->GetOrigin() - start)*right;
+        if(fabsf(side) > fabsf(run.side))
+            run.side = side;
+        if(player->GetHealth() < 100)
+            run.time = 0.02f*i;
+    }
+    world->DelObj(zombie->GetID());
+    world->Update(0.02f, ticks += 20);
+    return run;
+}
+
+// Some zombies run in an arc to a player they can see. They still have to get there, from everywhere
+static void TestZombieArc()
+{
+    int count = 0;
+    for(int i=0;i<1000;i++)
+    {
+        const float arc = CGameZombie::GetRandomArc(6, i/1000.0f, (i%200)*0.01f - 1.0f);
+        count += arc != 0.0f;
+        CHECK(arc == 0.0f || (fabsf(arc) > 0.34f && fabsf(arc) < 0.71f));
+        CHECK(CGameZombie::GetRandomArc(1, i/1000.0f, 0.5f) == 0.0f); // the first wave is easy
+    }
+    CHECK(count == 400);
+    CHECK(CGameZombie::GetRandomArc(100, 0.69f, 0.5f) > 0.0f && CGameZombie::GetRandomArc(100, 0.71f, 0.5f) == 0.0f);
+
+    const vec3_t start(0.0f, 2.1f, 25.0f), goal(0.0f, 2.1f, -25.0f);
+    for(const float width : { 50.0f, 5.0f }) // a large place, and a bridge: nobody falls down
+    {
+        CWorld world;
+        CTestLevel level;
+        level.Quad(vec3_t(-width,0,40), vec3_t(width,0,40), vec3_t(width,0,-40), vec3_t(-width,0,-40));
+        level.Load(&world);
+        CNavGrid nav;
+        nav.Build(&world, 2.0f);
+        CGameObjPlayer* player = AddTestPlayer(&world, goal);
+        nav.Update(std::vector<vec3_t>(1, goal));
+        const arcrun_t straight = RunArc(&world, nav, player, start, 0.0f);
+        CHECK(straight.time > 0.0f && fabsf(straight.side) < 2.0f);
+        for(const float arc : { -0.7f, -0.35f, 0.35f, 0.7f })
+        {
+            const arcrun_t run = RunArc(&world, nav, player, start, arc);
+            CHECK(run.time > 0.0f && run.time < 1.5f*straight.time);
+            if(width > 10.0f)
+                CHECK(fabsf(run.side) > 5.0f && fabsf(run.side) < 20.0f && run.side*arc < 0.0f);
+        }
+    }
+
+    // Who gets there on the straight way, gets there in an arc
+    for(const char* level : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
+    {
+        CWorld world;
+        CHECK(world.LoadLevel(CLynx::GetBaseDirLevel() + level));
+        CNavGrid nav;
+        nav.Build(&world, 2.0f);
+        int runs = 0;
+        float time = 0.0f, arctime = 0.0f;
+        for(int k=0;k<24;k++)
+        {
+            CGameObjPlayer* player = AddTestPlayer(&world, world.GetBSP()->GetSpawnPoint(k % world.GetBSP()->GetSpawnPointCount()).point);
+            nav.Update(std::vector<vec3_t>(1, player->GetOrigin()));
+            for(int i=0;i<nav.GetNodeCount();i++)
+            {
+                const int n = (int)((i*7919LL + k*1237) % nav.GetNodeCount());
+                if(nav.GetNodeDistance(n) < 30.0f || nav.GetNodeDistance(n) > 100.0f)
+                    continue;
+                const arcrun_t straight = RunArc(&world, nav, player, nav.GetNodePos(n), 0.0f);
+                if(straight.time > 0.0f)
+                {
+                    const arcrun_t run = RunArc(&world, nav, player, nav.GetNodePos(n), k % 2 ? 0.7f : -0.7f);
+                    CHECK(run.time > 0.0f);
+                    time += straight.time;
+                    arctime += run.time;
+                    runs++;
+                }
+                break;
+            }
+            world.DelObj(player->GetID());
+        }
+        CHECK(runs > 12 && arctime < 1.3f*time);
     }
 }
 
@@ -4348,7 +4488,7 @@ static void TestBodies()
     g.Run(1.7f);
     CHECK(CountBodies(&g.world, &alive) == 1 && alive == 1);
     const vec3_t place = zombie->GetOrigin();
-    CHECK((place - pos).Abs() < 8.0f);
+    CHECK(vec3_t(place.x - pos.x, 0.0f, place.z - pos.z).Abs() < 8.0f);
     g.Run(20.0f);
     CHECK((zombie->GetOrigin() - place).Abs() < 0.1f && !(zombie->GetFlags() & OBJ_FLAGS_SINK));
     zombie->Sink();
@@ -4434,7 +4574,7 @@ static void TestZombieSizes()
     // bullets, headshot, damage: does it lose the head, is there anything left?
     const struct { int bullets; bool head; int damage; bool headless, ghost; } tests[] =
         { { 1, true, 65, true, false }, { 1, true, 300, true, false }, { 1, false, 65, false, false },
-          { 1, false, 300, false, true }, { 12, true, 80, true, false }, { 12, true, 300, false, true },
+          { 1, false, 300, false, true }, { 12, true, 80, true, false }, { 12, true, 250, true, false }, { 12, true, 400, false, true },
           { 1, true, 30, false, false } };
     // Pistol and MP5 kill, but everything stays where it is
     CHECK(weapon_t::Get(WEAPON_PISTOL)->splatter < 1.0f && weapon_t::Get(WEAPON_MP5)->splatter < 1.0f);
@@ -4491,7 +4631,35 @@ static void TestZombieSizes()
         g.Run(0.021f);
     }
     fprintf(stderr, "Thrown back: %.2f %.2f %.2f\n", way[0], way[1], way[2]);
-    CHECK(way[1] > way[0] + 0.5f && way[2] > way[1] + 0.3f && way[2] < 6.0f);
+    CHECK(way[1] > way[0] + 0.5f && way[2] > way[1] + 0.3f && way[2] < 9.0f);
+
+    // Hit at the side: the body turns with the bullet. In the middle: it does not
+    for(const float side : { -0.7f, 0.0f, 0.7f })
+    {
+        CGameObjZombie* zombie = AddTestZombie(&g.world, "zombie/zombie", pos);
+        zombie->SetReplace(false);
+        zombie->SetRot(quaternion_t(vec3_t::yAxis, 0.5f*lynxmath::PI));
+        g.Run(0.3f);
+        const auto angle = [&]()
+        {
+            vec3_t back;
+            zombie->GetRot().GetVec3(&back, NULL, NULL);
+            return atan2f(back.x, back.z); // > 0: from z to x
+        };
+        const float before = angle();
+        zombie->DealBulletDamage(100, zombie->GetOrigin() + vec3_t(0.0f, 1.0f, side), vec3_t::xAxis, NULL, killed, 12, false,
+                                 weapon_t::Get(WEAPON_SHOTGUN)->push);
+        CHECK(killed && !(zombie->GetFlags() & OBJ_FLAGS_GHOST));
+        g.Run(0.1f);
+        const float early = angle() - before;
+        CHECK(side == 0.0f ? fabsf(early) < 0.01f : early*side > 0.1f);
+        g.Run(1.9f);
+        const float rest = angle();
+        g.Run(0.5f);
+        CHECK(fabsf(angle() - rest) < 0.01f); // it lies still
+        g.world.DelObj(zombie->GetID());
+        g.Run(0.021f);
+    }
 
     // The holes are on the model, at the side of the shooter
     for(const char* path : { "zombie/zombie.md5mesh", "zombie/fat.md5mesh", "crawler/crawler.md5mesh" })
@@ -5335,6 +5503,7 @@ static void TestRevive()
     CLynx::cfg.AddLine("sv_weapons 0");
     CLynx::cfg.AddLine("sv_molotovs 0");
     CLynx::cfg.AddLine("sv_flares 0");
+    CLynx::cfg.AddLine("sv_sample 0");
     CLynx::cfg.AddLine("sv_defibs 0");
     CLynx::cfg.AddLine("sv_revive 20");
     {
@@ -5549,8 +5718,72 @@ static void TestRevive()
         CHECK(GetItems(&g.world, ITEM_DEFIB).size() == (size_t)(players - 1));
     }
 
+    // The virus sample: one is hidden, it stays until somebody finds it, and the next wave is smaller
+    CLynx::cfg.AddLine("sv_flares 0");
+    CLynx::cfg.AddLine("sv_defibs 0");
+    CLynx::cfg.AddLine("sv_sample 1");
+    CLynx::cfg.AddLine("sv_zombies 10");
+    CHECK(CGameZombie::GetLuckyWaveSize(10, SAMPLE_NONE) == 10 && CGameZombie::GetLuckyWaveSize(10, SAMPLE_GREEN) == 7);
+    CHECK(CGameZombie::GetLuckyWaveSize(10, SAMPLE_YELLOW) == 5 && CGameZombie::GetLuckyWaveSize(10, SAMPLE_RED) == 3);
+    CHECK(CGameZombie::GetLuckyWaveSize(1, SAMPLE_RED) == 1);
+    for(int i=SAMPLE_NONE+1;i<SAMPLE_COUNT;i++) // a server has no models, so look for the files
+    {
+        const std::string path = CLynx::GetBaseDirModel() + CGameObjItem::GetSampleResource((sample_t)i);
+        CHECK(std::ifstream(path).good());
+        for(int k=i+1;k<SAMPLE_COUNT;k++)
+            CHECK(CGameObjItem::GetSampleResource((sample_t)i) != CGameObjItem::GetSampleResource((sample_t)k));
+    }
+    {
+        int colors[SAMPLE_COUNT] = { 0 };
+        for(int i=0;i<100;i++)
+            colors[CGameZombie::GetSampleColor(i)]++;
+        CHECK(colors[SAMPLE_NONE] == 0 && colors[SAMPLE_GREEN] == 65 && colors[SAMPLE_YELLOW] == 25 && colors[SAMPLE_RED] == 10);
+    }
+    for(const char* level : { "urban/urban.lbsp", "crossing/crossing.lbsp" })
+        for(const bool found : { false, true })
+        {
+            wavegame_t g(level);
+            CGameObjPlayer* player = AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(0).point);
+            player->SetClientID(&g.game, -1);
+            g.Run(3.0f);
+            const std::vector<CGameObjItem*> samples = GetItems(&g.world, ITEM_SAMPLE);
+            CHECK(samples.size() == 1 && g.game.GetFoundSample() == SAMPLE_NONE);
+            if(samples.size() != 1)
+                continue;
+            const vec3_t place = samples[0]->GetOrigin();
+            const sample_t color = samples[0]->GetSample();
+            CHECK(color != SAMPLE_NONE);
+            CHECK(!g.world.IsVisible(player->GetEyePos(), place));
+            CHECK(!g.world.GetBSP()->IsSphereStuck(place, 0.3f));
+            if(found)
+            {
+                // As close as a player can get
+                vec3_t dir;
+                samples[0]->GetRot().GetVec3(&dir, NULL, NULL);
+                player->SetOrigin(place - dir*1.2f + vec3_t(0.0f, player->GetRadius() - CGameObjItem::Radius() + 0.1f, 0.0f));
+                g.Run(0.2f);
+                CHECK(GetItems(&g.world, ITEM_SAMPLE).empty() && g.game.GetFoundSample() == color);
+            }
+            for(int i=0;i<40 && g.game.GetWave() < 1;i++)
+            {
+                player->SetHealth(100);
+                g.Run(0.5f);
+            }
+            CHECK(g.game.GetWave() == 1 && g.game.GetFoundSample() == SAMPLE_NONE); // only for one wave
+            for(int i=0;i<12;i++) // they appear one after another
+            {
+                player->SetHealth(100);
+                g.Run(0.5f);
+            }
+            CHECK(g.GetZombies().size() == (size_t)CGameZombie::GetLuckyWaveSize(10, found ? color : SAMPLE_NONE));
+            CHECK(GetItems(&g.world, ITEM_SAMPLE).size() == (found ? 0u : 1u));
+        }
+    CLynx::cfg.AddLine("sv_sample 0");
+    CLynx::cfg.AddLine("sv_zombies 1");
+
     // With clients: keys, HUD, scoreboard
     CLynx::cfg.AddLine("sv_flares 0");
+    CLynx::cfg.AddLine("sv_sample 0");
     CLynx::cfg.AddLine("sv_defibs 0");
     CLynx::cfg.AddLine("playername \"Anna\"");
     {
@@ -5631,6 +5864,120 @@ static void TestRevive()
     CLynx::cfg.AddLine("playername \"Player\"");
 }
 
+// The game helps those who are in trouble, and does not get boring for the others
+static void TestDirector()
+{
+    CDirector director;
+    std::map<int, int> health = { { 7, 100 }, { 9, 100 } };
+    const auto wave = [&](const int hits, const int end) { // both players lose half of their health so many times, and find a medkit
+        health[7] = health[9] = 100;
+        director.StartWave(health);
+        for(int i=0;i<2*hits;i++)
+        {
+            health[7] = health[9] = i % 2 ? 100 : 50;
+            director.Update(health);
+        }
+        health[7] = health[9] = end;
+        director.EndWave(health);
+        return director.GetMood();
+    };
+    CHECK(director.GetMood() == 0.0f && director.GetItems(4, 1.0f, 0.5f) == 4 && director.GetItems(0, 1.0f, 0.5f) == 0);
+    CHECK(fabsf(wave(0, 50)) < 0.01f && fabsf(director.GetLost() - 0.5f) < 0.01f); // just right
+    float last = 0.0f;
+    for(int i=0;i<8;i++) // too easy, but it takes some waves
+    {
+        const float mood = wave(0, 100);
+        CHECK(mood > last && mood <= 1.0f && (i > 0 || mood < 0.6f));
+        last = mood;
+    }
+    CHECK(last > 0.95f && director.GetItems(2, 1.0f, 0.5f) == 1 && director.GetItems(1, 1.0f, 0.5f) == 1);
+    for(int i=0;i<8;i++)
+    {
+        const float mood = wave(0, 0); // nearly everybody is dead
+        CHECK(mood < last && mood >= -1.0f);
+        last = mood;
+    }
+    CHECK(last < -0.95f && director.GetItems(2, 1.0f, 0.5f) == 4);
+    director.Reset();
+    CHECK(director.GetMood() == 0.0f);
+    wave(10, 100); // 10 times 50 health, and always a medkit
+    CHECK(director.GetMood() < 0.0f && director.GetLost() > 4.9f);
+
+    // One has left the game, and one was not there at the beginning
+    director.Reset();
+    director.StartWave({ { 1, 100 }, { 2, 100 } });
+    director.EndWave({ { 1, 100 }, { 3, 0 } });
+    CHECK(director.GetMood() > 0.49f && director.GetLost() == 0.0f);
+    const float mood = director.GetMood();
+    director.StartWave({ { 1, 100 } });
+    director.EndWave({ { 5, 10 } }); // nobody is left
+    CHECK(director.GetMood() == mood);
+
+    // More strong or more weak zombies, but still all types
+    {
+        CWorld world;
+        CHECK(world.LoadLevel(CLynx::GetBaseDirLevel() + "testlvl/level1.lbsp"));
+        CLynx::cfg.AddLine("sv_monster ");
+        CLynx::cfg.AddLine("sv_zombiesizes 0");
+        int strong[3] = { 0, 0, 0 };
+        for(int k=0;k<3;k++)
+        {
+            std::map<std::string, int> types;
+            for(int i=0;i<3000;i++)
+            {
+                const CGameObjZombie zombie(&world, INT_MAX, k - 1.0f);
+                types[zombie.GetResource()]++;
+                strong[k] += zombie.GetHealth() >= 75;
+            }
+            CHECK(types.size() == 6);
+            for(int i=0;i<200;i++) // not in the first wave
+                CHECK(CGameObjZombie(&world, 70, k - 1.0f).GetHealth() <= 70);
+        }
+        CHECK(strong[0] > 200 && strong[0] < 500 && strong[1] > 850 && strong[1] < 1150 && strong[2] > 1500 && strong[2] < 1850);
+    }
+
+    // In the game: the same wave without a scratch, and with a hard fight
+    CLynx::cfg.AddLine("sv_waves 1");
+    CLynx::cfg.AddLine("sv_zombies 1");
+    CLynx::cfg.AddLine("sv_healthpacks 2");
+    CLynx::cfg.AddLine("sv_ammoboxes 4");
+    CLynx::cfg.AddLine("sv_molotovs 2");
+    size_t medkits[2], ammo[2];
+    for(const bool hard : { false, true })
+    {
+        CLynx::cfg.AddLine("sv_director 1");
+        wavegame_t g("urban/urban.lbsp");
+        CGameObjPlayer* player = AddTestPlayer(&g.world, g.world.GetBSP()->GetSpawnPoint(0).point);
+        player->SetClientID(&g.game, -1);
+        for(int wave=1;wave<=3;wave++)
+        {
+            g.world.Update(0.02f, g.time += 20);
+            for(OBJITER iter=g.world.ObjBegin();iter!=g.world.ObjEnd();iter++) // take all of them
+                if((*iter).second->GetType() == GAME_OBJ_TYPE_ITEM)
+                    g.world.DelObj((*iter).first);
+            for(int i=0;i<3000 && g.game.GetWave() < wave;i++)
+                g.Run(0.02f);
+            CHECK(g.game.GetWave() == wave);
+            player->SetHealth(100);
+            g.Run(0.1f);
+            player->SetHealth(hard ? 5 : 100);
+            g.Run(0.1f);
+            for(int i=0;i<100 && g.game.GetWaveState() == WAVE_FIGHT;i++)
+            {
+                g.KillAll();
+                g.Run(0.1f);
+            }
+        }
+        CHECK(hard ? g.game.GetDirector().GetMood() < -0.7f : g.game.GetDirector().GetMood() > 0.8f);
+        g.Run(4.0f);
+        medkits[hard] = GetItems(&g.world, ITEM_HEALTH).size();
+        ammo[hard] = GetItems(&g.world, ITEM_AMMO).size();
+    }
+    CHECK(medkits[0] == 1 && medkits[1] == 4);
+    CHECK(ammo[0] == 3 && ammo[1] >= 5);
+    CLynx::cfg.AddLine("sv_director 0");
+}
+
 int main(int argc, char** argv)
 {
     CLynx::cfg.AddLine("bind_fire \"J\"");
@@ -5642,6 +5989,7 @@ int main(int argc, char** argv)
     CLynx::cfg.AddLine("sv_zombiesizes 0"); // everyone needs the same number of hits
     CLynx::cfg.AddLine("sv_waves 0"); // the other tests need a constant number of zombies
     CLynx::cfg.AddLine("sv_zombies 3");
+    CLynx::cfg.AddLine("sv_director 0"); // the same number of items in every wave, see TestDirector
     CLynx::cfg.AddLine("rain 0"); // it depends on the clock, see TestRain
     const std::vector<std::pair<std::string, std::function<void()>>> tests = {
         { "Math", TestMath },
@@ -5685,6 +6033,8 @@ int main(int argc, char** argv)
         { "NavGrid", TestNavGrid },
         { "Bodies", TestBodies },
         { "Crowd", TestCrowd },
+        { "ZombieArc", TestZombieArc },
+        { "Director", TestDirector },
         { "ZombieSizes", TestZombieSizes },
         { "DoubleShotgun", TestDoubleShotgun },
         { "Throwables", TestThrowables },

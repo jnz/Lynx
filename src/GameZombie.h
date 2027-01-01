@@ -8,6 +8,7 @@
 #include "GameObjZombie.h"
 #include "NavGrid.h"
 #include "GameObjItem.h"
+#include "Director.h"
 #include "ClientHUD.h"
 
 /// Rules of the game: waves of zombies, items, points, and the commands of the players.
@@ -34,10 +35,19 @@ public:
     void         PrintPickup(CGameObjPlayer* player, const std::string& what, const std::string& hint);
     /// Current wave, starts with 1
     int          GetWave() const { return m_wave; }
+    /// The same wave after somebody has found the virus sample
+    static int   GetLuckyWaveSize(const int size, const sample_t sample);
+    /// Green is common, red is rare. roll: 0..99
+    static sample_t GetSampleColor(const int roll);
+    sample_t     GetFoundSample() const { return m_sample; } ///< it makes the next wave smaller
     /// Fight, pause or game over
     wave_state_t GetWaveState() const { return m_wavestate; }
     /// Factor for the speed of a new zombie. kind, random: 0..1
     static float GetRandomPace(const int wave, const float kind, const float random);
+    /// Later waves have more zombies that run in an arc, see CGameObjZombie::SetArc. kind: 0..1, random: -1..1
+    static float GetRandomArc(const int wave, const float kind, const float random);
+    /// Is it too hard or too easy for the players? (sv_director)
+    const CDirector& GetDirector() const { return m_director; }
     /// Way finding for the zombies
     const CNavGrid& GetNavGrid() const { return m_nav; }
     /// Somebody wants to play another level: "" or the name. Server and world have to be created again
@@ -79,6 +89,10 @@ protected:
     void         UpdateItems(const std::vector<CGameObjPlayer*>& alive, const std::vector<CGameObjPlayer*>& players);
     /// behind: a place behind the back of all players is good enough
     bool         FindItemPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, const bool behind, vec3_t* pos) const;
+    /// A corner, and not one of the open places. The direction away from the wall is in dir
+    bool         FindHiddenPos(const std::vector<CGameObjPlayer*>& players, const std::vector<CObj*>& items, vec3_t* pos, vec3_t* dir) const;
+    /// Somebody has found the virus sample: it is good for the next wave
+    void         FindSample(CGameObjPlayer* player, const sample_t sample);
     /// What is still needed in this pause?
     void         Restock(const std::vector<CGameObjPlayer*>& alive, std::vector<CObj*>& items, const int players);
     /// One that somebody still needs, prefer those that are not in the level yet. WEAPON_NONE = everybody has all of them
@@ -109,6 +123,8 @@ private:
     wave_state_t m_wavestate;
     int          m_wave;        ///< starts with 1
     int          m_tospawn;     ///< zombies of this wave that are not in the world yet
+    sample_t     m_sample;      ///< the best virus sample that somebody has found for the next wave
+    uint32_t     m_nextbeep;    ///< leveltime
     uint32_t     m_statetime;   ///< leveltime when the pause is over
     uint32_t     m_nextspawn; ///< leveltime of the next zombie
     uint32_t     m_nextnav;     ///< leveltime of the next path finding update
@@ -121,5 +137,6 @@ private:
     int          m_newitems[ITEM_COUNT];  ///< so many are missing
     int          m_itemtries[ITEM_COUNT]; ///< how often there was no place for it
     CNavGrid     m_nav;
+    CDirector    m_director;
     std::vector<int> m_itemnodes; ///< nodes of m_nav, places for the items
 };

@@ -32,7 +32,7 @@ Explosions, impacts, blood
   Squish Sounds Effects, EZduzziteh
                          https://opengameart.org/content/squish-sounds-effects
 
-  The rain, the thunder, the crackling of the fire, the crack of a headshot, the flare and the defibrillator are calculated by tools/sounds.py, without a recording.
+  The rain, the thunder, the crackling of the fire, the crack of a headshot, the flare, the defibrillator and the beep of the virus sample are calculated by tools/sounds.py, without a recording.
   Breaking bottle: Interface Sounds (see HUD and menu)
 
 Zombies

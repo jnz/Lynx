@@ -304,7 +304,8 @@ void CRenderer::DrawScene(const CFrustum& frustum,
             continue;
 
         const float sunk = obj->GetSunk();
-        const bool glow = !generateShadowMap && (obj->GetFlags() & OBJ_FLAGS_ITEM);
+        const bool glow = !generateShadowMap && (obj->GetFlags() & OBJ_FLAGS_ITEM) &&
+                          obj->GetResource().find("sample") == std::string::npos; // it is hidden
         if(glow) // slow pulse
         {
             pass.shader->Bind();
@@ -1878,11 +1879,13 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
     alpha = std::max(0.0f, std::min(alpha + (g_help ? dt : -dt)/FADE_TIME, 1.0f));
     if(alpha <= 0.0f)
         return;
+    static const char* const HELP_KEY = "F1", * const HELP_TEXT = "Hide this help"; // first, so it is easy to find
     static const struct { action_t action; const char* text; } keys[] = {
         { ACTION_RELOAD, "Reload" }, { ACTION_ZOOM, "Aim" }, { ACTION_THROW1, "Throw a Molotov" }, { ACTION_THROW2, "Throw a flare" }, { ACTION_USE, "Revive a player" }, { ACTION_SIDEARM, "Pistol and back" },
         { ACTION_NEXTWEAPON, "Next weapon" }, { ACTION_FLASHLIGHT, "Flashlight" }, { ACTION_SCORES, "Scoreboard" }, { ACTION_CHAT, "Chat" } };
     const float line = 1.15f*size;
-    float column = 0.0f, width = 0.0f; // the text begins behind the longest key
+    float column = m_font.GetWidth(HELP_KEY, size) + 0.8f*size; // the text begins behind the longest key
+    float width = m_font.GetWidth(HELP_TEXT, size);
     for(const auto& key : keys)
     {
         column = std::max(column, m_font.GetWidth(CSettings::GetKeyName(CSettings::GetKey(key.action)), size) + 0.8f*size);
@@ -1890,13 +1893,13 @@ void CRenderer::DrawKeyHelp(const float dt, const float x, const float y, const 
     }
     const int count = (int)(sizeof(keys)/sizeof(keys[0]));
     DrawPanel(x - 0.4f*size, y - 0.2f*size, column + width + 0.8f*size, (count + 1)*line + 0.4f*size, vec3_t(0.0f, 0.0f, 0.0f), 0.4f*alpha);
+    m_font.DrawGL(x, y, size, HELP_KEY, vec3_t(1.0f, 0.8f, 0.35f), alpha);
+    m_font.DrawGL(x + column, y, size, HELP_TEXT, vec3_t(1.0f, 1.0f, 1.0f), alpha);
     for(int i=0;i<count;i++)
     {
-        m_font.DrawGL(x, y + i*line, size, CSettings::GetKeyName(CSettings::GetKey(keys[i].action)), vec3_t(1.0f, 0.8f, 0.35f), alpha);
-        m_font.DrawGL(x + column, y + i*line, size, keys[i].text, vec3_t(1.0f, 1.0f, 1.0f), alpha);
+        m_font.DrawGL(x, y + (i + 1)*line, size, CSettings::GetKeyName(CSettings::GetKey(keys[i].action)), vec3_t(1.0f, 0.8f, 0.35f), alpha);
+        m_font.DrawGL(x + column, y + (i + 1)*line, size, keys[i].text, vec3_t(1.0f, 1.0f, 1.0f), alpha);
     }
-    m_font.DrawGL(x, y + count*line, size, "F1", vec3_t(1.0f, 0.8f, 0.35f), alpha);
-    m_font.DrawGL(x + column, y + count*line, size, "This help", vec3_t(1.0f, 1.0f, 1.0f), alpha);
 }
 
 void CRenderer::DrawHUD(const float dt)
@@ -1958,6 +1961,19 @@ void CRenderer::DrawHUD(const float dt)
         const float shadow = 0.06f*textsize;
         m_font.DrawGL(textx + shadow, texty + shadow, textsize, text, vec3_t(0.0f, 0.0f, 0.0f));
         m_font.DrawGL(textx, texty, textsize, text, color);
+    }
+
+    // Headshots without another hit or a miss between them
+    if(hud.headrow >= 2 && hud.headrowtime > 0.0f && !hud.showscores && hud.wavestate != WAVE_GAMEOVER)
+    {
+        snprintf(text, sizeof(text), "Headshot x%i", hud.headrow);
+        const float age = HEADROW_TIME - hud.headrowtime;
+        const float more = std::max(0.0f, 1.0f - age/0.18f), hot = std::min(1.0f, (hud.headrow - 2)/6.0f);
+        const float textsize = size*(1.05f + 0.35f*hot + 0.5f*more*more);
+        const float alpha = std::min(1.0f, hud.headrowtime/0.3f), shadow = 0.06f*textsize;
+        const float textx = cx - 0.5f*m_font.GetWidth(text, textsize), texty = 0.37f*m_height - 0.5f*textsize; // below the multikill
+        m_font.DrawGL(textx + shadow, texty + shadow, textsize, text, vec3_t(0.0f, 0.0f, 0.0f), alpha);
+        m_font.DrawGL(textx, texty, textsize, text, vec3_t::Lerp(vec3_t(1.0f, 1.0f, 1.0f), vec3_t(1.0f, 0.22f, 0.15f), 0.35f + 0.65f*hot), alpha);
     }
 
     const float hurt = hud.hurttime/HURT_FLASH_TIME; // 1..0

@@ -13,7 +13,8 @@ class CGameObjZombie :
 {
 public:
     /// maxhealth: only use monster types that are not stronger than that
-    CGameObjZombie(CWorld* world, const int maxhealth=INT_MAX);
+    /// strength: 1 = more of the strong types, 0 = all are equal, -1 = more of the weak types
+    CGameObjZombie(CWorld* world, const int maxhealth=INT_MAX, const float strength=0.0f);
     ~CGameObjZombie(void);
 
     virtual int     GetType() const { return GAME_OBJ_TYPE_ZOMBIE; }
@@ -43,6 +44,8 @@ public:
     void            ChangeVictim(); ///< only for a horde
     /// Call this as long as the target is in range
     void            Attack(CGameObj* target, uint32_t leveltime);
+    /// See Attack
+    bool            IsAttacking() const { return m_nextattack != 0; }
     /// The target is out of range
     void            StopAttack() { m_nextattack = 0; }
     /// Velocity to get away from players and other monsters that are standing
@@ -54,6 +57,11 @@ public:
     void            SetNavGrid(const CNavGrid* nav) { m_nav = nav; }
     /// Speed in m/s without a hurt leg
     void            SetSpeed(const float speed) { m_speed = speed; }
+    /// It does not run straight to a player it can see, but in an arc: harder to hit.
+    /// angle: in rad, the sign is the side. 0 = straight
+    void            SetArc(const float angle) { m_arc = angle; }
+    /// See SetArc
+    float           GetArc() const { return m_arc; }
     /// Current speed in m/s
     float           GetSpeed() const { return IsLimping() ? m_speed*LIMP_FACTOR : m_speed; }
     virtual bool    IsLeg(const vec3_t& hitpoint) const;
@@ -66,6 +74,8 @@ public:
     bool            GetReplace() const { return m_replace; }
     /// Where should we go, to get to the target?
     vec3_t          GetWayTo(const CGameObj* target);
+    /// The next point of the arc to the target. false: run straight ahead, or there is no space for an arc
+    bool            GetArcTo(const CGameObj* target, vec3_t* next);
     bool            UpdateJump(const uint32_t leveltime); ///< true: the monster is in the air
     /// Has to be called regularly. true: no movement for some seconds
     bool            IsHelpless(const uint32_t leveltime);
@@ -81,6 +91,9 @@ public:
     /// See Ignite
     bool            IsBurning() const { return m_burnend != 0; }
     void            UpdateFire(const uint32_t leveltime); ///< has to be called regularly
+
+    /// A dead body that was not hit in the middle turns around while it falls. Call this every frame
+    void            UpdateSpin(const float dt);
 
     /// Dead bodies stay in the level, until the game removes them. They sink into the floor
     uint32_t        GetDeathTime() const { return m_deathtime; }
@@ -104,9 +117,12 @@ private:
     bool            m_headshot;
     float           m_push;
     float           m_splatter;
+    float           m_spin;       ///< of the dead body in rad/s, around the y axis
     uint32_t        m_staggerend; ///< leveltime
     const CNavGrid* m_nav;
     float           m_speed;
+    float           m_arc;        ///< see SetArc
+    uint32_t        m_arcblocked; ///< leveltime, no arc until then
     bool            m_replace;
     vec3_t          m_lastpos;    ///< for IsHelpless
     uint32_t        m_lastmoved;

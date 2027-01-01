@@ -24,6 +24,8 @@ struct obj_state_t;
 
 /// The animation of a death ends with a body that sinks into the floor (SINK in
 /// tools/zombie/animate.py). It waits at this time in s for OBJ_FLAGS_SINK.
+#define BODY_FALL_TIME          (1.3f)   ///< in s of the animation: it lies on the floor
+#define BODY_FALL_SPEED         1.6f     ///< the animation is faster until then
 #define BODY_REST_TIME          (5.2f)
 #define BODY_FADE_TIME          0.75f    ///< in s, it is gone before it reaches the floor
 #define BODY_SINK_TIME          1300     ///< ms, until nothing is visible any more

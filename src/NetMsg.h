@@ -11,7 +11,7 @@ public:
     static int  ReadHeader(CStream* stream); ///< returns msg type
 };
 
-#define NET_VERSION             60      ///< Protocol compatible. Sent by the client with the connect request
+#define NET_VERSION             61      ///< Protocol compatible. Sent by the client with the connect request
 #define NET_MAGIC               0x5     ///< 101 (binary)
 
 typedef enum

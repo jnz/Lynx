@@ -11,6 +11,7 @@
 #include "Draw.h"
 #include "Files.h"
 
+#define SAMPLE_GLOW         0.45f
 #define MD5_SCALE                (1.0f)   // scale while loading
 #define MD5_SCALE_F              (0.055f) // scale while rendering
 #define WOUND_RADIUS             (0.8f)   // of a bullet hole, 2 cm. Like the others in MD5 coordinates
@@ -329,7 +330,8 @@ void CModelMD5::RenderMeshes(const std::vector<md5_joint_t>& skeleton, const ren
         glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_DIFFUSE);
         glBindTexture(GL_TEXTURE_2D, m_meshes[i].tex);
 
-        pass.shader->SetMaterial(m_meshes[i].texorm != 0, 1.0f, 0.0f);
+        // The liquid of the virus sample is visible in the dark
+        pass.shader->SetMaterial(m_meshes[i].texorm != 0, 1.0f, strstr(m_meshes[i].shader, "sample") ? SAMPLE_GLOW : 0.0f);
         if(state && state->barrelglow > 0.0f) // not the hands
             pass.shader->SetBarrel(m_bindmuzzle, IsWeaponMesh(m_meshes[i]) ? state->barrelglow : 0.0f,
                                    state->barrellength, state->barrelradius);

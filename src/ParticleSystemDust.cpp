@@ -97,7 +97,7 @@ bool CParticleSystemDust::GetDecal(decal_t* decal) const
 {
     decal->type = decal_t::BULLETHOLE;
     decal->normal = m_dir;
-    decal->size = 0.9f;
+    decal->size = 0.54f;
     return true;
 }
 

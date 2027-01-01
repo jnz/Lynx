@@ -78,6 +78,11 @@ public:
         m_killtime = time;
         multikill = std::max(multikill, m_killrow);
     }
+    /// Headshots in a row: a miss or a hit somewhere else ends it. heads, bodies: so many objects were hit by this shot
+    void AddShot(const int heads, const int bodies)
+    {
+        hud.headrow = bodies > 0 || heads < 1 ? 0 : (uint8_t)std::min(hud.headrow + heads, 255);
+    }
     /// A new game
     void ResetMultikill() { multikill = m_killrow = 0; }
 

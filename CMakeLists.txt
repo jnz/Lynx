@@ -93,6 +93,7 @@ add_library(lynxcore STATIC
     src/GameObjRocket.cpp
     src/GameObjThrown.cpp
     src/GameObjZombie.cpp
+    src/Director.cpp
     src/GameZombie.cpp
     src/Casings.cpp
     src/FogFlow.cpp

@@ -102,6 +102,12 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *sv_flares*: flares to find in the pause
 - *sv_defibs*: defibrillators to find, in the first and in every second pause, only with
   two or more players
+- *sv_sample*: 1 = a virus sample, a small tube with a glowing liquid, is hidden somewhere in
+  the level. Who finds it makes the next wave smaller: green 30 %, yellow 50 % (rare), red 70 %
+  (very rare). It beeps if you are close. 0 = off
+- *sv_director*: 1 = the game adapts to the players. If they lose a lot of health, they find
+  more medkits, ammo, Molotovs and flares in the next pause, and the zombies are weaker. If a
+  wave was easy, they find less, and more of the zombies are strong or fast. 0 = off
 - *sv_revive*: 20 = so many seconds are left to revive a dead player, 0 = off
 - *sv_zombiesizes*: 1 = small and tall zombies. Tall ones have more health
 - *sv_bodies*: number of dead zombies that stay until the pause

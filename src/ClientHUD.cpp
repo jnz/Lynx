@@ -26,6 +26,7 @@ CClientHUD::CClientHUD(void)
     straight = 0;
     hits = 0;
     headshots = 0;
+    headrow = 0;
     healed = supplied = 0;
     hurts = hurtdir = 0;
     downtime = defib = revive = 0;
@@ -33,7 +34,7 @@ CClientHUD::CClientHUD(void)
     for(hurt_t& mark : hurtmarks)
         mark.angle = mark.time = 0.0f;
     hurttime = hurtstrength = hurtkick = 0.0f;
-    healtime = supplytime = killtime = 0.0f;
+    healtime = supplytime = killtime = headrowtime = 0.0f;
     kills = 0;
     m_known = false;
     wavestate = WAVE_OFF;
@@ -116,6 +117,7 @@ void CClientHUD::UpdateAim(const float dt)
     aimhold = std::max(0.0f, aimhold - dt);
     throwing = std::max(0.0f, throwing - dt);
     killtime = std::max(0.0f, killtime - dt);
+    headrowtime = std::max(0.0f, headrowtime - dt);
     healtime = std::max(0.0f, healtime - dt);
     supplytime = std::max(0.0f, supplytime - dt);
 }
@@ -136,6 +138,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->WriteBYTE(straight);
         stream->WriteBYTE(hits);
         stream->WriteWORD(headshots);
+        stream->WriteBYTE(headrow);
         stream->WriteBYTE(healed);
         stream->WriteBYTE(supplied);
         stream->WriteBYTE(hurts);
@@ -155,6 +158,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         const uint8_t oldreloading = reloading;
         const uint8_t oldclip = clip;
         const int16_t oldscore = score;
+        const uint8_t oldheadrow = headrow;
         const uint8_t oldhealed = healed;
         const uint8_t oldsupplied = supplied;
         const uint8_t oldhurts = hurts;
@@ -178,6 +182,7 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->ReadBYTE(&straight);
         stream->ReadBYTE(&hits);
         stream->ReadWORD(&headshots);
+        stream->ReadBYTE(&headrow);
         stream->ReadBYTE(&healed);
         stream->ReadBYTE(&supplied);
         stream->ReadBYTE(&hurts);
@@ -200,6 +205,10 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         }
         else if(score < oldscore)
             killtime = 0.0f;
+        if(headrow < oldheadrow)
+            headrowtime = 0.0f;
+        else if(m_known && headrow > oldheadrow)
+            headrowtime = HEADROW_TIME;
         if(m_known && hurts != oldhurts && health > 0)
             AddHurtMark(2.0f*lynxmath::PI*hurtdir/256.0f);
         if(m_known && health < oldhealth && health > 0)

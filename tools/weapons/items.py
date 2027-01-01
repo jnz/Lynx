@@ -1,7 +1,7 @@
 """Things that are lying in the level (the box with ammo and the medkit) or flying
 through it (grenade and Molotov cocktail).
 
-usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo_mp5 ammo_shotgun ammo_rocket ammo_sniper ammo_k98 ammo_grenade medkit grenade molotov flare aed rocket casing riflecasing shellcasing
+usage: PBR=<scans> OUT=<dir> GAME=game/baselynx/model blender -b -P items.py -- ammo_mp5 ammo_shotgun ammo_rocket ammo_sniper ammo_k98 ammo_grenade medkit grenade molotov flare aed sample sample_yellow sample_red rocket casing riflecasing shellcasing
 """
 import bpy, math, os, sys
 import numpy as np
@@ -156,6 +156,43 @@ def aed():
     prism('handle', [(-.064, H*.36), (.064, H*.36), (.064, H*.54), (-.064, H*.54)], .014, dark, .005, y=W/2 + .028, seg=3)
     finish('aed')
 
+def sample(name='sample', color='virus'):
+    """Sample of the virus: a tube with a green liquid in a holder of steel, about 13 cm long. It lies on the floor along y, the sign looks up and to the front (x)"""
+    liquid, tissue, glass, bolt, dark, yellow, rubber = (material(m) for m in (color, 'tissue', 'tube glass', 'dull steel', 'hole', 'dull yellow', 'polymer'))
+    turned = lambda name, profile, mat, n=28: loft(name, [(z, 2*r, -r, r) for z, r in profile], mat, axis='Z', n=n, power=2)
+    turned('base', [(0, .0235), (.0015, .0250), (.0100, .0250), (.0120, .0235), (.0125, .0170)], rubber)
+    turned('ring', [(.0120, .0200), (.0130, .0210), (.0170, .0210), (.0180, .0200)], bolt)
+    turned('bottom', [(.0170, .0080), (.0190, .0125), (.0230, .0145), (.0260, .0148)], glass)
+    turned('liquid', [(.0255, .0143), (.0265, .0147), (.0780, .0147), (.0790, .0140)], liquid)
+    turned('level', [(.0785, .0140), (.0795, .0149), (.0810, .0149), (.0815, .0140)], glass) # edge of the liquid
+    turned('empty', [(.0810, .0143), (.0820, .0147), (.0950, .0147), (.0955, .0140)], glass)
+    for z, a, r in ((.040, .5, .0060), (.047, .9, .0045), (.056, 2.9, .0062), (.064, 3.4, .0040), (.037, 4.6, .0050), (.069, 5.3, .0042)): # pieces of something
+        o = loft('tissue', [(math.sin(b)*r*1.3, 2*r*math.cos(b), -r*math.cos(b), r*math.cos(b)) for b in np.linspace(-1.45, 1.45, 7)], tissue, axis='Z', n=10, power=2)
+        for v in o.data.vertices: x, y, h = v.co; x = x*.35 + .0138; v.co = (x*math.cos(a) - y*math.sin(a), x*math.sin(a) + y*math.cos(a), z + h)
+    turned('collar', [(.0940, .0200), (.0950, .0210), (.0990, .0210), (.1000, .0200)], bolt)
+    turned('cap', [(.0990, .0170), (.1000, .0180), (.1180, .0180), (.1200, .0165)], rubber); turned('valve', [(.1190, .0070), (.1200, .0078), (.1270, .0078), (.1285, .0065)], bolt, 16)
+    for k in range(4): # rods
+        a = math.tau*(k + .5)/4; x, y = .0188*math.cos(a), .0188*math.sin(a)
+        o = turned('rod', [(.0150, .0018), (.0970, .0018)], bolt, 10)
+        for v in o.data.vertices: v.co.x += x; v.co.y += y
+    # The sign: three open rings around a smaller one
+    sign = prism('sign', [(.0195, .0320), (.0212, .0320), (.0212, .0600), (.0195, .0600)], .0250, yellow, .0006)
+    for a in (90, 210, 330):
+        o = ring(.0213, 0, .0042, .0009, dark, 20, 6)
+        for v in o.data.vertices: v.co.y += .0042*math.cos(math.radians(a)); v.co.z += .0462 + .0042*math.sin(math.radians(a))
+    o = ring(.0213, 0, .0036, .0006, dark, 20, 6)
+    for v in o.data.vertices: v.co.z += .0462
+    # Somebody has lost it: it lies on the edge of the base and on the collar
+    up, tilt = math.radians(50), math.asin((.0250 - .0210)/.088)
+    for o in [o for o in bpy.context.scene.objects if o.type == 'MESH']:
+        for v in o.data.vertices:
+            x, y, z = v.co
+            x, h = x*math.cos(up) + y*math.sin(up), x*math.sin(up) - y*math.cos(up)
+            z -= .0100
+            v.co = (x, z*math.cos(tilt) + h*math.sin(tilt) - .054, h*math.cos(tilt) - z*math.sin(tilt) + .0250*math.cos(tilt))
+        o.data.update()
+    finish(name)
+
 def casing():
     """Empty 9 mm case, it lies along x"""
     brass, dark = material('brass'), material('hole')
@@ -214,6 +251,7 @@ def export(name, size=1024):
     for s in ('', '_bump', '_orm'):
         Image.open('%s/%s%s.jpg' % (OUT, name, s)).resize((size, size), Image.LANCZOS).save('%s/%s%s.jpg' % (path, name, s), quality=92, subsampling=0)
 
-ITEMS = dict({'ammo_' + w: (lambda w=w: ammo(w)) for w in AMMO}, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
+ITEMS = dict({'ammo_' + w: (lambda w=w: ammo(w)) for w in AMMO}, medkit=medkit, grenade=grenade, molotov=molotov, flare=flare, aed=aed, sample=sample,
+             sample_yellow=lambda: sample('sample_yellow', 'virus yellow'), sample_red=lambda: sample('sample_red', 'virus red'), rocket=rocket, casing=casing, riflecasing=riflecasing, shellcasing=shellcasing)
 for n in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ITEMS:
     reset(); models.materials(); ITEMS[n](); export(n, 1024 if n in ('medkit', 'aed') else 128 if n.endswith('casing') else 512)

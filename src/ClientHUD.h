@@ -9,6 +9,7 @@
 #define ZOOM_LEVELS         3 ///< 0 = no zoom
 #define FOV_DEFAULT         105 ///< see GetFOVSetting
 #define KILL_TIME           1.5f ///< in s, the next kill has to be faster for a multikill
+#define HEADROW_TIME        1.8f ///< in s, the number of headshots in a row is visible
 #define PICKUP_TIME         1.1f ///< in s
 #define HURT_TIME           1.2f ///< in s, the mark for the direction of a hit is visible
 #define HURT_MARKS          4
@@ -48,6 +49,8 @@ public:
     uint8_t           hits;               ///< we have hit someone
     uint16_t          headshots;          ///< in the head, also shown as a number
 
+    uint8_t           headrow;            ///< headshots in a row: another hit or a miss sets it to 0
+
     uint8_t           healed;             ///< we have taken a medkit
     uint8_t           supplied;           ///< we have taken ammo or a weapon
 
@@ -74,6 +77,7 @@ public:
     float             aimhold;            ///< s, the sidearm is still aiming
     int               kills;              ///< one after the other, a multikill if there are at least 2
     float             killtime;           ///< s, counts down from KILL_TIME
+    float             headrowtime;        ///< s, counts down from HEADROW_TIME
     float             healtime, supplytime; ///< s, feedback for healed and supplied: counts down from PICKUP_TIME
     /// Hits of the last moments. The angle is atan2(x, z) of the direction to the attacker
     struct hurt_t { float angle, time; }; ///< rad, and s that counts down from HURT_TIME
