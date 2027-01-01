@@ -461,7 +461,7 @@ bool CMenu::Init(const unsigned int physical_width, const unsigned int physical_
     menu_t menu3_credits; // display some credits
 
     menu3_credits.parent = MENU_MAIN; // parent is main menu
-    for(const char* line : { "Engine, Game & Design: Jan Zwiener", "Mail: jan@zwiener.org", "Source: www.github.com/jnz/lynx" })
+    for(const char* line : { "Engine, Game & Design: Jan Zwiener", "Co-Developer: Claude (Anthropic)", "Mail: jan@zwiener.org", "Source: www.github.com/jnz/lynx" })
     {
         menu3_credits.images.push_back(menu_item_t(MENU_LABEL, MENU_FUNC_MAIN, x, y, 44.0f, line));
         y += 70.0f;
