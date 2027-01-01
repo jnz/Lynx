@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(lynx3d VERSION 0.6.1 LANGUAGES C CXX)
+project(lynx3d VERSION 0.7 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -132,6 +132,8 @@ add_library(lynxcore STATIC
     src/Stream.cpp
     src/Think.cpp
     src/Weapon.cpp
+    src/Trigger.cpp
+    src/Shot.cpp
     src/World.cpp)
 target_link_libraries(lynxcore PUBLIC
     lynxbase enet stb

@@ -2,6 +2,8 @@
 #include "GameObj.h"
 #include "GameLogic.h"
 #include "Weapon.h"
+#include "Trigger.h"
+#include "Shot.h"
 
 class CGameObjProjectile;
 
@@ -33,7 +35,13 @@ public:
 
     /// Fire key. active: it is down. Has to be called every frame
     /// click: the key was released and pressed again since the last call
+    /// Only for players without a client, the others send their shots: see CmdShot
     void            CmdFire(bool active, bool click = false);
+    /// The client has fired a shot. false: this is not possible, e.g. because the magazine is empty.
+    /// shotid: see CShotRandom
+    bool            CmdShot(const weapon_type_t type, const aim_t aim, const uint16_t shotid);
+    /// Instead of CmdFire: reloads the weapon. Has to be called every frame
+    void            UpdateWeapon();
     /// Start to reload, if there is something to load
     void            CmdReload();
     /// Like CmdFire for every type of throwable, one per click
@@ -154,7 +162,9 @@ public:
 protected:
     void            OnTeleport(); ///< the server has moved the player
     /// Shot with pistol, rifle or shotgun: traces for all bullets, damage and effects
-    void            FireBullets();
+    void            FireBullets(const float spread, const uint32_t shotid);
+    /// A shot with the weapon in the hand. spread in degree, shotid: see CShotRandom
+    void            Fire(const float spread, const uint32_t shotid);
     /// Create a rocket
     void            FireRocket();
     /// Create a grenade
@@ -174,14 +184,8 @@ protected:
     void            DropItems();
 
 private:
-    bool            m_shotdone;     ///< the weapon has already fired since the fire key is down
-    bool            m_firedown;     ///< fire key in the last frame
-    uint32_t        m_burststart;   ///< leveltime of the first shot since the fire key is down
-    uint32_t        m_clickend;     ///< leveltime until the last click counts, 0 = it is done
-    uint32_t        m_sidearmaim;   ///< leveltime until the sidearm is aiming after a shot
     uint32_t        m_holstertime;  ///< leveltime when the sidearm was put away
-    uint32_t        m_otherfire;    ///< m_nextfire of the weapon before the sidearm
-    uint32_t        m_nextfire;     ///< leveltime when the weapon is ready again
+    CTrigger        m_trigger;      ///< when is the weapon ready?
     uint32_t        m_reloadend;    ///< leveltime when the reload is finished, 0 = not reloading
     int             m_reloadsounds; ///< how many sounds of this reload have been played
     bool            m_zoom;         ///< is the player aiming or looking through the scope?

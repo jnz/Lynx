@@ -36,7 +36,7 @@ CMixer::CMixer(CWorldClient* world)
     m_hudvalid = false;
     m_health = m_zoom = 0;
     m_pains = 0;
-    m_weapon = m_hits = m_headshots = m_wavestate = 0;
+    m_weapon = m_hits = m_headshots = m_wavestate = m_shots_seen = 0;
 }
 
 CMixer::~CMixer(void)
@@ -293,6 +293,26 @@ void CMixer::UpdateObjects()
         }
     }
     m_known.swap(known);
+
+    // Our own shot, the server does not send it to us
+    const CClientHUD& hud = m_world->m_hud;
+    if(hud.shots != m_shots_seen)
+    {
+        m_shots_seen = hud.shots;
+        const auto add = [&](const std::string& name, const vec3_t& pos, const bool shot) {
+            const CSound* sound = m_world->GetResourceManager()->GetSound(CLynx::GetBaseDirSound() + name, true);
+            if(sound)
+                m_pending.push_back({ m_world->GetRenderTime(), sound, pos, shot }); // now
+        };
+        add(std::string("weapon/") + weapon_t::Get(hud.ownshot.weapon)->sound + ".ogg", hud.ownshot.start, true);
+        for(const ownshot_t::bullet_t& bullet : hud.ownshot.bullets)
+        {
+            if(bullet.walls.empty())
+                continue;
+            add(CLynx::GetRandNumInStr("impact%i.ogg", 4), bullet.walls[0].first, false);
+            break; // one sound is enough for a shotgun
+        }
+    }
 
     const uint32_t rendertime = m_world->GetRenderTime();
     const vec3_t player = m_world->GetLocalController()->GetOrigin();

@@ -134,6 +134,9 @@ public:
     /// Copy from other object.
     /// This will also update the resources, but the ID stays the same.
     void        CopyObjStateFrom(const CObj* source);
+    /// Server: this client does not get the object, it has already shown the effect itself. 0 = everybody gets it
+    void        SetHiddenFor(const int objid) { m_hiddenfor = objid; }
+    int         GetHiddenFor() const { return m_hiddenfor; } ///< object ID of a player, see SetHiddenFor
     /// One of the living dead. Also works for the client, it only knows the state
     bool        IsMonster() const;
     float GetSunk() const; ///< a body that sinks into the floor: 0 = visible, 1 = gone
@@ -276,6 +279,7 @@ protected:
     sound_state_t       m_sound_state;
 
     /// Hit box, min == max: there is none
+    int                 m_hiddenfor = 0;
     vec3_t              m_hitboxmin;
     vec3_t              m_hitboxmax;
     vec3_t              m_headboxmin; ///< the same for the head

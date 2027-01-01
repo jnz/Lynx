@@ -1,10 +1,12 @@
 #pragma once
 
 #include <string>
+#include <deque>
 #include "Stream.h"
 #include "ModelMD5.h"
 #include "ResourceManager.h"
 #include "Weapon.h"
+#include "Shot.h"
 
 #define ZOOM_LEVELS         3 ///< 0 = no zoom
 #define FOV_DEFAULT         105 ///< see GetFOVSetting
@@ -46,8 +48,6 @@ public:
     uint8_t           reloading;          ///< bool
     uint8_t           throwables[THROW_COUNT]; ///< how many are left
     /// These are counters. A change is an event for the client.
-    uint8_t           shots;              ///< we have fired a shot
-    uint8_t           straight;           ///< bool: the last bullet had no spread, so the client knows its way
     uint8_t           hits;               ///< we have hit someone
     uint16_t          headshots;          ///< in the head, also shown as a number
 
@@ -77,6 +77,14 @@ public:
     uint8_t           countdown;          ///< seconds until the next wave
 
     /// This is not transmitted: only the client knows it
+    uint8_t           shots;              ///< counter: we have fired ownshot. A change is an event
+    ownshot_t         ownshot;            ///< the last one
+    /// Client: our weapon has fired ownshot. The server does not know it yet, it gets it with the input seq
+    void              Shoot(const uint32_t seq);
+    /// Client: clip without the shots that the server does not know yet. The display shows clip
+    int               GetLoaded() const;
+    /// Client: the server has processed our input up to seq, so the next clip from it includes these shots
+    void              SettleShots(const uint32_t seq);
     int               zoom;               ///< 0..ZOOM_LEVELS-1
     bool              aimkey;             ///< look over the sights of a weapon without a scope
     float             aim;                ///< 0..1, weapon in front of the eyes, see UpdateAim
@@ -138,6 +146,7 @@ protected:
     void        AddHurtMark(const float angle); ///< a new one, or an old one from the same direction again
     void        UpdateModel(CResourceManager* resman); ///< Load CModelMD5 for "weapon"
 
+    std::deque<std::pair<uint32_t, uint8_t>> m_newshots; ///< the server does not know them yet: input, weapon
     CModelMD5*  m_model;
     md5_state_t m_model_state;
     bool        m_startreload; ///< play the reload animation as soon as the weapon is quiet

@@ -818,13 +818,10 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         // the same keys, and the world on the screen goes on.
         const uint32_t age = now - client->inputtime;
         if(age > INPUT_TIMEOUT)
-        {
-            client->firing = false;
             clientobj->CmdUse(false);
-        }
         if(client->inputrendertime != 0)
             client->rendertime = client->inputrendertime + age;
-        clientobj->CmdFire(client->firing);
+        clientobj->UpdateWeapon();
         clientobj->UpdateRevive();
         return;
     }
@@ -832,9 +829,7 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
     for(size_t i=0;i<client->inputs.size();i++)
     {
         const client_input_t& input = client->inputs[i];
-        bool bFire = false;
         bool bZoom = false;
-        bool bClick = false;
         bool bUse = false;
         bool bThrow[THROW_COUNT] = {};
 
@@ -851,16 +846,18 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
         const quaternion_t qlon(vec3_t::yAxis, input.lon*lynxmath::DEGTORAD);
         clientobj->SetLookDir(qlon*qlat);
 
+        // The shot is first: for the client, it was before e.g. the reload
+        bZoom = std::find(input.cmds.begin(), input.cmds.end(), "+zoom") != input.cmds.end();
+        clientobj->CmdZoom(bZoom);
+        if(input.shotweapon != 0 && (int16_t)(input.shotid - client->lastshot) > 0) // never the same one twice
+        {
+            client->lastshot = input.shotid;
+            clientobj->CmdShot((weapon_type_t)input.shotweapon, (aim_t)input.shotaim, input.shotid);
+        }
         for(size_t j=0;j<input.cmds.size();j++)
         {
             const std::string& cmd = input.cmds[j];
-            if(cmd == "+fire")
-                bFire = true;
-            else if(cmd == "+click")
-                bClick = true;
-            else if(cmd == "+zoom")
-                bZoom = true;
-            else if(cmd == CMD_USE)
+            if(cmd == CMD_USE)
                 bUse = true;
             else if(cmd == "reload")
                 clientobj->CmdReload();
@@ -880,11 +877,11 @@ void CGameZombie::ProcessClientCmds(CGameObjPlayer* clientobj, CClientInfo* clie
             }
         }
         clientobj->CmdZoom(bZoom);
-        clientobj->CmdFire(bFire, bClick);
+        clientobj->UpdateWeapon();
         for(int k=0;k<THROW_COUNT;k++)
             clientobj->CmdThrow((throw_type_t)k, bThrow[k]);
         clientobj->CmdUse(bUse);
-        client->firing = bFire;
+        client->processedinput = input.seq;
     }
     clientobj->UpdateRevive();
     client->inputs.clear();

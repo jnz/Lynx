@@ -42,4 +42,5 @@
 #define MAX_WORLD_BACKLOG(update) (SERVER_MAX_WORLD_AGE/(update) + 8) ///< How many world snapshots does the server keep
 
 #define OUTGOING_BANDWIDTH      (1024*15)              ///< bytes/sec
+#define MAX_CL_SHOTINPUTS       (16)                   ///< The same, as long as there is a shot that the server has not confirmed
 #define CLIENT_UPDATERATE       (50)                   ///< The clients sends an update every $CLIENT_UPDATERATE to the server

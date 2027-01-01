@@ -19,16 +19,12 @@
 #define SHOCK_DIST          8.0f    // m, zombies are thrown back
 #define SHOCK_SPEED         16.0f
 #define SHOCK_TIME          1200    // ms
-#define MAX_DUST_PER_SHOT   8
 #define RELOAD_SOUND_TIME   450     // ms before the end of the reload: the new magazine
 
 CGameObjPlayer::CGameObjPlayer(CWorld* world) : CGameObj(world)
 {
-    m_shotdone = m_firedown = false;
-    m_clickend = m_sidearmaim = m_holstertime = m_otherfire = 0;
+    m_holstertime = 0;
     m_lastweapon = WEAPON_MP5;
-    m_nextfire = 0;
-    m_burststart = 0;
     m_reloadend = 0;
     m_reloadsounds = 0;
     m_zoom = false;
@@ -84,22 +80,19 @@ void CGameObjPlayer::ActivateWeapon(weapon_type_t type)
         return;
 
     const uint32_t now = GetWorld()->GetLeveltime();
-    const bool fromsidearm = GetWeapon()->IsSidearm();
+    const weapon_t* from = GetWeapon();
+    const bool fromsidearm = from->IsSidearm();
     if(!fromsidearm)
         m_lastweapon = m_weapon;
     m_weapon = type;
     SetWeaponType(type); // the others can see it
     m_reloadend = 0;
     m_zoom = false;
-    m_clickend = m_sidearmaim = 0;
+    m_trigger.Change(from, GetWeapon(), now);
     if(fromsidearm)
         m_holstertime = now;
-    // Changing the weapon is not a way to shoot faster. Only the sidearm doesn't have
-    // to wait, but the other weapon still has to when it comes back.
     if(GetWeapon()->IsSidearm())
     {
-        m_otherfire = m_nextfire;
-        m_nextfire = now + GetWeapon()->raisetime;
         if(now - m_holstertime >= SIDEARM_HOLSTER_TIME)
         {
             const int missing = GetWeapon()->clip - m_clip[type];
@@ -110,8 +103,6 @@ void CGameObjPlayer::ActivateWeapon(weapon_type_t type)
                 reserve -= count;
         }
     }
-    else
-        m_nextfire = std::max(fromsidearm ? std::max(m_nextfire, m_otherfire) : m_nextfire, now + GetWeapon()->raisetime);
     UpdateHUD();
 }
 
@@ -289,7 +280,7 @@ void CGameObjPlayer::CmdReload()
     const weapon_t* weapon = GetWeapon();
     if(IsReloading() || IsDead() || m_clip[m_weapon] >= weapon->clip || GetReserve() == 0)
         return;
-    m_reloadend = std::max(GetWorld()->GetLeveltime(), m_nextfire) + weapon->reloadtime;
+    m_reloadend = std::max(GetWorld()->GetLeveltime(), m_trigger.GetNextFire()) + weapon->reloadtime;
     m_reloadsounds = 0;
 }
 
@@ -309,7 +300,7 @@ void CGameObjPlayer::UpdateReload()
 
     if(!IsReloading())
     {
-        if(clip < weapon->pershot && now >= m_nextfire)
+        if(clip < weapon->pershot && now >= m_trigger.GetNextFire())
             CmdReload(); // empty magazine
         return;
     }
@@ -356,57 +347,55 @@ void CGameObjPlayer::UpdateReload()
 
 void CGameObjPlayer::CmdFire(bool active, bool click)
 {
-    const uint32_t now = GetWorld()->GetLeveltime();
     const weapon_t* weapon = GetWeapon();
-
     if(IsDead() || m_weapon == WEAPON_NONE)
         return;
-    if(!active || click)
-        m_shotdone = false;
-    if(click || (active && !m_firedown))
-        m_clickend = now + CLICK_BUFFER;
-    m_firedown = active;
     UpdateReload();
-
-    // A short click with an automatic weapon is one shot
-    const bool automatic = weapon->automatic && !(weapon->aimsingle && m_zoom) && (!m_shotdone || now - m_burststart >= SINGLE_SHOT_TIME);
-    const bool wanted = (active && (automatic || !m_shotdone)) || now < m_clickend;
-    if(wanted && weapon->IsSidearm() && !m_zoom && now >= m_sidearmaim && now >= m_nextfire &&
-       m_clip[m_weapon] >= weapon->pershot && !IsReloading())
-    {
-        // From the hip: the weapon has to be in front of the eyes at first
-        m_sidearmaim = now + SIDEARM_AIM_TIME;
-        m_nextfire = now + SIDEARM_DRAW_TIME;
-        m_clickend = m_nextfire + CLICK_BUFFER;
-    }
-    if(wanted && now >= m_nextfire &&
-       m_clip[m_weapon] >= weapon->pershot &&
-       (!IsReloading() || weapon->reloadsingle)) // you can shoot between two shells
-    {
-        m_reloadend = 0;
-        m_clip[m_weapon] -= weapon->pershot;
-        // The frame rate must not change the rate of fire
-        const bool continuous = m_shotdone && now - m_nextfire < weapon->firespeed/2;
-        m_nextfire = (continuous ? m_nextfire : now) + weapon->firespeed;
-        if(!m_shotdone)
-            m_burststart = now;
-        m_shotdone = active; // the key might be up again
-        m_clickend = 0;
-
-        if(m_weapon == WEAPON_ROCKET)
-            FireRocket();
-        else if(m_weapon == WEAPON_GRENADE)
-            FireGrenade();
-        else
-            FireBullets();
-        CClientInfo* client = GetClient();
-        if(client)
-            client->hud.shots++;
-    }
+    const uint32_t now = GetWorld()->GetLeveltime();
+    const bool ready = m_clip[m_weapon] >= weapon->pershot && (!IsReloading() || weapon->reloadsingle); // you can shoot between two shells
+    if(m_trigger.Pull(weapon, active, click, m_zoom, ready, now))
+        Fire(GetSpread(), (uint32_t)rand());
     UpdateHUD();
 }
 
-void CGameObjPlayer::FireBullets()
+bool CGameObjPlayer::CmdShot(const weapon_type_t type, const aim_t aim, const uint16_t shotid)
+{
+    const weapon_t* weapon = GetWeapon();
+    const uint32_t now = GetWorld()->GetLeveltime();
+    if(IsDead() || m_weapon == WEAPON_NONE || type != m_weapon || m_clip[m_weapon] < weapon->pershot ||
+       (IsReloading() && !weapon->reloadsingle) || !m_trigger.Accept(weapon, now))
+        return false;
+    // The client knows best if it was running, but not if it was aiming
+    const bool sights = aim == AIM_SIGHTS && (m_zoom || weapon->IsSidearm());
+    m_effectowner = GetID(); // the client has already seen and heard it
+    Fire(weapon->GetSpread(sights ? AIM_SIGHTS : aim == AIM_RUNNING ? AIM_RUNNING : AIM_STANDING), shotid);
+    m_effectowner = 0;
+    return true;
+}
+
+void CGameObjPlayer::UpdateWeapon()
+{
+    if(IsDead() || m_weapon == WEAPON_NONE)
+        return;
+    UpdateReload();
+    UpdateHUD();
+}
+
+void CGameObjPlayer::Fire(const float spread, const uint32_t shotid)
+{
+    m_reloadend = 0;
+    m_clip[m_weapon] -= GetWeapon()->pershot;
+    if(GetWeapon()->IsSidearm())
+        m_trigger.AimSidearm(GetWorld()->GetLeveltime());
+    if(m_weapon == WEAPON_ROCKET)
+        FireRocket();
+    else if(m_weapon == WEAPON_GRENADE)
+        FireGrenade();
+    else
+        FireBullets(spread, shotid);
+}
+
+void CGameObjPlayer::FireBullets(const float spread, const uint32_t shotid)
 {
     struct hit_t
     {
@@ -430,11 +419,7 @@ void CGameObjPlayer::FireBullets()
     WeaponSound("", 200);
     SpawnParticleMuzzle(GetEyePos() + dir*1.9f + side*0.45f - up*0.45f, dir, GetID());
 
-    const uint32_t now = GetWorld()->GetLeveltime();
-    const float spread = GetSpread();
-    if(weapon->IsSidearm())
-        m_sidearmaim = now + SIDEARM_AIM_TIME;
-    const float radius = tanf(spread*lynxmath::DEGTORAD);
+    CShotRandom random(shotid);
 
     // Every bullet can hit several objects. The damage is dealt afterwards,
     // because now the other objects are at the place where the player has seen them.
@@ -442,13 +427,10 @@ void CGameObjPlayer::FireBullets()
     {
         for(int i=0;i<weapon->bullets;i++)
         {
-            // Same probability everywhere in the circle
-            const float angle = CLynx::randfabs()*2.0f*lynxmath::PI;
-            const float r = radius*sqrtf(CLynx::randfabs());
             std::vector<int> ignore;
             world_obj_trace_t trace;
             trace.start = GetEyePos();
-            trace.dir = (dir + side*(r*cosf(angle)) + up*(r*sinf(angle))).Normalized();
+            trace.dir = random.GetBulletDir(dir, side, up, spread);
             trace.excludeobj_id = GetID();
             trace.excludelist = &ignore;
             vec3_t end = trace.start + trace.dir*weapon->maxdist;
@@ -513,8 +495,6 @@ void CGameObjPlayer::FireBullets()
     else
         shoot();
 
-    if(client)
-        client->hud.straight = spread == 0.0f ? 1 : 0;
     if(weapon->trail > 0.0f)
         for(const vec3_t& end : ends)
             SpawnParticleTrail(GetEyePos(), end, weapon->trail, GetID(), spread == 0.0f);
@@ -524,6 +504,7 @@ void CGameObjPlayer::FireBullets()
     if(!walls.empty()) // one sound is enough for a shotgun
         CreateSoundObj(walls[0].first, CLynx::GetBaseDirSound() + CLynx::GetRandNumInStr("impact%i.ogg", 4), 200);
 
+    m_effectowner = 0; // everything else is news for the client
     int heads = 0, bodies = 0; // hits in the head and somewhere else
     for(const hit_t& hit : hits)
     {
@@ -614,7 +595,7 @@ void CGameObjPlayer::CmdThrow(const throw_type_t type, const bool active)
         return;
     m_throwdone[type] = true;
     m_nextthrow = now + THROW_PAUSE;
-    m_nextfire = std::max(m_nextfire, now + THROW_TIME); // the client lowers the weapon
+    m_trigger.Block(now + THROW_TIME); // the client lowers the weapon
     m_throwables[type]--;
 
     // With the left hand, a bit higher than the crosshair
@@ -700,8 +681,7 @@ void CGameObjPlayer::UpdateRevive()
 
     // Both hands are busy
     m_reloadend = 0;
-    m_clickend = 0;
-    m_nextfire = std::max(m_nextfire, now + 250);
+    m_trigger.Block(now + 250);
     m_nextthrow = std::max(m_nextthrow, now + 250);
     target->m_helptime = now + 300;
     const uint8_t progress = (uint8_t)std::max(1u, std::min(100*(now - m_revivestart)/REVIVE_TIME, 99u));
@@ -713,7 +693,7 @@ void CGameObjPlayer::UpdateRevive()
     m_defib = false;
     m_usedone = true;
     m_revivetarget = 0;
-    m_nextfire = std::max(m_nextfire, now + REVIVE_SHOW + 150);
+    m_trigger.Block(now + REVIVE_SHOW + 150);
     ShowRevive(100);
     m_reviveshow = now + REVIVE_SHOW;
     CreateSoundObj(target->GetOrigin(), CLynx::GetBaseDirSound() + "shock.ogg", 250);
@@ -733,8 +713,8 @@ void CGameObjPlayer::Revive()
     SetHealth(REVIVE_HEALTH);
     SetWeaponType(m_weapon);
     m_protected = now + REVIVE_PROTECT;
-    m_nextfire = now + GetWeapon()->raisetime;
-    m_shotdone = m_firedown = false;
+    m_trigger.Reset();
+    m_trigger.Block(now + GetWeapon()->raisetime);
     ShowRevive(0);
     OnTeleport();
 
@@ -811,12 +791,8 @@ void CGameObjPlayer::AddZombieKill(CWorld* world, const int playerid)
 
 float CGameObjPlayer::GetSpread()
 {
-    const weapon_t* weapon = GetWeapon();
-    if(m_zoom || GetWorld()->GetLeveltime() < m_sidearmaim)
-        return weapon->aimspread;
-    const vec3_t vel = GetVel();
-    const bool running = vel.x*vel.x + vel.z*vel.z > 0.05f*PLAYER_SPEED*PLAYER_SPEED;
-    return running && weapon->runspread > 0.0f ? weapon->runspread : weapon->spread;
+    const bool aiming = m_zoom || m_trigger.IsSidearmAiming(GetWorld()->GetLeveltime());
+    return GetWeapon()->GetSpread(aiming ? AIM_SIGHTS : weapon_t::IsRunning(GetVel()) ? AIM_RUNNING : AIM_STANDING);
 }
 
 const char* CGameObjPlayer::GetWeaponName() const
@@ -857,9 +833,7 @@ void CGameObjPlayer::Respawn(const vec3_t& location,
     m_downend = m_helptime = m_protected = m_reviveshow = 0;
     m_revivetarget = 0;
     ShowRevive(0);
-    m_shotdone = m_firedown = false;
-    m_clickend = m_sidearmaim = m_otherfire = 0;
-    m_nextfire = 0;
+    m_trigger.Reset();
     ResetWeapons();
     OnTeleport();
 }

@@ -17,8 +17,13 @@ CClient::CClient(CWorldClient* world, CGameLogic* gamelogic)
     m_isconnecting = false;
     m_challenge_ok = false;
     m_inputactive = true;
-    m_inputseq = 0;
-    m_firedown = false;
+    m_inputseq = m_blockseq = m_processedseq = 0;
+    m_shotid = 0;
+    m_weapon = WEAPON_NONE;
+    m_trigger.Reset();
+    m_shot = client_input_t();
+    m_oldcmds.clear();
+    m_world->m_hud.SettleShots(0xffffffff);
     m_zoomdown = false;
     m_sidearmdown = m_nextdown = m_prevdown = false;
     m_lightdown = false;
@@ -108,8 +113,13 @@ void CClient::Shutdown()
     m_pendingcmds.clear();
     m_consolecmds.clear();
     m_inputs.clear();
-    m_inputseq = 0;
-    m_firedown = false;
+    m_inputseq = m_blockseq = m_processedseq = 0;
+    m_shotid = 0;
+    m_weapon = WEAPON_NONE;
+    m_trigger.Reset();
+    m_shot = client_input_t();
+    m_oldcmds.clear();
+    m_world->m_hud.SettleShots(0xffffffff);
     m_zoomdown = false;
     m_sidearmdown = m_nextdown = m_prevdown = false;
     m_lightdown = false;
@@ -195,8 +205,79 @@ void CClient::Update(const float dt, const uint32_t ticks)
     // Somebody who is lying on the floor can only look around
     m_gamelogic->ClientMove(GetLocalController(), m_world->m_hud.downtime > 0 ? std::vector<std::string>() : clcmdlist);
 
+    // Don't wait with a shot: aim and target are moving
+    forcesend |= UpdateTrigger(clcmdlist, ticks);
+
     // Send input to server
     SendClientState(clcmdlist, forcesend, ticks);
+}
+
+bool CClient::UpdateTrigger(const std::vector<std::string>& clcmdlist, const uint32_t ticks)
+{
+    const auto has = [](const std::vector<std::string>& list, const std::string& cmd) {
+        return std::find(list.begin(), list.end(), cmd) != list.end(); };
+    CClientHUD& hud = m_world->m_hud;
+    const weapon_t* weapon = hud.GetWeapon();
+    if(hud.health <= 0)
+    {
+        m_trigger.Reset();
+        m_weapon = WEAPON_NONE;
+    }
+    else if(hud.weapon != m_weapon)
+    {
+        m_trigger.Change(weapon_t::Get(m_weapon), weapon, ticks);
+        m_weapon = hud.weapon;
+    }
+
+    // The server changes and reloads the weapon. Until it has done that, nobody knows if there
+    // would be a shot
+    for(const std::string& cmd : clcmdlist)
+    {
+        if(has(m_oldcmds, cmd)) // the key is still down
+            continue;
+        bool wait = cmd == "reload" || cmd == CMD_SIDEARM || cmd == CMD_NEXTWEAPON || cmd == CMD_PREVWEAPON;
+        for(int i=WEAPON_NONE+1;i<WEAPON_COUNT;i++)
+            wait |= i != hud.weapon && cmd == weapon_t::Get(i)->cmd;
+        for(int i=0;i<THROW_COUNT;i++)
+            if(cmd == throwable_t::Get(i)->cmd && hud.throwables[i] > 0)
+            {
+                wait = true;
+                m_trigger.Block(ticks + THROW_TIME);
+            }
+        if(wait)
+            m_blockseq = m_inputseq + 1; // the next one that we send
+    }
+    m_oldcmds = clcmdlist;
+
+    const bool fire = has(clcmdlist, "+fire"), zoom = has(clcmdlist, "+zoom");
+    const bool ready = hud.health > 0 && hud.weapon != WEAPON_NONE && hud.revive == 0 && m_processedseq >= m_blockseq &&
+                       hud.GetLoaded() >= weapon->pershot && (!hud.reloading || weapon->reloadsingle);
+    const bool shot = m_trigger.Pull(weapon, fire, false, zoom, ready, ticks);
+    if(weapon->IsSidearm() && m_trigger.IsSidearmAiming(ticks) && hud.health > 0) // it moves in front of the eyes before the shot
+        hud.aimhold = std::max(hud.aimhold, 0.001f*SIDEARM_DRAW_TIME);
+    if(!shot)
+        return false;
+
+    CObj* player = GetLocalController();
+    const aim_t aim = zoom || m_trigger.IsSidearmAiming(ticks) ? AIM_SIGHTS : weapon_t::IsRunning(player->GetVel()) ? AIM_RUNNING : AIM_STANDING;
+    if(weapon->IsSidearm())
+        m_trigger.AimSidearm(ticks);
+    m_shot.shotweapon = hud.weapon;
+    m_shot.shotaim = (uint8_t)aim;
+    m_shot.shotid = ++m_shotid;
+
+    vec3_t dir, up, side;
+    player->GetRot().GetVec3(&dir, &up, &side);
+    hud.ownshot.weapon = hud.weapon;
+    if(hud.weapon == WEAPON_ROCKET || hud.weapon == WEAPON_GRENADE) // only the server moves them
+    {
+        hud.ownshot.start = player->GetEyePos();
+        hud.ownshot.bullets.clear();
+    }
+    else
+        hud.ownshot.Trace(m_world->GetInterpWorld(), m_world->GetLocalObj()->GetID(), m_shotid, player->GetEyePos(), -dir, side, up, weapon->GetSpread(aim));
+    hud.Shoot(m_inputseq + 1);
+    return true;
 }
 
 void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool forcesend, uint32_t ticks)
@@ -209,25 +290,12 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
     // command, the latest one is the last in the list.
     for(i=0;i<clcmdlist.size();i++)
     {
+        if(clcmdlist[i] == "+fire") // the server gets the shots
+            continue;
         m_pendingcmds.erase(std::remove(m_pendingcmds.begin(), m_pendingcmds.end(), clcmdlist[i]),
                             m_pendingcmds.end());
         m_pendingcmds.push_back(clcmdlist[i]);
     }
-
-    // Don't wait with the first shot: aim and target are moving
-    const bool firedown = std::find(clcmdlist.begin(), clcmdlist.end(), "+fire") != clcmdlist.end();
-    if(firedown && !m_firedown)
-    {
-        forcesend = true;
-        // The key may be up for a shorter time than the interval of the packets, and
-        // then "+fire" is in all of them
-        m_pendingcmds.push_back("+click");
-        // Don't wait for the answer of the server: the sidearm moves in front of the eyes now
-        CClientHUD& hud = m_world->m_hud;
-        if(hud.GetWeapon()->IsSidearm() && hud.clip > 0 && !hud.reloading && hud.health > 0)
-            hud.aimhold = 0.001f*SIDEARM_AIM_TIME;
-    }
-    m_firedown = firedown;
 
     if((ticks - m_lastupdate) < CLIENT_UPDATERATE && !forcesend)
         return;
@@ -252,11 +320,17 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
     input.lat = m_lat;
     input.lon = m_lon;
     input.cmds.swap(m_pendingcmds);
+    input.shotweapon = m_shot.shotweapon;
+    input.shotaim = m_shot.shotaim;
+    input.shotid = m_shot.shotid;
+    m_shot.shotweapon = WEAPON_NONE;
     m_inputs.push_back(input);
-    while(m_inputs.size() > MAX_CL_INPUTS)
+    // The packet might get lost, so we also repeat the previous inputs. The player has already
+    // seen the shots, they are repeated until the server has got them.
+    while(m_inputs.size() > MAX_CL_SHOTINPUTS || (m_inputs.size() > MAX_CL_INPUTS &&
+          (m_inputs.front().shotweapon == WEAPON_NONE || m_inputs.front().seq <= m_processedseq)))
         m_inputs.pop_front();
 
-    // The packet might get lost, so we also repeat the previous inputs
     stream.WriteBYTE((uint8_t)m_inputs.size());
     for(i=0;i<m_inputs.size();i++)
     {
@@ -267,6 +341,12 @@ void CClient::SendClientState(const std::vector<std::string>& clcmdlist, bool fo
         stream.WriteWORD((uint16_t)m_inputs[i].cmds.size());
         for(size_t j=0;j<m_inputs[i].cmds.size();j++)
             stream.WriteString(m_inputs[i].cmds[j]);
+        stream.WriteBYTE(m_inputs[i].shotweapon);
+        if(m_inputs[i].shotweapon != WEAPON_NONE)
+        {
+            stream.WriteBYTE(m_inputs[i].shotaim);
+            stream.WriteWORD(m_inputs[i].shotid);
+        }
     }
 
     if(stream.GetWriteOverflow())
@@ -352,6 +432,7 @@ void CClient::OnReceive(CStream* stream)
     uint32_t localobj = 0;
     uint8_t teleportid = 0;
     uint8_t sequence = 0;
+    uint32_t processed = 0;
     const uint32_t size = stream->GetBytesToRead();
     uint16_t updatetime = SERVER_UPDATETIME;
     float gravity = CWorld::DefaultGravity();
@@ -369,6 +450,10 @@ void CClient::OnReceive(CStream* stream)
         stream->ReadBYTE(&sequence);
         stream->ReadWORD(&m_stats.m_lagcompensation);
         stream->ReadBYTE(&m_stats.m_lossout);
+        stream->ReadDWORD(&processed);
+        if(processed > m_processedseq && processed <= m_inputseq)
+            m_processedseq = processed;
+        m_world->m_hud.SettleShots(m_processedseq);
         m_world->m_hud.Serialize(false, stream, m_world->GetResourceManager());
         if(m_world->Serialize(false, stream))
         {

@@ -737,6 +737,13 @@ void CWorld::WriteSnapshot(CStream* stream, const world_state_t& current, const 
     for(WORLD_STATE_OBJITERCONST iter=current.ObjBegin();iter!=current.ObjEnd();iter++)
     {
         const int id = (*iter).first;
+        const CObj* hidden = view && view->localobj ? GetObj(id) : NULL;
+        if(hidden && hidden->GetHiddenFor() == view->localobj)
+        {
+            if(known)
+                known->DelObj(id);
+            continue;
+        }
         change_t c;
         c.id = id;
         c.state = (*iter).second.state.get();

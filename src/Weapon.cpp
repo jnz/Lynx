@@ -1,4 +1,5 @@
 #include "Weapon.h"
+#include "GameLogic.h"
 
 // The order has to match weapon_type_t.
 // See tools/weapons/HOWTO.md for the origin of the models
@@ -44,6 +45,11 @@ static const weapon_t g_weapons[] =
     { WEAPON_GRENADE,        "Grenade Launcher", "w_grenade", MODEL_GRENADE, 180, 1,    0.0f,   0.0f,   350, true,  100.0f,  0.0f,  1,  0.0f ,     3,   1,  18,      2400, false, 0.0f,   1.0f,  400,  false, false,     0.0f, "grenade", g_reload_grenade }
 };
 static_assert(sizeof(g_weapons)/sizeof(g_weapons[0]) == WEAPON_COUNT, "weapon table is not complete");
+
+bool weapon_t::IsRunning(const vec3_t& vel)
+{
+    return vel.x*vel.x + vel.z*vel.z > 0.05f*PLAYER_SPEED*PLAYER_SPEED;
+}
 
 const weapon_t* weapon_t::Get(int type)
 {

@@ -121,6 +121,7 @@ private:
     uint8_t m_pains; ///< see CClientHUD
     int     m_zoom;
     uint8_t m_weapon, m_hits, m_wavestate;
+    uint8_t m_shots_seen;
     uint16_t m_headshots;
 
     // Rule of three

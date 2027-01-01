@@ -5,6 +5,7 @@
 #include "lynxsys.h"
 #include "ParticleSystemMuzzle.h"
 #include "ParticleSystemTrail.h"
+#include "ParticleSystemDust.h"
 #include "Frustum.h"
 #include "Draw.h"
 #include "GameLogic.h"
@@ -64,6 +65,7 @@ static const vec3_t EYES_COLOR(2.2f, 1.3f, 0.35f);
 #define WORLD_WEAPON_SCALE  0.78f // the first person models are a bit too large
 
 // The help for the keys. Not a part of the renderer, or it would be visible again in the next level
+#define IMPACT_TIME 1.1f // s, like the dust from the server
 static bool g_help = true, g_helpauto = true; // auto: it disappears without F1
 static bool g_helpread = false; // the player has fired
 
@@ -261,6 +263,34 @@ matrix_t CRenderer::GetProjection(const float fov) const
                            PLANE_NEAR,
                            PLANE_FAR);
     return projection;
+}
+
+// A bullet hole or a scorch mark, and what the surface does
+void CRenderer::TakeDecal(CParticleSystem* system, const vec3_t& pos)
+{
+    CWorld* world = m_world->GetInterpWorld();
+    decal_t decal;
+    if(system->TakeDecal(pos, &decal))
+    {
+        m_decals.Add(world->GetBSP(), decal);
+        if(m_embers)
+            m_coals.Add(world->GetBSP(), decal);
+        if(decal.type == decal_t::SCORCH && decal.places.empty())
+        {
+            m_fogflow.AddBurst(decal.pos, decal.size);
+            m_litter.AddBurst(decal.pos, decal.size);
+        }
+        if(decal.type == decal_t::BULLETHOLE)
+        {
+            bsp_sphere_trace_t trace;
+            trace.start = decal.pos + decal.normal*0.3f; // in front of the wall
+            trace.dir = vec3_t(0.0f, -20.0f, 0.0f);
+            trace.radius = 0.01f;
+            world->GetBSP()->TraceSphere(&trace);
+            system->HitSurface(pos, world->GetBSP()->GetSurface(decal.pos, decal.normal),
+                                                 trace.start.y + trace.dir.y*std::min(trace.f, 1.0f));
+        }
+    }
 }
 
 void CRenderer::DrawScene(const CFrustum& frustum,
@@ -1083,29 +1113,23 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         m_flash.reset(CParticleSystem::CreateSystem("muzz", properties, m_world->GetResourceManager(), campos));
 
         const weapon_t* weapon = playerhud.GetWeapon();
-        if(weapon->trail > 0.0f && playerhud.straight) // otherwise only the server knows the way
+        const ownshot_t& shot = playerhud.ownshot;
+        if(weapon->trail > 0.0f && !shot.bullets.empty())
         {
-            // Through thin walls, like CGameObjPlayer::FireBullets
-            bsp_sphere_trace_t trace;
-            trace.start = campos;
-            trace.radius = 0.01f;
-            float wall = weapon->GetWallDepth();
-            vec3_t end, exit, normal;
-            for(;;)
-            {
-                trace.dir = dir*std::max(weapon->maxdist - (trace.start - campos).Abs(), 0.1f);
-                world->GetBSP()->TraceSphere(&trace);
-                end = trace.start + trace.dir*std::min(trace.f, 1.0f);
-                if(trace.f >= 1.0f || trace.sky || !world->GetBSP()->FindExit(end, trace.p.m_n, dir, wall, &exit, &normal))
-                    break;
-                wall -= std::max((exit - end).Abs(), 0.02f*UNITS_PER_METER);
-                trace.start = exit + dir*0.02f;
-            }
-            const vec3_t path = end - campos;
+            const vec3_t end = shot.bullets[0].end;
             PROPERTYMAP trail;
-            CParticleSystem::SetPropertyMap(CParticleSystemTrail::GetConfigString(path, weapon->trail, 0, true), trail);
-            m_trail.reset(CParticleSystem::CreateSystem("trail", trail, m_world->GetResourceManager(), campos + path));
+            CParticleSystem::SetPropertyMap(CParticleSystemTrail::GetConfigString(end - campos, weapon->trail, 0, true), trail);
+            m_trail.reset(CParticleSystem::CreateSystem("trail", trail, m_world->GetResourceManager(), end));
         }
+        int count = 0;
+        for(const ownshot_t::bullet_t& bullet : shot.bullets)
+            for(const auto& wall : bullet.walls)
+                if(count++ < MAX_DUST_PER_SHOT)
+                {
+                    PROPERTYMAP dust;
+                    CParticleSystem::SetPropertyMap(CParticleSystemDust::GetConfigString(wall.second), dust);
+                    m_impacts.push_back({ std::unique_ptr<CParticleSystem>(CParticleSystem::CreateSystem("dust", dust, m_world->GetResourceManager(), wall.first)), wall.first, IMPACT_TIME });
+                }
     }
     else if(m_ejecttime > 0.0f)
     {
@@ -1356,28 +1380,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         if(shooter && shooter->GetWeaponType() == WEAPON_DOUBLE_SHOTGUN && obj->GetParticleSystem()->TakeShot(&shotdir))
             m_litter.AddBlast(world->GetBSP(), obj->GetOrigin(), shotdir, m_rain.GetWet());
 
-        decal_t decal;
-        if(obj->GetParticleSystem()->TakeDecal(obj->GetOrigin(), &decal))
-        {
-            m_decals.Add(world->GetBSP(), decal);
-            if(m_embers)
-                m_coals.Add(world->GetBSP(), decal);
-            if(decal.type == decal_t::SCORCH && decal.places.empty())
-            {
-                m_fogflow.AddBurst(decal.pos, decal.size);
-                m_litter.AddBurst(decal.pos, decal.size);
-            }
-            if(decal.type == decal_t::BULLETHOLE)
-            {
-                bsp_sphere_trace_t trace;
-                trace.start = decal.pos + decal.normal*0.3f; // in front of the wall
-                trace.dir = vec3_t(0.0f, -20.0f, 0.0f);
-                trace.radius = 0.01f;
-                world->GetBSP()->TraceSphere(&trace);
-                obj->GetParticleSystem()->HitSurface(obj->GetOrigin(), world->GetBSP()->GetSurface(decal.pos, decal.normal),
-                                                     trace.start.y + trace.dir.y*std::min(trace.f, 1.0f));
-            }
-        }
+        TakeDecal(obj->GetParticleSystem(), obj->GetOrigin());
         wounds_t wounds;
         if(obj->GetParticleSystem()->TakeWounds(&wounds))
             AddWounds(world, obj->GetOrigin(), wounds);
@@ -1413,6 +1416,20 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         m_flash->Update(dt, ticks, campos, false);
         if(playerhud.zoom == 0 && playerhud.health > 0)
             systems.push_back(std::make_pair(0.1f, m_flash.get()));
+    }
+    for(auto iter=m_impacts.begin();iter!=m_impacts.end();) // of our own bullets
+    {
+        impact_t& impact = *iter;
+        impact.time -= dt;
+        if(impact.time <= 0.0f)
+        {
+            iter = m_impacts.erase(iter);
+            continue;
+        }
+        TakeDecal(impact.system.get(), impact.pos);
+        impact.system->Update(dt, ticks, impact.pos, true);
+        systems.push_back(std::make_pair((impact.pos-campos).Abs(), impact.system.get()));
+        ++iter;
     }
     if(m_trail)
     {

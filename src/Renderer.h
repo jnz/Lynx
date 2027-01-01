@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <list>
 #include <map>
 #include <set>
 #include "WorldClient.h"
@@ -198,6 +199,14 @@ protected:
     vec3_t       m_hotairpos;
     std::unique_ptr<CParticleSystem> m_flash; ///< at the end of our own barrel
     std::unique_ptr<CParticleSystem> m_trail; ///< of our own last shot
+    struct impact_t
+    {
+        std::unique_ptr<CParticleSystem> system;
+        vec3_t pos;
+        float  time; ///< s, counts down
+    };
+    std::list<impact_t> m_impacts; ///< where our own bullets have hit the level
+    void         TakeDecal(CParticleSystem* system, const vec3_t& pos);
     float        m_ejecttime;           ///< s until the bolt is open and the empty case comes out
     uint8_t      m_ejectweapon;
     uint8_t      m_lastshots;

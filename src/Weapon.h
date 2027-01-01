@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include <stdint.h>
+#include "math/vec3.h"
 
 typedef enum
 {
@@ -26,6 +27,15 @@ typedef struct
 
 #define UNITS_PER_METER         (2.278f) // the player is 4.1 high
 #define WALL_DAMAGE_LOSS        (0.6f)  // for the thickest possible wall
+
+/// How precise is a shot?
+enum aim_t
+{
+    AIM_STANDING = 0,
+    AIM_RUNNING,
+    AIM_SIGHTS,     ///< through the sights or the scope
+    AIM_COUNT       ///< make this the last one
+};
 
 // Client and server have got the same table, so only the type is transmitted.
 struct weapon_t
@@ -73,6 +83,11 @@ struct weapon_t
         return closerange > 0.0f && dist > closerange ? damage*closerange/dist : damage;
     }
     const reloadsound_t* GetReloadSounds(const bool empty) const { return empty && emptysounds ? emptysounds : reloadsounds; }
+    float           GetSpread(const aim_t aim) const // in degree
+    {
+        return aim == AIM_SIGHTS ? aimspread : aim == AIM_RUNNING && runspread > 0.0f ? runspread : spread;
+    }
+    static bool     IsRunning(const vec3_t& vel); // too fast for a precise shot
     bool            IsSidearm() const { return type == WEAPON_PISTOL; }
     float           GetWallDepth() const { return wall*UNITS_PER_METER; }
     // How much of the damage is left after a wall

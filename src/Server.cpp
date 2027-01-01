@@ -269,7 +269,7 @@ void CServer::OnReceiveClientCtrl(CStream* stream, CClientInfo* client)
     stream->ReadVec3(&vel);
     stream->ReadBYTE(&inputcount);
 
-    bool valid = !stream->GetReadOverflow() && inputcount <= MAX_CL_INPUTS;
+    bool valid = !stream->GetReadOverflow() && inputcount <= MAX_CL_SHOTINPUTS;
     std::vector<client_input_t> inputs;
     for(int i=0;i<inputcount && valid;i++)
     {
@@ -291,6 +291,13 @@ void CServer::OnReceiveClientCtrl(CStream* stream, CClientInfo* client)
             input.cmds.push_back(cmd);
             valid = !stream->GetReadOverflow();
         }
+        stream->ReadBYTE(&input.shotweapon);
+        if(input.shotweapon != 0)
+        {
+            stream->ReadBYTE(&input.shotaim);
+            stream->ReadWORD(&input.shotid);
+        }
+        valid = valid && !stream->GetReadOverflow() && input.shotweapon < WEAPON_COUNT && input.shotaim < AIM_COUNT;
         inputs.push_back(input);
     }
 
@@ -720,6 +727,7 @@ bool CServer::SendWorldToClient(CClientInfo* client, const world_state_t& curren
     m_stream.WriteBYTE(client->sequence++);
     m_stream.WriteWORD((uint16_t)std::min(lag, (uint32_t)SV_MAX_LAG_COMPENSATION));
     m_stream.WriteBYTE(client->lossout);
+    m_stream.WriteDWORD(client->processedinput);
     client->hud.Serialize(true, &m_stream, NULL); // player head up display information
 
     snapshot_view_t view;

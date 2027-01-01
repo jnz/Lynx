@@ -23,7 +23,6 @@ CClientHUD::CClientHUD(void)
     for(uint8_t& count : throwables)
         count = 0;
     shots = 0;
-    straight = 0;
     hits = 0;
     headshots = 0;
     headrow = 0;
@@ -150,8 +149,6 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         stream->WriteBYTE(reloading);
         for(const uint8_t count : throwables)
             stream->WriteBYTE(count);
-        stream->WriteBYTE(shots);
-        stream->WriteBYTE(straight);
         stream->WriteBYTE(hits);
         stream->WriteWORD(headshots);
         stream->WriteBYTE(headrow);
@@ -175,7 +172,6 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
     else
     {
         const uint8_t oldweapon = weapon;
-        const uint8_t oldshots = shots;
         const uint8_t oldreloading = reloading;
         const uint8_t oldclip = clip;
         const int16_t oldscore = score;
@@ -201,8 +197,6 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
             if(count + 1 == oldcount && health > 0)
                 throwing = 0.001f*THROW_TIME - 0.15f; // it needs some time to come back
         }
-        stream->ReadBYTE(&shots);
-        stream->ReadBYTE(&straight);
         stream->ReadBYTE(&hits);
         stream->ReadWORD(&headshots);
         stream->ReadBYTE(&headrow);
@@ -259,18 +253,8 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
             supplytime = PICKUP_TIME;
         if(weapon != oldweapon)
             aimhold = 0.0f;
-        else if(shots != oldshots && GetWeapon()->IsSidearm())
-            aimhold = 0.001f*SIDEARM_AIM_TIME;
         if(weapon != oldweapon)
             UpdateModel(resman);
-        else if(shots != oldshots && m_model)
-        {
-            // start again, even if the last shot is not finished. After
-            // that, the model goes back to the idle animation.
-            m_model_state.blendtime = 0.04f;
-            m_model->SetAnimation(&m_model_state, ANIMATION_NONE);
-            m_model->SetAnimation(&m_model_state, clip == 0 && m_model->HasAnimation(ANIMATION_FIRE_EMPTY) ? ANIMATION_FIRE_EMPTY : ANIMATION_FIRE);
-        }
         // Often, this is in the same packet as the last shot
         if(!reloading)
             m_startreload = false;
@@ -298,6 +282,37 @@ void CClientHUD::Serialize(const bool write, CStream* stream, CResourceManager* 
         if(!GetWeapon()->scope || reloading || health <= 0 || revive > 0)
             zoom = 0;
     }
+}
+
+void CClientHUD::Shoot(const uint32_t seq)
+{
+    m_newshots.push_back(std::make_pair(seq, weapon));
+    shots++;
+    if(GetWeapon()->IsSidearm())
+        aimhold = 0.001f*SIDEARM_AIM_TIME;
+    if(!m_model)
+        return;
+    // start again, even if the last shot is not finished. After
+    // that, the model goes back to the idle animation.
+    m_startreload = false;
+    m_model_state.blendtime = 0.04f;
+    m_model->SetAnimation(&m_model_state, ANIMATION_NONE);
+    m_model->SetAnimation(&m_model_state, GetLoaded() == 0 && m_model->HasAnimation(ANIMATION_FIRE_EMPTY) ? ANIMATION_FIRE_EMPTY : ANIMATION_FIRE);
+}
+
+int CClientHUD::GetLoaded() const
+{
+    int loaded = clip;
+    for(const auto& shot : m_newshots)
+        if(shot.second == weapon)
+            loaded -= GetWeapon()->pershot;
+    return std::max(0, loaded);
+}
+
+void CClientHUD::SettleShots(const uint32_t seq)
+{
+    while(!m_newshots.empty() && m_newshots.front().first <= seq)
+        m_newshots.pop_front();
 }
 
 void CClientHUD::UpdateModel(CResourceManager* resman)

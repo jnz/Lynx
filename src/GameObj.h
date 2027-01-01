@@ -100,6 +100,9 @@ public:
     /// Returns the ID of the object
     int CreateSoundObj(const vec3_t& location, const std::string& soundpath, uint32_t lifetime);
 
+protected:
+    int m_effectowner = 0; ///< CObj::SetHiddenFor of the effects and sounds that are created now
+
 private:
     int m_health;
 };

@@ -16,7 +16,10 @@ struct client_input_t
     uint32_t    seq;        ///< increased for every input, starts with 1
     uint32_t    rendertime; ///< leveltime of the world on the screen of the player. 0 = unknown
     float       lat, lon;   ///< view direction
-    std::vector<std::string> cmds; ///< e.g. "+fire"
+    std::vector<std::string> cmds; ///< e.g. "+mf"
+    uint8_t     shotweapon = 0; ///< weapon_type_t: a shot was fired, 0 = no
+    uint8_t     shotaim = 0;    ///< aim_t
+    uint16_t    shotid = 0;     ///< increased for every shot, see CShotRandom
 };
 
 /// Everything the server knows about a connected player
@@ -38,7 +41,8 @@ public:
         lastinput     = 0;
         inputtime     = 0;
         inputrendertime = 0;
-        firing        = false;
+        processedinput = 0;
+        lastshot      = 0;
         deaths        = 0;
         zombiekills   = 0;
         playerkills   = 0;
@@ -125,7 +129,8 @@ public:
     uint32_t    lastinput;     ///< sequence number of the latest input we have
     uint32_t    inputtime;     ///< leveltime when the latest input was processed
     uint32_t    inputrendertime; ///< and its rendertime
-    bool        firing;        ///< is the fire key pressed in the latest input?
+    uint32_t    processedinput; ///< sequence number of the latest input that the game logic has processed
+    uint16_t    lastshot;      ///< see client_input_t::shotid
 private:
     int m_id;
     ENetPeer* m_peer;

@@ -103,6 +103,7 @@ void CGameObj::SpawnParticleDust(const vec3_t& location, const vec3_t& dir)
     dust->SetParticleSystem("dust|" + CParticleSystemDust::GetConfigString(dir));
     dust->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + DUST_LIFETIME, GetWorld(), dust));
     dust->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    dust->SetHiddenFor(m_effectowner);
     GetWorld()->AddObj(dust);
 }
 
@@ -129,6 +130,7 @@ void CGameObj::SpawnParticleMuzzle(const vec3_t& location, const vec3_t& dir, co
     muzzle->SetParticleSystem("muzz|" + CParticleSystemMuzzle::GetConfigString(dir, shooter));
     muzzle->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + MUZZLE_LIFETIME, GetWorld(), muzzle));
     muzzle->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    muzzle->SetHiddenFor(m_effectowner);
     GetWorld()->AddObj(muzzle);
 }
 
@@ -142,6 +144,7 @@ void CGameObj::SpawnParticleTrail(const vec3_t& start, const vec3_t& end, const 
     trail->SetParticleSystem("trail|" + CParticleSystemTrail::GetConfigString(end - start, strength, shooter, exact));
     trail->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + TRAIL_LIFETIME, GetWorld(), trail));
     trail->AddFlags(OBJ_FLAGS_NOGRAVITY);
+    trail->SetHiddenFor(m_effectowner);
     GetWorld()->AddObj(trail);
 }
 
@@ -166,6 +169,7 @@ int CGameObj::CreateSoundObj(const vec3_t& location, const std::string& soundpat
     sound->m_think.AddFunc(new CThinkFuncRemoveMe(GetWorld()->GetLeveltime() + lifetime, GetWorld(), sound));
     sound->AddFlags(OBJ_FLAGS_GHOST | OBJ_FLAGS_NOGRAVITY);
     sound->SetResource(soundpath);
+    sound->SetHiddenFor(m_effectowner);
     // Don't add it directly: we could be in the middle of a loop over all objects
     GetWorld()->AddObj(sound);
     return sound->GetID();

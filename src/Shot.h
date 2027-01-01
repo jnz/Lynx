@@ -1,0 +1,44 @@
+#pragma once
+#include <stdint.h>
+#include <utility>
+#include <vector>
+#include "math/vec3.h"
+#include "Weapon.h"
+
+#define MAX_DUST_PER_SHOT   8 ///< not every pellet of a shotgun
+
+class CWorld;
+
+/// The spread of the bullets is random, but the client and the server get the same numbers
+/// for the same shot. So the client knows where its bullets go.
+class CShotRandom
+{
+public:
+    explicit CShotRandom(const uint32_t shotid);
+    float    Get(); ///< 0..1
+    /// Direction of the next bullet: same probability everywhere in the circle
+    /// @param spread max. deviation in degree
+    vec3_t   GetBulletDir(const vec3_t& dir, const vec3_t& side, const vec3_t& up, const float spread);
+private:
+    uint32_t m_state;
+};
+
+/// A shot of our own weapon. The client shows it at once, without the delay of the network.
+/// The server calculates the same shot, and only it decides who was hit.
+struct ownshot_t
+{
+    struct bullet_t
+    {
+        vec3_t end;
+        std::vector<std::pair<vec3_t, vec3_t>> walls; ///< position and normal of the bullet holes
+    };
+    uint8_t               weapon = 0; ///< weapon_type_t
+    vec3_t                start;
+    std::vector<bullet_t> bullets;
+
+    /// Follow all bullets through the level
+    /// @param world  with the other objects, as the player sees them
+    /// @param own    object ID of the player
+    void     Trace(CWorld* world, const int own, const uint32_t shotid, const vec3_t& eye,
+                   const vec3_t& dir, const vec3_t& side, const vec3_t& up, const float spread);
+};

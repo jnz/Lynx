@@ -932,8 +932,13 @@ static void TestDamage()
 class CBadNetwork
 {
 public:
-    CBadNetwork(int port, int serverport, uint32_t delay, uint32_t jitter, int loss) :
-        m_delay(delay), m_jitter(jitter), m_loss(loss), m_random(1), m_dropped(0)
+    /// @param delay    one way, in ms. jitter: up to so much more
+    /// @param loss     in percent
+    /// @param reorder  in percent: these packets are late, and the next ones overtake them
+    /// @param twice    in percent: these packets arrive two times
+    /// @param stall    in ms: once per second, nothing arrives for this time
+    CBadNetwork(int port, int serverport, uint32_t delay, uint32_t jitter, int loss, int reorder = 0, int twice = 0, uint32_t stall = 0) :
+        m_delay(delay), m_jitter(jitter), m_loss(loss), m_reorder(reorder), m_twice(twice), m_stall(stall), m_random(1), m_dropped(0), m_overtaken(0)
     {
         enet_address_set_host(&m_server, "127.0.0.1");
         m_server.port = serverport;
@@ -978,9 +983,19 @@ public:
                 }
                 packet_t packet;
                 packet.time = now + m_delay + (m_jitter ? Random()%m_jitter : 0);
+                if((int)(Random()%100) < m_reorder)
+                    packet.time += 60 + Random()%60;
+                packet.number = m_number[i]++;
                 packet.data.assign(data, data + len);
                 m_queue[i].push_back(packet);
+                if((int)(Random()%100) < m_twice)
+                {
+                    packet.time += Random()%40;
+                    m_queue[i].push_back(packet);
+                }
             }
+            if(now%1000 < m_stall)
+                continue;
             for(size_t j=0;j<m_queue[i].size();)
             {
                 packet_t& packet = m_queue[i][j];
@@ -989,6 +1004,8 @@ public:
                     j++;
                     continue;
                 }
+                m_overtaken += packet.number < m_latest[i];
+                m_latest[i] = std::max(m_latest[i], packet.number);
                 buffer.data = &packet.data[0];
                 buffer.dataLength = packet.data.size();
                 enet_socket_send(m_socket[1-i], i == 0 ? &m_server : &m_client, &buffer, 1);
@@ -997,18 +1014,21 @@ public:
         }
     }
     int GetDropped() const { return m_dropped; }
+    int GetOvertaken() const { return m_overtaken; } ///< wrong order
 
 private:
     uint32_t Random() { m_random = m_random*1103515245 + 12345; return (m_random >> 16) & 0x7fff; }
 
-    struct packet_t { uint32_t time; std::vector<uint8_t> data; };
+    struct packet_t { uint32_t time; uint32_t number; std::vector<uint8_t> data; };
     std::deque<packet_t> m_queue[2];
     ENetSocket m_socket[2];
     ENetAddress m_server, m_client;
     uint32_t m_delay, m_jitter; // one way, in ms
-    int m_loss; // in percent
+    int m_loss, m_reorder, m_twice; // in percent
+    uint32_t m_stall;
     uint32_t m_random;
-    int m_dropped;
+    int m_dropped, m_overtaken;
+    uint32_t m_number[2] = {}, m_latest[2] = {};
 };
 
 // The complete game with one server and one client
@@ -1983,6 +2003,202 @@ static void TestBadNetwork()
     CHECK(shots >= 5);
     CHECK(target->hits == shots);
     CHECK(moved > frames*9/10);
+}
+
+// The server checks the shots of a client, and only the shooter does not get the effects
+static void TestShotRules()
+{
+    CWorld world; // no level
+    const uint32_t start = CLynxSys::GetTicks() + 1000;
+    uint32_t time = 0;
+    CGameObjPlayer* player = AddTestPlayer(&world, vec3_t(0.0f, -1.75f, 0.0f));
+    const auto wait = [&](uint32_t ms) { time += ms; world.Update(0.001f*ms, start + time); };
+    wait(10);
+    player->GiveAllWeapons();
+    player->ActivateWeapon(WEAPON_MP5);
+    wait(3000);
+
+    // A client that wants to fire every 10 ms is not faster than the weapon
+    uint16_t id = 0;
+    int shots = 0;
+    for(int i=0;i<100;i++)
+    {
+        shots += player->CmdShot(WEAPON_MP5, AIM_STANDING, ++id);
+        wait(10);
+    }
+    CHECK(shots >= 1000/70 && shots <= 1000/70 + 7); // the tolerance is only there once
+    CHECK(player->GetClip() == 30 - shots);
+
+    // Late packets: all shots of 300 ms arrive at once
+    player->GiveAllWeapons();
+    wait(3000);
+    const int clip = player->GetClip();
+    for(int i=0;i<4;i++)
+        CHECK(player->CmdShot(WEAPON_MP5, AIM_STANDING, ++id));
+    CHECK(player->GetClip() == clip - 4);
+
+    CHECK(!player->CmdShot(WEAPON_K98, AIM_STANDING, ++id)); // not in the hand
+    wait(3000);
+    while(player->GetClip() > 0)
+    {
+        CHECK(player->CmdShot(WEAPON_MP5, AIM_STANDING, ++id));
+        wait(70);
+    }
+    CHECK(!player->CmdShot(WEAPON_MP5, AIM_STANDING, ++id)); // empty
+
+    // Who gets the muzzle flash?
+    player->ActivateWeapon(WEAPON_PISTOL);
+    wait(3000);
+    CHECK(player->CmdShot(WEAPON_PISTOL, AIM_SIGHTS, ++id));
+    wait(10);
+    int hidden = 0;
+    const world_state_t current = world.GetNetState();
+    for(const int viewer : { player->GetID(), player->GetID() + 1000 })
+    {
+        const snapshot_view_t view = { viewer, player->GetOrigin(), 45.0f, 0 };
+        CStream stream;
+        stream.SetSize(USHRT_MAX);
+        world_state_t known;
+        world.WriteSnapshot(&stream, current, NULL, &view, &known);
+        CHECK(known.ObjStateExists(player->GetID()));
+        for(OBJITER iter=world.ObjBegin();iter!=world.ObjEnd();iter++)
+            if((*iter).second->GetHiddenFor() != 0)
+            {
+                hidden++;
+                CHECK(known.ObjStateExists((*iter).first) == (viewer != player->GetID()));
+            }
+    }
+    CHECK(hidden >= 4); // at least the flash and the sound, for two viewers
+}
+
+// The client fires without waiting for the server. Whatever the network does: every shot that the
+// player has seen has to be a shot on the server, only once, and with the same bullets
+static void TestShots()
+{
+    struct net_t
+    {
+        const char* name;
+        int delay, jitter, loss, reorder, twice, stall;
+    };
+    const net_t nets[] = {
+        { "perfect",    0,   0,  0,  0,  0,   0 },
+        { "slow",     150,   0,  0,  0,  0,   0 }, // ping 300 ms
+        { "jitter",    30, 100,  0,  0,  0,   0 },
+        { "loss",      40,  10, 20,  0,  0,   0 },
+        { "disorder",  40,  10,  0, 30, 20,   0 },
+        { "stalls",    40,  10,  0,  0,  0, 250 },
+        { "all",       60,  40, 10, 15, 10, 120 },
+    };
+    struct player_t
+    {
+        player_t(const net_t& net, int port) : game(port, port + 1),
+            network(port + 1, port, net.delay, net.jitter, net.loss, net.reorder, net.twice, net.stall) {}
+        game_t game;
+        CBadNetwork network;
+        int seen = 0, doubled = 0;
+        uint8_t shots = 0;
+        std::vector<vec3_t> holes;      // on the client
+        std::map<int, vec3_t> impacts;  // on the server
+        std::set<int> flashes;          // same, one for every shot
+    };
+    std::vector<std::unique_ptr<player_t>> players;
+    for(const net_t& net : nets)
+        players.emplace_back(new player_t(net, 29800 + 2*(int)players.size()));
+    for(auto& player : players)
+    {
+        std::vector<int> ids;
+        player->game.UpdateServer();
+        for(OBJITER iter=player->game.worldsv.ObjBegin();iter!=player->game.worldsv.ObjEnd();iter++)
+            ids.push_back((*iter).first);
+        for(const int id : ids) // no monsters
+            player->game.worldsv.DelObj(id);
+    }
+
+    const uint32_t start = CLynxSys::GetTicks();
+    bool armed = false;
+    for(uint32_t t=0;t<15000;t=CLynxSys::GetTicks()-start)
+    {
+        CLynxSys::ReleaseAllKeys();
+        const auto key = [](int scancode, bool down) { if(down) CLynxSys::SetKeyState(scancode, true); };
+        const int FIRE = 13, MP5 = 31, PISTOL = 30, SHOTGUN = 32, RELOAD = 21; // SDL_SCANCODE_J, 2, 1, 3, R
+        key(MP5, t >= 2500 && t < 2600);
+        key(FIRE, t >= 3600 && t < 4900);                      // automatic
+        key(PISTOL, t >= 4700 && t < 4800);                    // other weapon, the fire key is down
+        key(FIRE, t >= 6000 && t < 7500 && t%250 < 60);        // clicks
+        key(SHOTGUN, t >= 7600 && t < 7700);
+        key(FIRE, t >= 8700 && t < 11500 && t%1000 < 100);
+        key(RELOAD, t >= 9900 && t < 10800);                   // also while there is a shot
+        key(MP5, t >= 11600 && t < 11700);
+        key(FIRE, t >= 12500 && t < 13300);
+        if(!armed && t > 2000)
+        {
+            armed = true;
+            for(auto& player : players)
+                if(player->game.GetPlayer())
+                    player->game.GetPlayer()->GiveAllWeapons();
+        }
+        for(auto& p : players)
+        {
+            p->game.UpdateServer();
+            p->network.Update();
+            p->game.UpdateClient();
+            CGameObjPlayer* player = p->game.GetPlayer();
+            if(!player)
+                continue;
+            const CClientHUD& hud = p->game.worldcl.m_hud;
+            if(hud.shots != p->shots)
+            {
+                CHECK((uint8_t)(hud.shots - p->shots) == 1);
+                p->shots = hud.shots;
+                p->seen++;
+                for(const ownshot_t::bullet_t& bullet : hud.ownshot.bullets)
+                    if(!bullet.walls.empty() && hud.ownshot.bullets.size() == 1) // a shotgun does not have dust for everything
+                        p->holes.push_back(bullet.walls[0].first);
+            }
+            for(OBJITER iter=p->game.worldsv.ObjBegin();iter!=p->game.worldsv.ObjEnd();iter++)
+            {
+                const CObj* obj = (*iter).second;
+                if(obj->GetHiddenFor() != player->GetID())
+                    continue;
+                if(obj->GetParticleSystemName().compare(0, 4, "dust") == 0)
+                    p->impacts[obj->GetID()] = obj->GetOrigin();
+                else if(obj->GetParticleSystemName().compare(0, 4, "muzz") == 0)
+                    p->flashes.insert(obj->GetID());
+            }
+            // The effects are already there, they must not come again from the server
+            for(OBJITER iter=p->game.worldcl.ObjBegin();iter!=p->game.worldcl.ObjEnd();iter++)
+            {
+                const std::string name = (*iter).second->GetParticleSystemName() + (*iter).second->GetResource();
+                for(const char* effect : { "dust|", "muzz|", "trai", "sound/weapon/mp5.ogg", "sound/weapon/pistol.ogg", "sound/weapon/shotgun.ogg", "sound/impact" })
+                    p->doubled += name.find(effect) != std::string::npos;
+            }
+        }
+        CLynxSys::Delay(5);
+    }
+    CLynxSys::ReleaseAllKeys();
+
+    for(size_t i=0;i<players.size();i++)
+    {
+        player_t& p = *players[i];
+        float miss = 0.0f;
+        for(const vec3_t& hole : p.holes)
+        {
+            float nearest = 1000.0f;
+            for(const auto& impact : p.impacts)
+                nearest = std::min(nearest, (impact.second - hole).Abs());
+            miss = std::max(miss, nearest);
+        }
+        fprintf(stderr, "Shots, network %-9s client %i, server %i, %i holes, max. %.3f beside, %i effects twice, %i packets lost, %i in the wrong order\n",
+                nets[i].name, p.seen, (int)p.flashes.size(), (int)p.holes.size(), miss, p.doubled, p.network.GetDropped(), p.network.GetOvertaken());
+        CHECK(p.game.client.IsInGame());
+        CHECK(p.seen >= 25); // with a high ping, another weapon takes longer
+        CHECK(p.seen == (int)p.flashes.size());
+        CHECK(p.game.GetPlayer() && p.game.worldcl.m_hud.clip == p.game.GetPlayer()->GetClip());
+        CHECK(p.holes.size() > 20 && miss < 0.1f);
+        CHECK(p.doubled == 0);
+        CHECK(nets[i].loss == 0 || p.network.GetDropped() > 0);
+        CHECK(nets[i].reorder == 0 || p.network.GetOvertaken() > 0);
+    }
 }
 
 // A bot that runs and jumps around, with a bad network. This uses its own
@@ -6229,6 +6445,8 @@ int main(int argc, char** argv)
         { "NetStats", TestNetStats },
         { "Network", TestNetwork },
         { "BadNetwork", TestBadNetwork },
+        { "Shots", TestShots },
+        { "ShotRules", TestShotRules },
         { "UpdateTime", TestUpdateTime },
     };
     // Without arguments: all tests. "lynxtest Stairs Ladder" runs only these two.
