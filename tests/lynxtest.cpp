@@ -4663,6 +4663,33 @@ static void TestRain()
     CHECK(raining > count/5 && raining < count/2 && dry > count/5);
     CHECK(showers > 500 && showers < 850);
 
+    // Lightning: only now and then near, and only in a shower. The thunder is later, and nothing
+    // is brighter for a long time
+    int bright = 0, near = 0, far = 0, flashes = 0;
+    double thunder = 0.0;
+    float light = 0.0f;
+    for(int i=0;i<count;i++)
+    {
+        const double time = start + 0.02*i;
+        const CRain::lightning_t lightning = CRain::GetLightning(time);
+        CHECK(lightning.flash >= 0.0f && lightning.flash < 2.0f && lightning.light >= 0.0f && lightning.light <= 1.0f);
+        CHECK(lightning.dir.IsNormalized() || lightning.dir == vec3_t::yAxis);
+        CHECK(lightning.light == 0.0f || (lightning.strength > 0.0f && lightning.thunder > time));
+        bright += lightning.light > 0.1f;
+        flashes += lightning.light > 0.1f && light <= 0.1f;
+        light = lightning.light;
+        if(lightning.thunder == thunder)
+            continue;
+        thunder = lightning.thunder;
+        near += lightning.strength > 0.0f;
+        far += thunder > 0.0 && lightning.strength <= 0.0f;
+        // Nobody misses the thunder, and the shower is still there
+        CHECK(thunder == 0.0 || CRain::GetLightning(thunder + 0.5).thunder == thunder);
+        CHECK(lightning.strength <= 0.0f || CRain::GetWeather(time).rain > 0.0f);
+    }
+    fprintf(stderr, "Lightning in %.1f h: %i near, %i far, %i flashes, %.3f %% of the time\n", 0.02*count/3600.0, near, far, flashes, 100.0f*bright/count);
+    CHECK(near > 10 && far > near && near < 80 && flashes <= 2*near && bright < count/100);
+
     // Not without a level, and not if it is switched off
     CBSPLevel level;
     CHECK(CRain::GetWeather(&level).rain == 0.0f);
@@ -4671,6 +4698,11 @@ static void TestRain()
     CHECK(CRain::GetWeather(&level).rain == 0.0f);
     CLynx::cfg.AddLine("rain 2");
     CHECK(CRain::GetWeather(&level).rain > 0.5f && CRain::GetWeather(&level).wet == 1.0f);
+    CLynx::cfg.AddLine("lightning 2");
+    CHECK(CRain::GetLightning(&level).flash == 1.0f); // without lamps, there is no light on the street
+    CLynx::cfg.AddLine("lightning 0");
+    CHECK(CRain::GetLightning(&level).flash == 0.0f);
+    CLynx::cfg.AddLine("lightning 1");
 
     // The places with litter are on the street
     CLitter litter;

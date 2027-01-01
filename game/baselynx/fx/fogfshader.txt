@@ -19,6 +19,8 @@ in vec2 fragtexcoord;
 out vec4 fragcolor;
 
 #include "dynlight.txt"
+#include "rainmap.txt"
+#include "lightning.txt"
 
 const float AO_RADIUS = 1.3; // in m
 
@@ -181,6 +183,8 @@ void main()
             }
             if(spotlight > 0)
                 light += 0.35*SpotColor(p);
+            if(lightning > 0.0 && RainHeight(world.xz) < world.y + 0.3) // the horde is dark in front of it
+                light += 0.42*lightning*LIGHTNING_COLOR;
             // Cold and wet, without this it looks like sand in the light of the lamps
             light *= mix(vec3(1.0), vec3(0.52, 0.62, 0.78), ground/density);
 

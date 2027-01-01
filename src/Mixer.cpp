@@ -17,6 +17,7 @@
 #define SHOT_FADE           90               // ms
 #define STEP_MAX_DIST       (40.0f)
 #define RAIN_GAIN           0.45f
+#define THUNDER_GAIN        0.8f
 #define RAIN_INTERVAL       0.2f             // s between two checks
 #define GROAN_MAX_DIST      (45.0f)          // zombies you can hear all the time
 
@@ -27,6 +28,7 @@ CMixer::CMixer(CWorldClient* world)
     m_fallspeed = 0.0f;
     m_nextgroan = 2.0f;
     m_raingain = 0.0f;
+    m_thunder = 0.0;
     m_opensky = m_newopensky = 1.0f;
     m_nextraincheck = 0.0f;
     m_hudvalid = false;
@@ -62,6 +64,7 @@ void CMixer::Update(const float dt, const uint32_t ticks)
     UpdateSteps(dt);
     UpdateZombies(dt);
     UpdateRain(dt);
+    UpdateThunder();
     UpdateSources(dt);
 }
 
@@ -119,6 +122,22 @@ void CMixer::UpdateRain(const float dt)
         CSound::SetMuffled(m_rain[i].cur_channel, 0.65f*(1.0f - m_opensky));
     }
     CSound::Unlock();
+}
+
+void CMixer::UpdateThunder()
+{
+    const CRain::lightning_t lightning = CRain::GetLightning(m_world->GetBSP());
+    const double late = CRain::GetClock() - lightning.thunder;
+    if(lightning.strength <= 0.0f || late < 0.0 || late > 1.0 || lightning.thunder == m_thunder)
+        return;
+    m_thunder = lightning.thunder;
+    const CSound* sound = m_world->GetResourceManager()->GetSound(CLynx::GetBaseDirSound() + "thunder.ogg", true);
+    sound_state_t state;
+    if(!sound || !sound->Play(&state, 0.0f, 1.15f - 0.3f*lightning.strength + 0.1f*CLynx::randf()))
+        return;
+    const float angle = atan2f(-lightning.dir.x, lightning.dir.z) - GetLookAngle();
+    CSound::SetPosition(state.cur_channel, angle, THUNDER_GAIN*lightning.strength*(0.6f + 0.4f*m_opensky));
+    CSound::SetMuffled(state.cur_channel, 0.6f*(1.0f - m_opensky));
 }
 
 vec3_t CMixer::GetEar() const

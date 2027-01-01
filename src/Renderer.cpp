@@ -1174,6 +1174,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
         std::copy(values, values + 4, dimlamps + 4*dimlampcount++);
     }
     m_shader.SetDimLamps(dimlamps, dimlampcount);
+    m_rain.SetLightning(m_shader);
     const bool flashlight = playerhud.flashlight && playerhud.health > 0;
     const vec3_t spotcolor = flashlight ? vec3_t(1.8f, 1.7f, 1.5f) : vec3_t(0.0f, 0.0f, 0.0f);
     const auto setspot = [&](const CShader& shader) {
@@ -1190,6 +1191,7 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
     m_shadersky.SetProjection(projection);
     m_shadersky.SetDynLights(dynlights, 0, viewinverse);
     m_shadersky.SetFog(vec3_t::origin, 0.0f, 0, m_movingsky ? m_time : 0.0f, m_post.IsActive() ? 1.0f : 0.0f); // mark the sky
+    m_rain.SetLightning(m_shadersky);
 
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SHADOW);
     glBindTexture(GL_TEXTURE_2D, m_depthTextureId);
@@ -1244,6 +1246,8 @@ void CRenderer::Update(const float dt, const uint32_t ticks)
             if(fogsteps > 0 && levellights.groundfogdensity > 0.0f)
                 UpdateFogFlow(world, levellights.groundfogheight, campos, dt);
             const CShader& fog = m_post.BeginFog(PLANE_NEAR, PLANE_FAR);
+            m_rain.Bind(fog, m_rain.GetWet());
+            m_rain.SetLightning(fog);
             if(m_fogflow.IsActive())
                 m_fogflow.Bind(fog);
             fog.SetViewScale(1.0f/projection.pm[0], 1.0f/projection.pm[5]);

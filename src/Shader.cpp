@@ -149,6 +149,9 @@ bool CShader::Load(const std::string& vertexfile, const std::string& fragmentfil
     m_rainarea = glGetUniformLocation(m_program, "rainarea");
     m_rain = glGetUniformLocation(m_program, "rainwater");
     m_rainheight = glGetUniformLocation(m_program, "rainheight");
+    m_lightningdir = glGetUniformLocation(m_program, "lightningdir");
+    m_lightning = glGetUniformLocation(m_program, "lightning");
+    m_skyflash = glGetUniformLocation(m_program, "skyflash");
     m_time = glGetUniformLocation(m_program, "time");
     m_occlusion = glGetUniformLocation(m_program, "occlusion");
     m_viewscale = glGetUniformLocation(m_program, "viewscale");
@@ -395,6 +398,13 @@ void CShader::SetRainMap(const float* area, const float top, const float range, 
 void CShader::SetRain(const float rain, const float wet) const
 {
     glUniform2f(m_rain, rain, wet);
+}
+
+void CShader::SetLightning(const vec3_t& dir, const float light, const float flash) const
+{
+    glUniform3f(m_lightningdir, dir.x, dir.y, dir.z);
+    glUniform1f(m_lightning, light);
+    glUniform1f(m_skyflash, flash);
 }
 
 void CShader::SetFilm(const float look, const float hurt, const float time, const float aim) const

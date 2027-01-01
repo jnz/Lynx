@@ -113,6 +113,30 @@ def rain(length):
     return x
 
 
+def thunder(length):
+    """Thunder some streets away, made without a recording. A lightning is some kilometers long and
+    crooked, so the noise of its parts arrives one after another. The far ones are dull"""
+    rnd = np.random.default_rng(21)
+    n = int(length*SR)
+    f = np.fft.rfftfreq(n, 1/SR)
+    white = np.fft.rfft(rnd.normal(size=n))
+    def noise(low, high):
+        x = np.fft.irfft(white/np.sqrt(1 + (f/high)**4)/np.sqrt(1 + (low/np.maximum(f, 1.0))**4), n)
+        return x/x.std()
+    t = np.arange(n)/SR
+    def claps(count, spread, short, long):
+        x = np.zeros(n)
+        for i in range(count):
+            start = 0.05 + rnd.exponential(spread)
+            s = np.maximum(t - start, 0.0)
+            size = rnd.uniform(0.4, 1.0)*np.exp(-0.45*start)
+            x += size*np.minimum(1.0, s/0.03)*np.exp(-s/rnd.uniform(short, long))
+        return x
+    x = 1.0*noise(28, 110)*claps(16, 1.7, 0.35, 1.0) + 0.42*noise(90, 420)*claps(14, 0.9, 0.12, 0.45) + \
+        0.10*noise(400, 1800)*claps(7, 0.25, 0.05, 0.16)
+    return x*np.minimum(1, t/0.02)*np.minimum(1, (length - t)/2.5)
+
+
 def firerain():
     """The rain puts the fire out: it is shorter and hisses"""
     x = fire(4.3)
@@ -233,6 +257,7 @@ def sounds():
     out['shock'] = shock(), 0.26
     out['firerain'] = firerain(), 0.12
     out['rain'] = rain(9.0), 0.06
+    out['thunder'] = thunder(8.5), 0.16
     for i, (a, b) in enumerate(((1, 5), (6, 3), (2, 4))):
         out['gib%i' % (i+1)] = mix(cut(SPLAT % a), cut(SPLAT % b, 0, 0.9, pitch=0.85, gain=0.7)), 0.26
     out['flesh1'] = mix(cut(HIT % 'Meat01'), cut('squish1.mp3', gain=0.4)), 0.14

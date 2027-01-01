@@ -26,6 +26,20 @@ public:
     static weather_t GetWeather(const double time); // in s
     static weather_t GetWeather(const CBSPLevel* level); // now, with the setting "rain". Also for the server
     static weather_t GetVisibleWeather(const CBSPLevel* level); // for the client: nothing without hdr and lamps
+    // Far away and only in the clouds, or near: this one lights up the street for a moment, and
+    // there is thunder. The near ones are only in a shower
+    struct lightning_t
+    {
+        float  flash;   // of the clouds, 0 = nothing
+        float  light;   // 0..1, on the street
+        vec3_t dir;     // to the bright place in the clouds
+        float  strength; // 0..1, 0 = far away, without thunder
+        double thunder; // time in s
+    };
+    static lightning_t GetLightning(const double time, const bool raining=false); // in s. raining: always
+    static lightning_t GetLightning(const CBSPLevel* level); // now, with the settings. For the client
+    static double GetClock(); // for the functions above, in s
+
     static bool IsOpenSky(const CBSPLevel* level, const vec3_t& pos);
 
     CRain();
@@ -39,6 +53,9 @@ public:
     void Update(const CBSPLevel* level, const CShader& depthshader, const vec3_t& campos, const float time, const float dt);
     float GetRain() const { return m_weather.rain; }
     float GetWet() const { return m_weather.wet; }
+
+    // Light of a lightning. For the street, the shader also needs the height map
+    void SetLightning(const CShader& shader) const { shader.SetLightning(m_lightning.dir, m_map ? m_lightning.light : 0.0f, m_lightning.flash); }
 
     // Height map for a shader. wet: of the floor
     void Bind(const CShader& shader, const float wet) const;
@@ -60,6 +77,7 @@ private:
     float   m_top, m_range;
     const void* m_level; // the map belongs to this level
     weather_t m_weather;
+    lightning_t m_lightning;
     vec3_t  m_velocity;
     vec3_t  m_way[LAYERS]; // of the drops until now
 

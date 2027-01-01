@@ -115,6 +115,7 @@ public:
     // Height map of the level, see CRain. area: x, z of the corner and the size
     void SetRainMap(const float* area, const float top, const float range, const float wet) const;
     void SetRain(const float rain, const float wet) const; // puddles, 0..1
+    void SetLightning(const vec3_t& dir, const float light, const float flash) const; // see CRain::GetLightning
     // look: strength of the film look, hurt and aim: 0..1. See tonemapfshader.txt
     void SetFilm(const float look, const float hurt, const float time, const float aim) const;
     // Lamps that are darker at the moment. xyz: position in eye space, w: brightness 0..1
@@ -150,7 +151,7 @@ private:
     int m_dynlightcolor;
     int m_eyetoworld;
     int m_spotlight, m_spotpos, m_spotcolor, m_spotradius, m_ambient;
-    int m_fog, m_fogsteps, m_groundfog, m_flowarea, m_rainarea, m_rainheight, m_rain, m_time, m_occlusion, m_viewscale, m_film;
+    int m_fog, m_fogsteps, m_groundfog, m_flowarea, m_rainarea, m_rainheight, m_rain, m_lightningdir, m_lightning, m_skyflash, m_time, m_occlusion, m_viewscale, m_film;
     int m_dimlamps, m_dimlampcount;
 
     // Rule of three

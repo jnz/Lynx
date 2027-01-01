@@ -1,0 +1,32 @@
+// A lightning lights up the street for a moment, see CRain::GetLightning. Needs rainmap.txt
+
+uniform vec3 lightningdir;  // to the bright place in the clouds, in world space
+uniform float lightning;    // 0..1, only during a shower
+
+const vec3 LIGHTNING_COLOR = vec3(0.62, 0.74, 1.0);
+
+// Is the sky open in this direction? 0..1, the roofs are in the height map of the rain
+float LightningVisible(vec3 pos, vec3 dir)
+{
+    float dist = 0.5;
+    for(int i=0;i<12;i++)
+    {
+        vec3 p = pos + dir*dist;
+        if(RainHeight(p.xz) > p.y + 0.3)
+            return 0.0;
+        dist = dist*1.42 + 0.3;
+    }
+    return 1.0;
+}
+
+// Light on a surface. pos and normal in world space
+vec3 LightningLight(vec3 pos, vec3 normal)
+{
+    pos += 0.25*normal;
+    float open = RainHeight(pos.xz) < pos.y + 0.3 ? 1.0 : 0.0; // light from all of the clouds
+    vec3 dir = normalize(lightningdir + vec3(0.0, 0.5, 0.0)); // not from the horizon, or everything is a shadow
+    float direct = max(dot(normal, dir), 0.0);
+    if(direct > 0.0)
+        direct *= LightningVisible(pos, dir);
+    return LIGHTNING_COLOR*lightning*(0.32*open*(0.6 + 0.4*normal.y) + 1.1*direct);
+}

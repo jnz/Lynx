@@ -17,6 +17,10 @@
 #define WET_TIME        25.0f   // until the floor is wet
 #define DRY_TIME        70.0f
 
+#define LIGHTNING_TIME   23.0    // in [s], there is at most one lightning in this time
+#define LIGHTNING_CHANCE 0.6f
+#define NEAR_CHANCE      0.7f    // during a shower
+
 #define MAP_SIZE        2048
 #define DROP_COUNT      7800    // both boxes in rainvshader.txt
 #define SPLASH_COUNT    840
@@ -63,7 +67,52 @@ CRain::weather_t CRain::GetWeather(const CBSPLevel* level)
         return { 0.0f, 0.0f };
     if(mode == ALWAYS)
         return { 0.9f, 1.0f };
-    return GetWeather(std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count());
+    return GetWeather(GetClock());
+}
+
+double CRain::GetClock()
+{
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+CRain::lightning_t CRain::GetLightning(const double time, const bool raining)
+{
+    lightning_t lightning = { 0.0f, 0.0f, vec3_t::yAxis, 0.0f, 0.0 };
+    const double slot = floor(time/LIGHTNING_TIME);
+    const uint32_t seed = 8*(uint32_t)(int64_t)slot + 0x5bd1e995u;
+    if(Random(seed) > LIGHTNING_CHANCE)
+        return lightning;
+    const double start = slot*LIGHTNING_TIME + 1.0 + 14.0*Random(seed + 1); // the thunder is in the same slot
+    const float angle = 2.0f*lynxmath::PI*Random(seed + 2);
+    lightning.dir = vec3_t(cosf(angle), 0.45f, sinf(angle)).Normalized();
+    if((raining || GetWeather(start).rain > 0.3f) && Random(seed + 3) < NEAR_CHANCE)
+        lightning.strength = 0.4f + 0.6f*Random(seed + 4);
+    lightning.thunder = start + 4.5 - 3.0*lightning.strength; // a strong one is nearer
+
+    const float t = (float)(time - start);
+    if(t <= 0.0f || t > 1.5f)
+        return lightning;
+    // It flickers, but only twice on the street: this should not hurt the eyes
+    const float first = std::min(1.0f, t/0.04f)*expf(-9.0f*t);
+    const float second = t > 0.16f ? std::min(1.0f, (t - 0.16f)/0.05f)*expf(-5.0f*(t - 0.16f)) : 0.0f;
+    const float last = t > 0.42f ? 0.4f*expf(-6.0f*(t - 0.42f)) : 0.0f;
+    lightning.flash = (first + 0.8f*second + last)*(1.0f + 0.5f*lightning.strength);
+    lightning.light = lightning.strength*std::min(1.0f, 0.7f*first + second);
+    return lightning;
+}
+
+CRain::lightning_t CRain::GetLightning(const CBSPLevel* level)
+{
+    const int mode = CLynx::cfg.GetVarAsInt("lightning", 1);
+    if(mode == 0 || !level->IsLoaded() || !level->HasSky())
+        return { 0.0f, 0.0f, vec3_t::yAxis, 0.0f, 0.0 };
+    const bool rain = GetVisibleWeather(level).rain > 0.0f || GetVisibleWeather(level).wet > 0.0f;
+    if(mode == 2) // for tests and screenshots
+        return { 1.0f, rain ? 1.0f : 0.0f, vec3_t(0.6f, 0.45f, 0.7f).Normalized(), 0.0f, 0.0 };
+    lightning_t lightning = GetLightning(GetClock(), rain && CLynx::cfg.GetVarAsInt("rain", SHOWERS) == ALWAYS);
+    if(!rain) // switched off, or no HDR
+        lightning.light = lightning.strength = 0.0f;
+    return lightning;
 }
 
 CRain::weather_t CRain::GetVisibleWeather(const CBSPLevel* level)
@@ -91,6 +140,7 @@ CRain::CRain()
     m_top = m_range = 1.0f;
     m_level = NULL;
     m_weather = { 0.0f, 0.0f };
+    m_lightning = { 0.0f, 0.0f, vec3_t::yAxis, 0.0f, 0.0 };
 }
 
 CRain::~CRain()
@@ -201,6 +251,7 @@ void CRain::CreateMap(const CBSPLevel* level, const CShader& depthshader)
 void CRain::Update(const CBSPLevel* level, const CShader& depthshader, const vec3_t& campos, const float time, const float dt)
 {
     m_weather = { 0.0f, 0.0f };
+    m_lightning = GetLightning(level);
     if(!m_vao || !level->IsLoaded())
         return;
     m_weather = GetVisibleWeather(level);

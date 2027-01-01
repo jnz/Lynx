@@ -37,6 +37,7 @@ out vec4 fragcolor;
 
 #include "dynlight.txt"
 #include "rainmap.txt"
+#include "lightning.txt"
 #include "closeup.txt"
 
 // There is no real reflection of the scene. This is a bright sky above and a
@@ -270,6 +271,8 @@ void main()
     }
     else if(ndotl > 0.0 && spotlight == 0)
         fragcolor.xyz += shadow*0.35*Specular(frageyepos, eyenormal, normalize(lightpos - frageyepos), texcolor.xyz);
+    if(lightning > 0.0)
+        fragcolor.xyz += texcolor.xyz*(1.0 - 0.8*metalness)*LightningLight((eyetoworld*vec4(frageyepos, 1.0)).xyz, mat3(eyetoworld)*eyenormal);
     if(dynlightcount > 0 || spotlight > 0)
         fragcolor.xyz += DynLight(frageyepos, eyenormal, texcolor.xyz);
     if(emissive > 0.0)

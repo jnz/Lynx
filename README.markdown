@@ -153,7 +153,9 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
   *dynamiclights*), 0 = off
 - *heathaze*: 1 = the hot air above a fire and the shock wave of an explosion distort the
   image behind them (needs *hdr*), 0 = off
-- *movingsky*: 1 = the clouds are moving, with some lightning far away, 0 = off
+- *movingsky*: 1 = the clouds are moving, 0 = off
+- *lightning*: 1 = lightning far away in the clouds. During a shower, some of them are near:
+  they light up the street for a moment, with thunder (needs *hdr*). 0 = off, no flashes at all
 - *zombieeyes*: 1 = the eyes of the zombies glow a little in the dark, but not if you
   are close, 0 = off
 - *grime*: 1 = cracks, stains, old blood and posters on the walls and floors, 0 = off

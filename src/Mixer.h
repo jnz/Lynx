@@ -46,6 +46,8 @@ private:
     void UpdateZombies(const float dt);
     /// Volume of the rain on the left and on the right
     void UpdateRain(const float dt);
+    /// Thunder, some seconds after a lightning that was near
+    void UpdateThunder();
     float GetRain(const vec3_t& pos) const; ///< 0..1, 0 = there is a roof above it
     /// Someone has moved. Returns true if there was a step
     bool Walk(const int id, const vec3_t& pos);
@@ -96,6 +98,7 @@ private:
     /// Rain on the left and on the right
     sound_state_t m_rain[2];
     float   m_raingain;
+    double  m_thunder;          ///< time of the last one, see CRain::GetLightning
     float   m_opensky;          ///< 0 = in a building, 1 = on the street
     float   m_newopensky;
     float   m_nextraincheck;    ///< in s

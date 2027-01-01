@@ -390,8 +390,10 @@ struct rendergame_t
 
 static void TestGame()
 {
+    CLynx::cfg.AddLine("rain 2"); // the renderer only loads it if it is on
     std::unique_ptr<rendergame_t> memory(new rendergame_t("urban/urban.lbsp"));
     rendergame_t& game = *memory;
+    CLynx::cfg.AddLine("rain 0");
     CGameObjPlayer* player = game.GetPlayer(0);
     CGameObjPlayer* mate = game.GetPlayer(1);
     if(!player || !mate)
@@ -465,6 +467,16 @@ static void TestGame()
         game.Draw(3);
         CHECK(i == WEAPON_NONE+1 || weapons.back().GetDifference(weapons[weapons.size()-2]) > 0.01f);
     }
+
+    // A shower, and the light of a lightning
+    CLynx::cfg.AddLine("rain 2");
+    game.Draw(3);
+    const picture_t shower = Look("shower");
+    CLynx::cfg.AddLine("lightning 2");
+    game.Draw(1);
+    CHECK(Look("lightning").GetBrightness() > 1.05f*shower.GetBrightness());
+    CLynx::cfg.AddLine("lightning 0");
+    CLynx::cfg.AddLine("rain 0");
 
     // A flare: light, sparks and smoke
     game.Run(3000); // no smoke of the explosions
@@ -622,7 +634,7 @@ int main(int argc, char** argv)
         const uint32_t start = CLynxSys::GetTicks();
         srand(1);
         // Also after the settings menu, it has changed everything
-        for(const char* line : { "sv_waves 0", "sv_zombies 0", "sv_cheats 1", "sv_password \"\"", "password \"\"", "rain 0", "lampflicker 0",
+        for(const char* line : { "sv_waves 0", "sv_zombies 0", "sv_cheats 1", "sv_password \"\"", "password \"\"", "rain 0", "lightning 0", "lampflicker 0",
                                  "volumetricfog 0", "antialiasing 0", "ambientocclusion 0" }) // the CPU needs a long time for these
             CLynx::cfg.AddLine(line);
         CLynx::cfg.AddLine("bind_fire \"J\""); // there is no mouse

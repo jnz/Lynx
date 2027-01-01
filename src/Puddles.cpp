@@ -277,6 +277,7 @@ void CPuddles::Render(const CBSPLevel* level, const CPostProcess& post, const un
     m_shader.SetFog(skycolor, 0.0f, 0, time, 0.0f);
     m_shader.SetGlow(sky ? (movingsky ? 2.0f : 1.0f) : 0.0f); // is there a sky
     m_shader.SetRain(rain.GetRain(), rain.GetWet());
+    rain.SetLightning(m_shader); // the clouds in the water
 
     glActiveTexture(GL_TEXTURE0 + SHADER_TEXUNIT_SKY);
     glBindTexture(GL_TEXTURE_2D, sky);
