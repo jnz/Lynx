@@ -441,6 +441,8 @@ static void TestGame()
         const int clip = player->GetClip();
         game.SetKey(ACTION_FIRE, true);
         game.Draw(4);
+        for(int frame=0;frame<100 && player->GetClip() >= clip;frame++) // a fast computer draws them too early
+            game.Draw(1);
         game.SetKey(ACTION_FIRE, false);
         game.Draw(1);
         Look(std::string("weapon") + std::to_string(i) + "_fire");

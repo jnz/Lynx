@@ -126,6 +126,7 @@ add_library(lynxcore STATIC
     src/Server.cpp
     src/Shader.cpp
     src/Sound.cpp
+    src/Ears.cpp
     src/TextureCompress.cpp
     src/Stream.cpp
     src/Think.cpp

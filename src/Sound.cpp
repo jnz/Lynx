@@ -1,6 +1,7 @@
 #include "lynx.h"
 #include "Files.h"
 #include "Sound.h"
+#include "Ears.h"
 #include "math/mathconst.h"
 #include <math.h>
 #include <algorithm>
@@ -13,6 +14,7 @@
 static MIX_Mixer* g_mixdevice = NULL;
 static MIX_Track* g_tracks[SOUND_CHANNELS];
 static unsigned int g_serial[SOUND_CHANNELS];
+static bool g_stereo = false;  // surround: SDL_mixer knows where the speakers are
 
 // Low-pass filter for sounds behind a wall. It runs in the audio thread. The mixer
 // is locked while we change something here.
@@ -24,22 +26,26 @@ struct filter_t
 {
     float cutoff; // Hz, 0 = off
     float state[FILTER_CHANNELS][2];
+    bool  direction; // use the ears
+    CEars ears;
 };
 static filter_t g_filters[SOUND_CHANNELS];
 
 static void SDLCALL FilterTrack(void* userdata, MIX_Track* track, const SDL_AudioSpec* spec, float* pcm, int samples)
 {
     filter_t* filter = (filter_t*)userdata;
-    if(filter->cutoff <= 0.0f || spec->channels < 1 || spec->channels > FILTER_CHANNELS)
+    if(spec->channels < 1 || spec->channels > FILTER_CHANNELS)
         return;
     const float a = 1.0f - expf(-2.0f*lynxmath::PI*filter->cutoff/spec->freq);
-    for(int i=0;i<samples;i++)
+    for(int i=0;i<samples && filter->cutoff > 0.0f;i++)
     {
         float* state = filter->state[i % spec->channels];
         state[0] += a*(pcm[i] - state[0]);
         state[1] += a*(state[0] - state[1]);
         pcm[i] = state[1];
     }
+    if(filter->direction && spec->channels == 2)
+        filter->ears.Process(pcm, samples/2, spec->freq);
 }
 
 // The audio thread must not mix, while we change a track: SDL_mixer before
@@ -75,6 +81,8 @@ bool CSound::InitDevice()
         return false;
     }
 
+    SDL_AudioSpec spec;
+    g_stereo = MIX_GetMixerFormat(g_mixdevice, &spec) && spec.channels == 2;
     UpdateVolume();
     for(int i=0;i<SOUND_CHANNELS;i++)
     {
@@ -211,9 +219,19 @@ void CSound::SetPosition(int channel, float angle, float gain)
         return;
     const mixer_lock_t lock;
 
-    // The distance attenuation is done by the gain, so we only need the
-    // direction here: a point on the unit circle around the listener.
-    const MIX_Point3D pos = { sinf(angle), 0.0f, -cosf(angle) };
-    MIX_SetTrack3DPosition(g_tracks[channel], &pos);
+    // The distance attenuation is done by the gain, so we only need the direction here
+    if(g_stereo)
+    {
+        const MIX_StereoGains both = { 1.0f, 1.0f };
+        if(!g_filters[channel].direction)
+            MIX_SetTrackStereo(g_tracks[channel], &both);
+        g_filters[channel].direction = true;
+        g_filters[channel].ears.SetAngle(angle);
+    }
+    else // a point on the unit circle around the listener
+    {
+        const MIX_Point3D pos = { sinf(angle), 0.0f, -cosf(angle) };
+        MIX_SetTrack3DPosition(g_tracks[channel], &pos);
+    }
     MIX_SetTrackGain(g_tracks[channel], gain);
 }

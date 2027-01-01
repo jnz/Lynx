@@ -141,7 +141,8 @@ The zombies are coming in waves. The settings are in *game/game.cfg*:
 - *vsync*: 1 = no torn picture, 0 = the mouse reacts a bit faster (up to 100 frames per
   second)
 - *weaponbob*: 1 = the weapon moves with your steps, and the view shakes after a hit, 0 = off
-- *volume*: 0 to 100, the default is 80
+- *volume*: 0 to 100, the default is 80. Headphones are best to hear where
+  something comes from
 - *showfps*: 1 = frames per second in the upper right corner, the slowest frame since
   the start of the level and of the last 10 seconds, and the used and free memory of
   the graphics card (of all programs, depends on the driver)

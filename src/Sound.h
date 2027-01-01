@@ -63,7 +63,7 @@ public:
     static void Unlock();
 
     /// Place a playing sound relative to the listener.
-    /// angle: 0 = front, PI/2 = right [rad]
+    /// angle: 0 = front, PI/2 = right [rad], see CEars
     /// gain: 0.0 = silent, 1.0 = full volume
     static void SetPosition(int channel, float angle, float gain);
     /// Something is between the sound and the listener, e.g. a wall: the high

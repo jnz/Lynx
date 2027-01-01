@@ -4,6 +4,7 @@
 #include "BSPLevel.h"
 #include "Client.h"
 #include "Console.h"
+#include "Ears.h"
 #include "Files.h"
 #include "GameObjItem.h"
 #include "GameZombie.h"
@@ -4643,6 +4644,71 @@ static void TestWallShots()
     CHECK(!zombie->IsLimping() && zombie->GetSpeed() == speed);
 }
 
+// Direction of a sound: level, time and high frequencies of both ears
+static void TestEars()
+{
+    const int freq = 48000;
+    struct result_t { float power[2]; int delay; };
+    const auto listen = [&](const float angle, const float hz)
+    {
+        CEars ears;
+        ears.SetAngle(angle);
+        std::vector<float> pcm(2*freq/4);
+        for(size_t i=0;i<pcm.size();i++)
+            pcm[i] = sinf(2.0f*lynxmath::PI*hz*(i/2)/freq);
+        for(size_t i=0;i<pcm.size();i+=2*500) // like the audio thread, in small parts
+            ears.Process(&pcm[i], (int)std::min<size_t>(500, (pcm.size() - i)/2), freq);
+        result_t result = { { 0.0f, 0.0f }, 0 };
+        for(size_t i=pcm.size()/2;i<pcm.size();i++)
+            result.power[i%2] += 8.0f*pcm[i]*pcm[i]/pcm.size();
+        float best = -1.0f;
+        for(int delay=-50;delay<=50;delay++) // how much later is the left ear?
+        {
+            float sum = 0.0f;
+            for(int i=2000;i<8000;i++)
+                sum += pcm[2*(i + delay)]*pcm[2*i + 1];
+            if(sum > best)
+            {
+                best = sum;
+                result.delay = delay;
+            }
+        }
+        return result;
+    };
+    const float pi = lynxmath::PI;
+    const result_t front = listen(0.0f, 300.0f), right = listen(0.5f*pi, 300.0f), left = listen(-0.5f*pi, 300.0f);
+    CHECK(front.delay == 0 && fabsf(front.power[0] - front.power[1]) < 0.001f);
+    CHECK(right.delay > 25 && right.delay < 45 && left.delay == -right.delay); // 0.5 to 0.9 ms
+    CHECK(right.power[1] > 2.0f*right.power[0] && right.power[0] > 0.1f); // quiet, but not silent
+    CHECK(fabsf(left.power[0] - right.power[1]) < 0.001f && fabsf(left.power[1] - right.power[0]) < 0.001f);
+    for(int i=0;i<16;i++) // nobody is louder, only because of the direction
+    {
+        const result_t result = listen(i*pi/8.0f, 300.0f);
+        CHECK(fabsf(result.power[0] + result.power[1] - 1.0f) < 0.15f);
+    }
+    const result_t fronthigh = listen(0.0f, 6000.0f), behind = listen(pi, 300.0f), behindhigh = listen(pi, 6000.0f);
+    CHECK(fabsf(behind.power[0] - front.power[0]) < 0.05f && behindhigh.power[0] < 0.5f*fronthigh.power[0]);
+    CHECK(listen(0.5f*pi, 6000.0f).power[0] < 0.1f*right.power[0]);
+
+    // Turn around quickly: no crackling
+    CEars ears;
+    float last = 0.0f, step = 0.0f;
+    for(int block=0;block<100;block++)
+    {
+        float pcm[2*480];
+        for(int i=0;i<480;i++)
+            pcm[2*i] = pcm[2*i + 1] = sinf(2.0f*pi*200.0f*(block*480 + i)/freq);
+        ears.SetAngle(block % 20 < 10 ? 0.5f*pi : -0.5f*pi);
+        ears.Process(pcm, 480, freq);
+        for(int i=0;i<480;i++)
+        {
+            step = std::max(step, fabsf(pcm[2*i] - last));
+            last = pcm[2*i];
+        }
+    }
+    CHECK(step < 0.04f); // the sine alone has 0.026
+}
+
 static void TestRain()
 {
     // Some days: showers with dry pauses, and nothing changes from one moment to the next
@@ -5573,6 +5639,7 @@ int main(int argc, char** argv)
         { "Litter", TestLitter },
         { "TextureCompression", TestTextureCompression },
         { "WorstFrame", TestWorstFrame },
+        { "Ears", TestEars },
         { "Rain", TestRain },
         { "Coals", TestCoals },
         { "ZombieLooks", TestZombieLooks },

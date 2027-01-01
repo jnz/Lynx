@@ -13,6 +13,8 @@
 #define OCCLUSION_GAIN      0.55f            // behind a wall it is quieter by this factor
 #define OCCLUSION_INTERVAL  0.1f             // s between two checks
 #define OCCLUSION_TIME      0.25f            // s for a change from 0 to 1
+#define AIR_DIST            (10.0f)          // the air swallows the high frequencies of sounds behind it
+#define AIR_MUFFLED         0.5f             // at SOUND_MAX_DIST, like a wall with 1.0
 #define SHOT_DIST           (5.0f)           // the shooter might have moved since the last shot
 #define SHOT_FADE           90               // ms
 #define STEP_MAX_DIST       (40.0f)
@@ -157,9 +159,11 @@ void CMixer::source_t::Set(const vec3_t& ear, const float lookangle) const
 {
     const vec3_t diff = ear - pos;
     const float angle = atan2f(diff.x, -diff.z);
-    const float f = 1.0f - std::min(diff.Abs()/SOUND_MAX_DIST, 1.0f);
+    const float dist = std::min(diff.Abs(), SOUND_MAX_DIST);
+    const float f = 1.0f - dist/SOUND_MAX_DIST;
+    const float air = AIR_MUFFLED*std::max(0.0f, dist - AIR_DIST)/(SOUND_MAX_DIST - AIR_DIST);
     CSound::SetPosition(state.cur_channel, angle - lookangle, gain*f*f*(1.0f - OCCLUSION_GAIN*occlusion));
-    CSound::SetMuffled(state.cur_channel, occlusion);
+    CSound::SetMuffled(state.cur_channel, 1.0f - (1.0f - occlusion)*(1.0f - air));
 }
 
 float CMixer::GetOcclusion(const vec3_t& pos) const
