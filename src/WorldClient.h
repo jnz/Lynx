@@ -98,6 +98,13 @@ protected:
     /// Create a lerped snapshot from two snapshots from the history buffer:
     void            CreateClientInterp(const uint32_t rendertime);
 
+    /// A player stops from full speed to zero at once. It feels right for the player, but it looks strange for the
+    /// others. So they see the average of the positions shortly before and after rendertime: we already know that
+    /// somebody is going to stop. It is the same with turning. The position of somebody who runs straight on is not changed
+    void            SmoothPlayers(const uint32_t rendertime);
+    /// Position and direction of an object in the history, or shortly after it. false: unknown
+    bool            GetPosition(const int id, const uint32_t time, vec3_t* pos, quaternion_t* rot) const;
+
     /// Far objects are not in every snapshot. Fill the gaps in the history,
     /// so that they move as smooth as the others.
     void            FillGaps();

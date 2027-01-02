@@ -4,6 +4,10 @@
 #include "lynxsys.h"
 #include <algorithm>
 
+#define SMOOTH_TIME         50      // ms before and after rendertime. More is not known yet, see RENDER_DELAY
+#define SMOOTH_STEP         10      // ms
+#define SMOOTH_MAX_DIST     3.0f    // nobody is that fast, this is a teleport
+
 CWorldClient::CWorldClient(void) : m_ghostobj(this)
 {
     m_localobj = &m_ghostobj;
@@ -75,6 +79,69 @@ void CWorldClient::Update(const float dt, const uint32_t ticks)
     if(m_interpworld.IsFinished(rendertime))
         CreateClientInterp(rendertime);
     m_interpworld.Interpolate(rendertime);
+    SmoothPlayers(rendertime);
+}
+
+bool CWorldClient::GetPosition(const int id, const uint32_t time, vec3_t* pos, quaternion_t* rot) const
+{
+    const world_state_obj_t* next = NULL;
+    uint32_t nexttime = 0;
+    for(const world_state_t& world : m_history) // the latest one first
+    {
+        const world_state_obj_t* obj = world.FindObj(id);
+        if(!obj)
+            return false;
+        const obj_movement_t movement = obj->state->GetMovement();
+        const int32_t dt = (int32_t)(time - world.leveltime);
+        if(dt >= 0)
+        {
+            if(next)
+                obj_movement_t::Interpolate(movement, next->state->GetMovement(), (float)dt/(nexttime - world.leveltime), pos, rot);
+            else
+            {
+                *pos = movement.origin + movement.vel*(0.001f*std::min(dt, SMOOTH_TIME));
+                *rot = movement.rot;
+            }
+            return true;
+        }
+        next = obj;
+        nexttime = world.leveltime;
+    }
+    return false;
+}
+
+void CWorldClient::SmoothPlayers(const uint32_t rendertime)
+{
+    for(OBJITER iter=m_interpworld.ObjBegin();iter!=m_interpworld.ObjEnd();iter++)
+    {
+        CObj* obj = (*iter).second;
+        if(obj->GetResource().find("player/") == std::string::npos)
+            continue;
+        vec3_t sum, pos;
+        const quaternion_t center = obj->GetRot();
+        quaternion_t rot;
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
+        int count = 0;
+        bool valid = true;
+        for(int t=-SMOOTH_TIME;t<=SMOOTH_TIME && valid;t+=SMOOTH_STEP, count++)
+        {
+            valid = GetPosition(obj->GetID(), rendertime + t, &pos, &rot) &&
+                    (pos - obj->GetOrigin()).AbsSquared() < SMOOTH_MAX_DIST*SMOOTH_MAX_DIST;
+            sum += pos;
+            // q and -q are the same direction
+            const float sign = rot.x*center.x + rot.y*center.y + rot.z*center.z + rot.w*center.w < 0.0f ? -1.0f : 1.0f;
+            x += sign*rot.x;
+            y += sign*rot.y;
+            z += sign*rot.z;
+            w += sign*rot.w;
+        }
+        if(!valid)
+            continue;
+        obj->SetOrigin(sum*(1.0f/count));
+        quaternion_t average(x, y, z, w);
+        average.Normalize();
+        obj->SetRot(average);
+    }
 }
 
 uint32_t CWorldClient::GetRenderDelay() const

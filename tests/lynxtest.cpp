@@ -710,6 +710,99 @@ static void TestInterpolation()
     CHECK(moved > 40);
 }
 
+// Another player stops at once. On the screen, it is a smooth stop, but the position is right all the time
+static void TestSmoothPlayers()
+{
+    CWorld sv;
+    CHeadlessWorld cl;
+    CHECK(sv.LoadLevel(CLynx::GetBaseDirLevel() + "testlvl/level1.lbsp"));
+    CObj* objs[2]; // player and zombie
+    for(int i=0;i<2;i++)
+    {
+        objs[i] = AddTestObj(&sv, vec3_t(0.0f, 0.0f, 10.0f*i), 1.0f);
+        objs[i]->SetResource(CLynx::GetBaseDirModel() + (i == 0 ? "player/player.md5mesh" : "zombie/zombie.md5mesh"));
+    }
+    const uint32_t start = CLynxSys::GetTicks();
+    const float speed = 17.0f;
+    const float TURN = 5.0f; // rad/s, also more than 180 degree
+    float last[2] = {}, drop[2] = {}, lastspeed[2] = {}, runerror = 0.0f, error = 0.0f;
+    float lastangle[2] = {}, turndrop[2] = {}, lastturn[2] = {}, turnerror = 0.0f;
+    const auto getangle = [](const CObj* obj) {
+        vec3_t dir;
+        obj->GetRot().GetVec3(&dir, NULL, NULL);
+        return atan2f(dir.x, dir.z);
+    };
+    const auto diff = [](const float a, const float b) { return fabsf(atan2f(sinf(a - b), cosf(a - b))); };
+    bool run = false;
+    uint32_t lastticks = 0;
+    for(int i=0;i<160;i++)
+    {
+        const uint32_t ticks = CLynxSys::GetTicks();
+        const float t = std::min(0.001f*(ticks - start), 0.8f);
+        for(CObj* obj : objs)
+        {
+            obj->SetOrigin(vec3_t(speed*t, 0.0f, obj->GetOrigin().z));
+            obj->SetVel(vec3_t(t < 0.8f ? speed : 0.0f, 0.0f, 0.0f));
+            obj->SetRot(quaternion_t(vec3_t::yAxis, TURN*t));
+            obj->SetAnimation(t < 0.8f ? ANIMATION_RUN : ANIMATION_IDLE);
+        }
+        sv.Update(0.01f, ticks);
+        if(i%5 == 0)
+            SendSnapshot(&sv, &cl, NULL);
+        cl.Update(0.01f, ticks);
+        CObj* seen[2] = { cl.GetInterpWorld()->GetObj(objs[0]->GetID()), cl.GetInterpWorld()->GetObj(objs[1]->GetID()) };
+        if(seen[0] && seen[1] && ticks > lastticks)
+        {
+            for(int j=0;j<2;j++)
+            {
+                const float x = seen[j]->GetOrigin().x, now = 1000.0f*(x - last[j])/(ticks - lastticks);
+                if(i > 40)
+                    drop[j] = std::max(drop[j], lastspeed[j] - now);
+                last[j] = x;
+                lastspeed[j] = now;
+                const float angle = getangle(seen[j]), turn = 1000.0f*diff(angle, lastangle[j])/(ticks - lastticks);
+                if(i > 40)
+                    turndrop[j] = std::max(turndrop[j], lastturn[j] - turn);
+                lastangle[j] = angle;
+                lastturn[j] = turn;
+            }
+            if(i > 25)
+                turnerror = std::max(turnerror, diff(lastangle[0], lastangle[1]));
+            if(i > 25) // the zombie is at the exact position
+            {
+                float& max = last[1] > 3.0f && last[1] < speed*0.7f ? runerror : error;
+                max = std::max(max, fabsf(last[1] - last[0]));
+            }
+            run |= seen[0]->GetAnimation() == ANIMATION_RUN;
+        }
+        lastticks = ticks;
+        CLynxSys::Delay(10);
+    }
+    const CObj* player = cl.GetInterpWorld()->GetObj(objs[0]->GetID());
+    fprintf(stderr, "Stop: player %.1f slower in one frame, zombie %.1f. Wrong position: %.3f while running, %.3f at the stop\n", drop[0], drop[1], runerror, error);
+    CHECK(run && player->GetAnimation() == ANIMATION_IDLE);
+    CHECK((player->GetOrigin() - objs[0]->GetOrigin()).Abs() < 0.02f);
+    CHECK(drop[0] < 0.5f*drop[1]);
+    fprintf(stderr, "Turn: player %.1f rad/s slower in one frame, zombie %.1f. Max. %.1f degree wrong\n", turndrop[0], turndrop[1], turnerror*lynxmath::RADTODEG);
+    CHECK(turndrop[0] < 0.6f*turndrop[1] && turnerror*lynxmath::RADTODEG < 6.0f);
+    CHECK(diff(getangle(player), getangle(objs[0])) < 0.01f);
+    CHECK(runerror < 0.05f && error < 0.5f);
+
+    // A teleport is not a walk
+    objs[0]->SetOrigin(vec3_t(200.0f, 0.0f, 0.0f));
+    for(int i=0;i<30;i++)
+    {
+        sv.Update(0.01f, CLynxSys::GetTicks());
+        if(i%5 == 0)
+            SendSnapshot(&sv, &cl, NULL);
+        cl.Update(0.01f, CLynxSys::GetTicks());
+        const float x = player->GetOrigin().x;
+        CHECK(x < 20.0f || x > 199.0f);
+        CLynxSys::Delay(10);
+    }
+    CHECK(player->GetOrigin().x > 199.0f);
+}
+
 static void TestPhysics()
 {
     CWorld world;
@@ -6499,6 +6592,7 @@ int main(int argc, char** argv)
         { "FarObjects", TestFarObjects },
         { "Teleport", TestTeleport },
         { "Interpolation", TestInterpolation },
+        { "SmoothPlayers", TestSmoothPlayers },
         { "Physics", TestPhysics },
         { "Collision", [&]() { TestCollision(tmpdir); } },
         { "Damage", TestDamage },
